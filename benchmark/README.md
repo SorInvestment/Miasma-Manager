@@ -78,7 +78,7 @@ If a task, test, or grading rule changes, old results are ignored automatically.
 Retry mode starts from the saved first answers to the coding tasks, so both scores compare the same answers:
 
 1. The answer is checked with **practice tests**, which are separate from the hidden tests.
-2. If any fail, the model sees the errors and tries again, up to 3 times.
+2. If any fail, the model sees the errors and tries again, up to 3 times. If it sends back the same code, it is told so and given more randomness.
 3. The final answer is scored with the **hidden tests**, which the model never sees.
 
 The report shows both scores, plus how many answers retries fixed, how many they broke, and how many were wrongly marked done (practice tests passed but hidden tests failed). Plans are left out because they have no practice tests. The phase 1 decision always uses the one-attempt score.

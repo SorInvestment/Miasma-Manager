@@ -17,6 +17,8 @@ from .tasks import Task
 
 MAX_FIXES = 3
 MAX_FEEDBACK = 1500
+NORMAL_TEMPERATURE = 0.2
+REPEAT_TEMPERATURE = 0.8
 NO_CODE = "I could not find any code in your reply."
 
 
@@ -57,32 +59,40 @@ def practice(task: Task, files: dict[str, str]) -> str | None:
     return "\n".join(lines)[:MAX_FEEDBACK] or "The program stopped before the tests could run."
 
 
-def fix_messages(task: Task, reply: str, errors: str) -> list[dict[str, str]]:
-    request = (
-        f"I ran some tests on your code and they did not pass:\n\n{errors}\n\n"
+def fix_messages(task: Task, reply: str, errors: str, repeated: bool = False) -> list[dict[str, str]]:
+    request = f"I ran some tests on your code and they did not pass:\n\n{errors}\n\n"
+    if " != " in errors:
+        request += "In each `A != B` line, A is what your code gave and B is the correct answer.\n\n"
+    if repeated:
+        request += "Your last fix was the same code as before, so it failed the same way. Change your approach.\n\n"
+    request += (
         "Find the cause and fix it. Reply with the complete contents of every file you change, in the same format as before."
     )
     # Only the latest answer is kept, so repeated fixes do not overflow the context.
     return [*task.messages(), {"role": "assistant", "content": reply}, {"role": "user", "content": request}]
 
 
-def retry(task: Task, first_reply: str, ask: Callable[[list[dict], int], dict | None]) -> dict:
+def retry(task: Task, first_reply: str, ask: Callable[[list[dict], int, float], dict | None]) -> dict:
     """Give the model up to MAX_FIXES chances to pass the practice tests, starting from its saved first answer."""
     expected = list(task.solution)
     reply = first_reply
     files = extract_files(reply, expected)
     errors = practice(task, files)
-    replies, tokens = [], 0
+    replies, tokens, repeated = [], 0, False
     started = time.monotonic()
     while errors and len(replies) < MAX_FIXES:
-        response = ask(fix_messages(task, reply, errors), len(replies) + 1)
+        # A model that repeats itself needs more randomness to get unstuck.
+        temperature = REPEAT_TEMPERATURE if repeated else NORMAL_TEMPERATURE
+        response = ask(fix_messages(task, reply, errors, repeated), len(replies) + 1, temperature)
         if response is None:
             break
         reply = response["message"]["content"]
         replies.append(reply)
         tokens += response.get("eval_count", 0)
         # A fix may only include the file that changed.
-        files = {**files, **extract_files(reply, expected)}
+        updated = {**files, **extract_files(reply, expected)}
+        repeated = updated == files
+        files = updated
         errors = practice(task, files)
     passed, detail = grade_code(task, files)
     return {

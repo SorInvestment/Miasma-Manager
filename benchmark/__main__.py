@@ -26,9 +26,9 @@ def call(path: str, body: dict | None = None, timeout: float = 30) -> dict:
         return json.load(response)
 
 
-def ask(model: str, messages: list[dict], seed: int, timeout: float) -> dict | None:
+def ask(model: str, messages: list[dict], seed: int, timeout: float, temperature: float = OPTIONS["temperature"]) -> dict | None:
     """Return Ollama's response, or None if the model ran out of time."""
-    body = {"model": model, "messages": messages, "stream": False, "think": False, "options": {**OPTIONS, "seed": seed}}
+    body = {"model": model, "messages": messages, "stream": False, "think": False, "options": {**OPTIONS, "seed": seed, "temperature": temperature}}
     try:
         return call("/api/chat", body, timeout)
     except TimeoutError:
@@ -156,7 +156,10 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
         print(f"\nRetries: {model}, {len(todo)} saved answers to check", flush=True)
         for first in todo:
             seed = first["run"] * 100
-            result = retry(tasks[first["task"]], first["reply"], lambda messages, n: ask(model, messages, seed + n, timeout))
+            result = retry(
+                tasks[first["task"]], first["reply"],
+                lambda messages, n, temperature: ask(model, messages, seed + n, timeout, temperature),
+            )
             save_row("retries.jsonl", {
                 "suite": suite, "retry_rules": rules, "model": model, "task": first["task"], "run": first["run"],
                 "first_passed": first["passed"], **result,

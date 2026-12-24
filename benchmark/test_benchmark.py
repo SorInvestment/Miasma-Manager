@@ -69,11 +69,12 @@ class Retry(unittest.TestCase):
     bad = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return 99\n```"
 
     def go(self, first, *answers):
-        self.sent = []
+        self.sent, self.temperatures = [], []
         answers = iter(answers)
 
-        def ask(messages, number):
+        def ask(messages, number, temperature):
             self.sent.append(messages)
+            self.temperatures.append(temperature)
             reply = next(answers)
             return reply and {"message": {"content": reply}, "eval_count": 10}
 
@@ -90,6 +91,11 @@ class Retry(unittest.TestCase):
     def test_stops_after_limit(self):
         result = self.go(self.bad, *[self.bad] * 10)
         self.assertEqual((result["passed"], result["fixes"]), (False, MAX_FIXES))
+
+    def test_repeated_answer_gets_a_nudge(self):
+        self.go(self.bad, self.bad, self.bad.replace("99", "98"), self.bad)
+        self.assertEqual(self.temperatures, [0.2, 0.8, 0.2])
+        self.assertEqual(["same code as before" in messages[-1]["content"] for messages in self.sent], [False, True, False])
 
     def test_timeout_and_missing_code(self):
         self.assertEqual(self.go(self.bad, None)["fixes"], 0)
@@ -112,7 +118,7 @@ class Retry(unittest.TestCase):
         task = TASKS["two_file/quiz_levels"]
         files = {name: f"FILE: {name}\n```python\n{code}```" for name, code in task.solution.items()}
         first = files["quiz.py"]
-        result = retry(task, first, lambda messages, number: {"message": {"content": files["questions.py"]}})
+        result = retry(task, first, lambda messages, number, temperature: {"message": {"content": files["questions.py"]}})
         self.assertTrue(result["passed"])
 
     def test_feedback_hides_folder_and_shows_script_crash(self):
