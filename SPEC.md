@@ -109,9 +109,19 @@ Take a beginner from zero to **building real, working projects with an AI that r
 - [ ] Shows which parts the user wrote and which the AI wrote
 - [ ] Projects run without this app installed
 
+**R8. Verified changes**
+
+Small models sometimes say they made a change they did not make. In the pilot benchmark, `granite4:tiny-h` did this in 3 of its first 5 failed answers.
+- [ ] The summary of what changed is built from the actual diff, never from the model's description
+- [ ] Test results come from running the tests, never from the model
+- [ ] The model's own explanation is labeled as unverified and shown below the diff and test results
+- [ ] If the explanation names a file, function, or class as added or changed and the diff does not contain it, the app shows a warning
+- [ ] If no tests cover a change, the app says "Not tested" instead of implying success
+- [ ] A step is marked done only when its tests pass, whatever the model says
+
 ### P1: should have
 
-- **Developer mode:** a toggle that reveals context usage, tokens per second, quantization, prompts, tool logs, and model selection. It never bypasses R5.
+- **Developer mode:** a toggle that reveals context usage, tokens per second, quantization, prompts, tool logs, and model selection. It never bypasses R5 or R8.
 - Skill map covering topics such as loops, functions, files, and debugging
 - Export a project for publishing to GitHub
 
@@ -170,13 +180,13 @@ These thresholds are starting assumptions, not industry standards.
 | Phase | Deliverable | Exit condition |
 |---|---|---|
 | 1. Benchmark | Tasks, runner, results table | Decision made using section 9 |
-| 2. Engine | R3, R4, R5, driven by a simple script | One small project finished end to end |
+| 2. Engine | R3, R4, R5, R8, driven by a simple script | One small project finished end to end |
 | 3. Beginner app | R1, R2, R6, R7 | Beginner test in section 11 passes |
 | 4. Expand | Developer mode, then terminal | Testers return in week two |
 
 **The portfolio release is the end of phase 3**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
-If time runs short, cut from 5 quests to 3 before cutting anything in R2 or R5.
+If time runs short, cut from 5 quests to 3 before cutting anything in R2, R5, or R8.
 
 ## 11. Beginner test
 
@@ -187,6 +197,7 @@ Five people with little or no coding experience each install the app on their ow
 | Risk | Response |
 |---|---|
 | Local models are too weak | Benchmark gate before any UI work |
+| The model claims work it did not do | Build summaries from the diff and test results, and flag claims that do not match (R8) |
 | Users approve everything without learning | Required user step in every quest |
 | Rewards feel hollow | Tie XP to verified results and a usable portfolio |
 | Slow responses on laptops without a GPU | Measure speed during setup and set expectations up front |
