@@ -14,19 +14,29 @@ HEADINGS = ("goal", "features", "done when")
 
 def extract_files(reply: str, expected: list[str]) -> dict[str, str]:
     """Match code blocks to the expected file names. Any other file name is ignored."""
-    files, unnamed = {}, []
+    labeled, mentioned, unnamed = {}, {}, []
     previous_end = 0
     for match in BLOCK.finditer(reply):
         info, code = match.groups()
         before = reply[previous_end:match.start()].strip().splitlines()[-1:]
-        first_line = code.lstrip().splitlines()[:1]
+        first_line = [line for line in code.lstrip().splitlines()[:1] if line.startswith("#")]
         previous_end = match.end()
-        labels = [info, *before, *(line for line in first_line if line.startswith("#"))]
-        name = next((n for label in labels for n in expected if re.search(rf"(?<![\w.]){re.escape(n)}\b", label)), None)
-        if name:
-            files[name] = code
+
+        def find(labels: list[str]) -> str | None:
+            return next((n for label in labels for n in expected if re.search(rf"(?<![\w.]){re.escape(n)}\b", label)), None)
+
+        # A line holding only a file name is a label. A sentence that mentions one may just explain how to run it.
+        titles = [line for line in before if re.fullmatch(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.py[\W_]*", line, re.IGNORECASE)]
+        language = info.strip().split(" ")[0].lower()
+        if name := find([info, *titles, *first_line]):
+            labeled[name] = code
+        elif language not in ("", "python", "python3", "py"):
+            continue
+        elif name := find(before):
+            mentioned.setdefault(name, code)
         else:
             unnamed.append(code)
+    files = {**mentioned, **labeled}
     if not files and len(expected) == 1 and unnamed:
         files[expected[0]] = max(unnamed, key=len)
     return files

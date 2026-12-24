@@ -27,6 +27,15 @@ class ExtractFiles(unittest.TestCase):
     def test_single_file_without_label(self):
         self.assertEqual(extract_files("Here:\n```python\nx = 1\n```\nRun it:\n```\nls\n```", ["a.py"]), {"a.py": "x = 1\n"})
 
+    def test_usage_example_does_not_replace_file(self):
+        for fence in ("```", "```bash", "```python"):
+            reply = f"FILE: a.py\n```python\nx = 1\n```\nSave this as `a.py` and run it like this:\n\n{fence}\npython a.py 5\n```"
+            self.assertEqual(extract_files(reply, ["a.py"]), {"a.py": "x = 1\n"}, fence)
+            self.assertEqual(extract_files(reply, ["a.py", "b.py"]), {"a.py": "x = 1\n"}, fence)
+
+    def test_file_named_in_sentence(self):
+        self.assertEqual(extract_files("Here is the new a.py file:\n```python\nx = 1\n```", ["a.py", "b.py"]), {"a.py": "x = 1\n"})
+
     def test_ignores_other_files(self):
         self.assertEqual(extract_files("FILE: ../../evil.py\n```python\nx\n```", ["a.py", "b.py"]), {})
         self.assertEqual(extract_files("FILE: data.py\n```python\nx\n```", ["a.py", "b.py"]), {})
