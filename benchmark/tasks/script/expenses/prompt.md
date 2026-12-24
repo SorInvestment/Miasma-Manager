@@ -15,4 +15,4 @@ It prints the total for each category, biggest total first, and then the overall
     bus: 3.00
     TOTAL: 22.75
 
-Skip any row where the amount is not a number.
+Skip any row where the amount is not a number. A category can have a comma in it if it is inside quotes, like `"books, used"`.
