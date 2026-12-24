@@ -1,0 +1,1 @@
+`weather.py` worked all summer, but now that it is winter the hottest temperature is sometimes wrong. It also crashes when the list is empty. Please fix it. For an empty list, `summarize` should return `None`.

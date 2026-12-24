@@ -1,0 +1,93 @@
+# Local model benchmark
+
+Tests how well local AI models handle beginner-level Python work on an ordinary laptop. The results decide which model the app recommends and what its report card says. See section 9 of [SPEC.md](../SPEC.md).
+
+## Run it
+
+You need [Python 3.10 or newer](https://www.python.org/downloads/), [Ollama](https://ollama.com/download), and about 13 GB of free disk space.
+
+1. Download the models:
+
+   ```bash
+   ollama pull qwen2.5-coder:7b
+   ```
+
+   ```bash
+   ollama pull qwen3.5:4b
+   ```
+
+   ```bash
+   ollama pull granite4:tiny-h
+   ```
+
+2. From the main project folder, confirm the grader works. This takes seconds and uses no AI:
+
+   ```bash
+   python -m benchmark check
+   ```
+
+3. Do one quick pass to see how fast your computer is:
+
+   ```bash
+   python -m benchmark run --runs 1
+   ```
+
+4. Run the full benchmark:
+
+   ```bash
+   python -m benchmark run
+   ```
+
+The full benchmark is 300 answers and can take several hours without a GPU. Plug the laptop in, turn off sleep, and close other programs so the speed numbers are fair. Press Ctrl+C to stop at any time. The same command picks up where it left off.
+
+Results are saved in `benchmark/results/`: `REPORT.md` is the summary, `results.jsonl` holds every answer, and `retries.jsonl` holds every retry.
+
+5. Optional: when the full benchmark is done, see how much retries help:
+
+   ```bash
+   python -m benchmark retry
+   ```
+
+Run the benchmark and the retries one after the other, not at the same time, or they will slow each other down.
+
+**Safety:** this runs AI-written code on your computer with your permissions. It runs in a temporary folder with a time limit, but it is not sandboxed. The tasks are harmless, so the risk is low.
+
+## Models
+
+Chosen to fit in 16 GB of RAM without a GPU, and to be different from each other.
+
+| Model | Download | Why it is included |
+|---|---|---|
+| `qwen2.5-coder:7b` | 4.7 GB | Built for coding |
+| `qwen3.5:4b` | 3.4 GB | Smaller general model |
+| `granite4:tiny-h` | 4.2 GB | Mixture of experts, so it runs fast on a CPU |
+
+To test others, use `--models name1 name2`.
+
+## How it works
+
+There are 20 tasks, 4 in each group: write a function, fix a bug, build a small script, edit across two files, and turn an idea into a plan. Each task runs 5 times per model with fixed seeds and the same settings. The main score is one attempt, with no error feedback.
+
+- **Code tasks** pass only if every hidden test passes. The model never sees the tests.
+- **Plan tasks** pass only if the plan has the right sections, enough features and checks, no code, and covers what the user asked for.
+
+If a task, test, or grading rule changes, old results are ignored automatically.
+
+### Retries
+
+Retry mode starts from the saved first answers to the coding tasks, so both scores compare the same answers:
+
+1. The answer is checked with **practice tests**, which are separate from the hidden tests.
+2. If any fail, the model sees the errors and tries again, up to 3 times. If it sends back the same code, it is told so and given more randomness.
+3. The final answer is scored with the **hidden tests**, which the model never sees.
+
+The report shows both scores, plus how many answers retries fixed, how many they broke, and how many were wrongly marked done (practice tests passed but hidden tests failed). Plans are left out because they have no practice tests. The phase 1 decision always uses the one-attempt score.
+
+## Limits
+
+- **Small sample:** each group has only 4 different tasks, and 5 runs of one task are not 5 independent results. Treat ratings as a guide, not a precise measurement.
+- **Plan grading checks structure and coverage, not quality.** A dull plan can pass.
+- **Memory** is the loaded size Ollama reports, not the true peak for the whole computer.
+- **Thinking mode is off** because it is too slow on a CPU. Models that can think may do better with it on.
+- **Retries need good tests.** The practice tests cover the rules in each prompt. A free-form project without tests like these will gain less.
+- **Practice and hidden tests check the same rules** with different values, except where only one case exists, such as an empty list.

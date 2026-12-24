@@ -1,0 +1,1 @@
+My tic-tac-toe game in `game.py` has two problems. It sometimes says `" "` is the winner, and it misses some diagonal wins. The board is a list of 3 rows, and empty squares are `" "`. `winner` should return `"X"`, `"O"`, or `None`. Please fix it.
