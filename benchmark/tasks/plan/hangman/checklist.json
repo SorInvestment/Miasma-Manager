@@ -1,0 +1,19 @@
+{
+  "topics": [
+    [
+      "random"
+    ],
+    [
+      "6",
+      "six"
+    ],
+    [
+      "guessed",
+      "tried",
+      "already",
+      "previous",
+      "used letters",
+      "guesses so far"
+    ]
+  ]
+}

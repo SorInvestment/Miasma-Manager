@@ -150,10 +150,11 @@ The engine never imports UI code. Before writing an agent loop from scratch, eva
 This is built first because the report card, quests, and model choice depend on it.
 
 - **Tasks:** 20 beginner-level Python tasks, 4 in each group: write a function, fix a bug, build a small script, edit across two files, and turn an idea into a plan
-- **Scoring:** automatic tests for the 16 coding tasks, a fixed checklist for the 4 planning tasks
-- **Models:** 2 or 3 that fit a 16 GB machine
+- **Scoring:** automatic tests for the 16 coding tasks, a fixed checklist, also scored automatically, for the 4 planning tasks
+- **Machine:** a 16 GB laptop with no GPU
+- **Models:** `qwen2.5-coder:7b`, `qwen3.5:4b`, and `granite4:tiny-h`
 - **Runs:** 5 per task per model, so each group rating rests on 20 runs
-- **Recorded:** pass or fail, time, tokens per second, peak memory, model version, and quantization
+- **Recorded:** pass or fail, time, tokens per second, loaded model size, model version, and quantization
 - **Integrity:** the model never sees the grading tests
 
 | Best model's pass rate | Decision |
@@ -192,10 +193,6 @@ Five people with little or no coding experience each install the app on their ow
 | Generated code causes damage | Approval, folder limits, time limits, checkpoints, and a clear warning |
 
 ## 13. Open questions
-
-**Blocking phase 1**
-- Which 2 or 3 models should be tested?
-- What test machine represents a typical beginner laptop?
 
 **Blocking phase 3**
 - Is 16 GB RAM without a GPU a workable minimum?
