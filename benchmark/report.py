@@ -65,3 +65,48 @@ def build_report(results: list[dict], runs_needed: int = 100) -> str:
     else:
         lines.append("None.")
     return "\n".join(lines) + "\n"
+
+
+def build_retry_report(results: list[dict], retries: list[dict]) -> str:
+    """Compare the same answers before and after retries. Coding tasks only."""
+    if not retries:
+        return ""
+    by_model = defaultdict(list)
+    for row in retries:
+        by_model[row["model"]].append(row)
+
+    def rate(rows: list[dict], key: str) -> float:
+        return sum(row[key] for row in rows) / len(rows)
+
+    ranked = sorted(by_model, key=lambda model: -rate(by_model[model], "passed"))
+    lines = [
+        "", "## With retries", "",
+        "Coding tasks only. The model sees errors from practice tests and gets up to 3 fixes. "
+        "The score still comes from the hidden tests, which it never sees. The decision above uses one attempt only.", "",
+        "| Model | One attempt | With retries | Fixed | Broken | Wrongly marked done | Median extra time |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for model in ranked:
+        rows = by_model[model]
+        fixed = sum(row["passed"] and not row["first_passed"] for row in rows)
+        broken = sum(row["first_passed"] and not row["passed"] for row in rows)
+        wrong = sum(row["practice_passed"] and not row["passed"] for row in rows)
+        times = [row["seconds"] for row in rows if row["fixes"]]
+        extra = f"{median(times):.0f}s" if times else "n/a"
+        lines.append(
+            f"| {model} | {rate(rows, 'first_passed'):.0%} | {rate(rows, 'passed'):.0%} "
+            f"| {fixed} | {broken} | {wrong} | {extra} |"
+        )
+    lines += ["", "\"Wrongly marked done\" means the practice tests passed but the hidden tests failed.", ""]
+
+    lines += ["| Task type | " + " | ".join(ranked) + " |", "|---" * (len(ranked) + 1) + "|"]
+    for group, label in GROUPS.items():
+        groups = [[row for row in by_model[model] if row["task"].startswith(f"{group}/")] for model in ranked]
+        if any(groups):
+            cells = [f"{rate(rows, 'first_passed'):.0%} to {rate(rows, 'passed'):.0%}" if rows else "not run" for rows in groups]
+            lines.append(f"| {label} | " + " | ".join(cells) + " |")
+
+    coding = sum(not row["task"].startswith("plan/") for row in results)
+    if len(retries) < coding:
+        lines += ["", f"Not finished: {len(retries)} of {coding} saved answers checked."]
+    return "\n".join(lines) + "\n"

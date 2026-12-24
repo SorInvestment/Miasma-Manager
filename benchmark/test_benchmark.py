@@ -1,7 +1,8 @@
 import unittest
 
 from .grade import extract_files, grade
-from .report import build_report
+from .report import build_report, build_retry_report
+from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
 
 TASKS = {task.id: task for task in load_tasks()}
@@ -62,6 +63,75 @@ class Grading(unittest.TestCase):
         self.assertIn("code block", grade(TASKS["plan/hangman"], plan + "\n```\nx\n```")[1])
 
 
+class Retry(unittest.TestCase):
+    task = TASKS["function/count_vowels"]
+    good = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return sum(c in 'aeiou' for c in text.lower())\n```"
+    bad = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return 99\n```"
+
+    def go(self, first, *answers):
+        self.sent = []
+        answers = iter(answers)
+
+        def ask(messages, number):
+            self.sent.append(messages)
+            reply = next(answers)
+            return reply and {"message": {"content": reply}, "eval_count": 10}
+
+        return retry(self.task, first, ask)
+
+    def test_good_answer_is_left_alone(self):
+        result = self.go(self.good)
+        self.assertEqual((result["passed"], result["fixes"]), (True, 0))
+
+    def test_fixed_on_second_try(self):
+        result = self.go(self.bad, self.bad, self.good)
+        self.assertEqual((result["passed"], result["fixes"], result["tokens"]), (True, 2, 20))
+
+    def test_stops_after_limit(self):
+        result = self.go(self.bad, *[self.bad] * 10)
+        self.assertEqual((result["passed"], result["fixes"]), (False, MAX_FIXES))
+
+    def test_timeout_and_missing_code(self):
+        self.assertEqual(self.go(self.bad, None)["fixes"], 0)
+        self.assertTrue(self.go("Sorry, no.", self.good)["passed"])
+
+    def test_wrongly_marked_done(self):
+        # Passes the practice words only.
+        cheat = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return {'banana': 3, 'IDEA': 3, 'yes': 1}.get(text, 0)\n```"
+        result = self.go(self.bad, cheat)
+        self.assertEqual((result["practice_passed"], result["passed"]), (True, False))
+
+    def test_hidden_tests_are_never_sent(self):
+        self.go(self.bad, self.bad, self.bad, self.bad)
+        sent = str(self.sent)
+        self.assertIn("banana", sent)
+        self.assertNotIn("Apple Orange", sent)
+        self.assertNotIn("test_task", sent)
+
+    def test_fix_can_return_only_one_file(self):
+        task = TASKS["two_file/quiz_levels"]
+        files = {name: f"FILE: {name}\n```python\n{code}```" for name, code in task.solution.items()}
+        first = files["quiz.py"]
+        result = retry(task, first, lambda messages, number: {"message": {"content": files["questions.py"]}})
+        self.assertTrue(result["passed"])
+
+    def test_feedback_hides_folder_and_shows_script_crash(self):
+        feedback = practice(TASKS["script/tip_calculator"], {"tip.py": "import nothing_here"})
+        self.assertIn("nothing_here", feedback)
+        self.assertNotIn("/tmp", feedback)
+
+    def test_no_practice_case_is_copied_from_hidden_tests(self):
+        for task in TASKS.values():
+            if task.group == "plan":
+                continue
+            cases = [
+                {line.strip() for line in (task.path / name).read_text(encoding="utf-8").splitlines() if "assertEqual" in line}
+                for name in ("practice_tests.py", "test_task.py")
+            ]
+            shared = {line for line in cases[0] & cases[1] if "returncode" not in line}
+            self.assertFalse(shared, task.id)
+
+
 class Report(unittest.TestCase):
     def rows(self, passed, total):
         return [
@@ -76,6 +146,16 @@ class Report(unittest.TestCase):
 
     def test_incomplete(self):
         self.assertIn("No decision yet", build_report(self.rows(20, 20)))
+
+    def test_retry_section(self):
+        rows = [
+            {"model": "m", "task": "function/a", "first_passed": f, "passed": p, "practice_passed": d, "fixes": x, "seconds": 9}
+            for f, p, d, x in ((True, True, True, 0), (False, True, True, 1), (True, False, False, 3), (False, False, True, 2))
+        ]
+        text = build_retry_report(self.rows(5, 5), rows)
+        self.assertIn("| m | 50% | 50% | 1 | 1 | 1 | 9s |", text)
+        self.assertIn("4 of 5", text)
+        self.assertEqual(build_retry_report([], []), "")
 
 
 if __name__ == "__main__":

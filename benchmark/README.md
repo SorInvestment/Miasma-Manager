@@ -40,7 +40,15 @@ You need [Python 3.10 or newer](https://www.python.org/downloads/), [Ollama](htt
 
 The full benchmark is 300 answers and can take several hours without a GPU. Plug the laptop in, turn off sleep, and close other programs so the speed numbers are fair. Press Ctrl+C to stop at any time. The same command picks up where it left off.
 
-Results are saved in `benchmark/results/`: `REPORT.md` is the summary, and `results.jsonl` holds every answer.
+Results are saved in `benchmark/results/`: `REPORT.md` is the summary, `results.jsonl` holds every answer, and `retries.jsonl` holds every retry.
+
+5. Optional: when the full benchmark is done, see how much retries help:
+
+   ```bash
+   python -m benchmark retry
+   ```
+
+Run the benchmark and the retries one after the other, not at the same time, or they will slow each other down.
 
 **Safety:** this runs AI-written code on your computer with your permissions. It runs in a temporary folder with a time limit, but it is not sandboxed. The tasks are harmless, so the risk is low.
 
@@ -58,12 +66,22 @@ To test others, use `--models name1 name2`.
 
 ## How it works
 
-There are 20 tasks, 4 in each group: write a function, fix a bug, build a small script, edit across two files, and turn an idea into a plan. Each task runs 5 times per model with fixed seeds and the same settings. Models get one attempt, with no retries and no error feedback.
+There are 20 tasks, 4 in each group: write a function, fix a bug, build a small script, edit across two files, and turn an idea into a plan. Each task runs 5 times per model with fixed seeds and the same settings. The main score is one attempt, with no error feedback.
 
 - **Code tasks** pass only if every hidden test passes. The model never sees the tests.
 - **Plan tasks** pass only if the plan has the right sections, enough features and checks, no code, and covers what the user asked for.
 
 If a task, test, or grading rule changes, old results are ignored automatically.
+
+### Retries
+
+Retry mode starts from the saved first answers to the coding tasks, so both scores compare the same answers:
+
+1. The answer is checked with **practice tests**, which are separate from the hidden tests.
+2. If any fail, the model sees the errors and tries again, up to 3 times.
+3. The final answer is scored with the **hidden tests**, which the model never sees.
+
+The report shows both scores, plus how many answers retries fixed, how many they broke, and how many were wrongly marked done (practice tests passed but hidden tests failed). Plans are left out because they have no practice tests. The phase 1 decision always uses the one-attempt score.
 
 ## Limits
 
@@ -71,4 +89,5 @@ If a task, test, or grading rule changes, old results are ignored automatically.
 - **Plan grading checks structure and coverage, not quality.** A dull plan can pass.
 - **Memory** is the loaded size Ollama reports, not the true peak for the whole computer.
 - **Thinking mode is off** because it is too slow on a CPU. Models that can think may do better with it on.
-- **One attempt only:** the finished app will feed test errors back to the model, so it should do better than these numbers.
+- **Retries need good tests.** The practice tests cover the rules in each prompt. A free-form project without tests like these will gain less.
+- **Practice and hidden tests check the same rules** with different values, except where only one case exists, such as an empty list.

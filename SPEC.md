@@ -166,6 +166,7 @@ This is built first because the report card, quests, and model choice depend on 
 - **Runs:** 5 per task per model, so each group rating rests on 20 runs
 - **Recorded:** pass or fail, time, tokens per second, loaded model size, model version, and quantization
 - **Integrity:** the model never sees the grading tests
+- **Retries:** measured separately from the same first answers, with up to 3 fixes based on practice tests. The decision below uses the one-attempt score
 
 | Best model's pass rate | Decision |
 |---|---|
