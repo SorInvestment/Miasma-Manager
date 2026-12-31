@@ -1,0 +1,125 @@
+"""What an agent is told, and how its reply is read."""
+import ast
+import re
+
+from .manager import outline
+from .review import describe
+
+NAMES = {"builder": "Builder", "fixer": "Fixer", "upgrader": "Upgrader"}
+JOBS = {
+    "builder": "You write new functions and small scripts.",
+    "fixer": "You find the cause of a bug and repair it. Change as little as possible.",
+    "upgrader": "You add features to code that already works. Keep everything that works now.",
+}
+RULES = """You are a coding assistant for beginners. {job} Use Python 3 and only the standard library.
+
+Reply with the complete contents of every file you change. Before each file, write its name on its own line like this:
+
+FILE: example.py
+```python
+print("hello")
+```
+
+Do only what the task asks, with no demo code. Put code that asks questions or starts the program under: if __name__ == "__main__":
+After the files, say in one or two sentences what you changed."""
+BLOCK = re.compile(r"^[ \t]*```([^\n]*)\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
+LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.py[\W_]*", re.IGNORECASE)
+LONGEST_ERROR = 1500
+
+
+def task_messages(task: dict, files: dict[str, str]) -> list[dict]:
+    parts = [f"Task: {task['title']}\n\n{task['goal']}", f"Change only: {', '.join(task['files'])}"]
+    if task["checks"]:
+        parts.append("These checks must pass:\n" + "\n".join(f"- {describe(check)}" for check in task["checks"]))
+    if task["note"]:
+        parts.append(f"The person you are building this for said: {task['note']}")
+    if others := {name: code for name, code in files.items() if name not in task["files"]}:
+        parts.append(f"Other files you can import from:\n{outline(others)}")
+    for name in task["files"]:
+        if name in files:
+            parts.append(f"FILE: {name}\n```python\n{files[name]}```")
+    return [{"role": "system", "content": RULES.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
+
+
+def fix_messages(first: list[dict], reply: str, problems: list[str], repeated: bool) -> list[dict]:
+    request = "I ran your code and it is not right yet:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR]
+    if repeated:
+        request += "\n\nYour last reply was the same code as before, so it failed the same way. Change your approach."
+    request += "\n\nFind the cause and fix it. Reply with the complete contents of every file you change, in the same format as before."
+    # Only the latest reply is kept, so repeated fixes don't fill the model's memory.
+    return [*first, {"role": "assistant", "content": reply}, {"role": "user", "content": request}]
+
+
+def read_reply(reply: str, expected: list[str]) -> tuple[dict[str, str], str]:
+    """Split a reply into the files it was asked for and the explanation around them. Any other file is ignored."""
+    labeled, mentioned, unnamed, words, end = {}, {}, [], [], 0
+
+    def find(labels: list[str]) -> str | None:
+        return next((name for label in labels for name in expected if re.search(rf"(?<![\w.]){re.escape(name)}\b", label)), None)
+
+    for match in BLOCK.finditer(reply):
+        info, code = match.groups()
+        text = reply[end:match.start()].strip().splitlines()
+        end, before = match.end(), text[-1:]
+        # A line holding only a file name is a label. A sentence that mentions one may just explain how to run it.
+        titles = [line for line in before if LABEL.fullmatch(line)]
+        words += text[:-1] if titles else text
+        comment = [line for line in code.lstrip().splitlines()[:1] if line.startswith("#")]
+        if name := find([info, *titles, *comment]):
+            labeled[name] = code
+        elif info.strip().split(" ")[0].lower() not in ("", "python", "python3", "py"):
+            continue
+        elif name := find(before):
+            mentioned.setdefault(name, code)
+        else:
+            unnamed.append(code)
+    files = mentioned | labeled
+    if not files and len(expected) == 1 and unnamed:
+        files[expected[0]] = max(unnamed, key=len)
+    return files, "\n".join([*words, *reply[end:].strip().splitlines()]).strip()
+
+
+def pieces(code: str) -> list[tuple[str, str]]:
+    """Split a file into its top-level parts by name. Each part keeps the comments and blank lines above it."""
+    lines, found, start = code.splitlines(), [], 0
+    for node in ast.parse(code).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            name = node.name
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            name = ", ".join(ast.unparse(target) for target in getattr(node, "targets", None) or [node.target])
+        elif isinstance(node, ast.If) and "__name__" in ast.unparse(node.test):
+            name = "__main__"
+        else:
+            name = ast.unparse(node)
+        found.append((name, "\n".join(lines[start:node.end_lineno])))
+        start = node.end_lineno
+    return found
+
+
+def keep_rest(old: str, new: str) -> tuple[str, list[str]]:
+    """Put back what a reply left out of a file, and say which parts those were.
+
+    Small models often send only the part they worked on, which would delete everything else.
+    """
+    try:
+        before, after = pieces(old), pieces(new)
+    except SyntaxError:
+        return new, []
+    parts = dict(after)
+    left_out = [name for name, _ in before if name not in parts]
+    if not left_out:
+        return new, []
+    merged = []
+    for name, text in before:
+        if name in parts:
+            blank = text[:len(text) - len(text.lstrip("\n"))]
+            text = blank + parts.pop(name).lstrip("\n")
+        merged.append((name, text))
+    for name, text in parts.items():
+        text = text.strip("\n")
+        if name.startswith(("import ", "from ")):
+            merged.insert(1 if merged[0][0][0] in "'\"" else 0, (name, text))  # Below the note at the top of the file, if there is one.
+        else:
+            end = next((place for place, (known, _) in enumerate(merged) if known == "__main__"), len(merged))
+            merged.insert(end, (name, f"\n\n{text}"))
+    return "\n".join(text for _, text in merged) + "\n", left_out

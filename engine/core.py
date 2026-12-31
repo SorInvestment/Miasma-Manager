@@ -1,0 +1,391 @@
+"""The engine: one queue of tasks, one agent at a time, and a record of everything that happened.
+
+It knows nothing about screens. It sends events, and the office or a terminal shows them.
+"""
+import contextlib
+import json
+import re
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
+from functools import partial
+from pathlib import Path
+
+from . import ollama
+from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
+from .manager import PLAN_RULES, assign, draft_steps, plan_problems, step_problems
+from .project import Project, Refused
+from .review import compare, describe, difference, false_claims, run_checks, untested
+
+MOST_FIXES = 3
+BUSY = ("working", "fixing", "in review")
+PERMISSION = "This runs AI-written code on your computer with your own permissions. It is not in a sandbox. It is stopped if it takes too long."
+JSON_COLUMNS = ("talk", "files", "checks", "base", "result", "report")
+
+
+class Engine:
+    def __init__(self, folder: Path, model: str = ollama.DEFAULT_MODEL, chat: Callable = ollama.chat, listen: Callable[[dict], None] = lambda event: None) -> None:
+        self.folder = folder
+        self.model = model
+        self.chat = partial(chat, model)
+        self.listen = listen
+        self.turn = threading.Lock()
+        with self.database() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS projects (
+                    name TEXT PRIMARY KEY, title TEXT NOT NULL, allowed INTEGER DEFAULT 0,
+                    talk TEXT DEFAULT '[]', plan TEXT, approved INTEGER DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS tasks (
+                    id INTEGER PRIMARY KEY, project TEXT NOT NULL, place REAL NOT NULL, agent TEXT NOT NULL, title TEXT NOT NULL,
+                    goal TEXT NOT NULL, files TEXT NOT NULL, checks TEXT NOT NULL, state TEXT NOT NULL, note TEXT DEFAULT '',
+                    tries INTEGER DEFAULT 0, model TEXT, base TEXT, result TEXT, report TEXT, saved TEXT
+                );
+                CREATE TABLE IF NOT EXISTS answers (
+                    id INTEGER PRIMARY KEY, task INTEGER NOT NULL, model TEXT NOT NULL, seconds REAL NOT NULL, text TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS events (
+                    id INTEGER PRIMARY KEY, time TEXT NOT NULL, project TEXT, task INTEGER, who TEXT NOT NULL, state TEXT, text TEXT NOT NULL
+                );""")
+            # Work that was cut off when the engine last closed starts again from the beginning.
+            db.execute(f"UPDATE tasks SET state = 'waiting' WHERE state IN {BUSY}")
+
+    # ---------- saved records ----------
+
+    @contextlib.contextmanager
+    def database(self) -> Iterator[sqlite3.Connection]:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(self.folder / "engine.db")) as db, db:
+            db.row_factory = sqlite3.Row
+            yield db
+
+    def rows(self, query: str, *values) -> list[dict]:
+        with self.database() as db:
+            found = [dict(row) for row in db.execute(query, values)]
+        return [{key: json.loads(value) if key in JSON_COLUMNS and value else value for key, value in row.items()} for row in found]
+
+    def update(self, table: str, key: str | int, **values) -> None:
+        names = ", ".join(f"{name} = ?" for name in values)
+        packed = [json.dumps(value) if name in JSON_COLUMNS else value for name, value in values.items()]
+        with self.database() as db:
+            db.execute(f"UPDATE {table} SET {names} WHERE {'id' if table == 'tasks' else 'name'} = ?", (*packed, key))
+
+    def tell(self, who: str, text: str, project: str | None = None, task: int | None = None, state: str | None = None) -> None:
+        event = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "project": project, "task": task, "who": who, "state": state, "text": text}
+        with self.database() as db:
+            number = db.execute("INSERT INTO events (time, project, task, who, state, text) VALUES (:time, :project, :task, :who, :state, :text)", event).lastrowid
+        self.listen({"id": number, **event})
+
+    @contextlib.contextmanager
+    def one_at_a_time(self) -> Iterator[None]:
+        """The computer runs one model at a time, so everyone who needs it takes turns."""
+        if not self.turn.acquire(blocking=False):
+            raise Refused("Someone is already working. They take turns.")
+        try:
+            yield
+        finally:
+            self.turn.release()
+
+    @contextlib.contextmanager
+    def planning(self, project: str, text: str) -> Iterator[None]:
+        with self.one_at_a_time():
+            self.tell("Manager", text, project, state="working")
+            try:
+                yield
+            except BaseException:
+                self.tell("Manager", "Stopped before finishing.", project, state="idle")
+                raise
+
+    def move(self, task: dict, state: str, text: str, who: str | None = None, **values) -> None:
+        """Change a task's state and send the event for it. Nothing else changes a state."""
+        self.update("tasks", task["id"], state=state, **values)
+        self.tell(who or NAMES[task["agent"]], text, task["project"], task["id"], state)
+
+    def project(self, name: str) -> dict:
+        found = self.rows("SELECT * FROM projects WHERE name = ?", name)
+        if not found:
+            raise Refused("There is no project with that name.")
+        return found[0]
+
+    def projects(self) -> list[dict]:
+        return self.rows("SELECT * FROM projects ORDER BY rowid")
+
+    def task(self, number: int, *states: str) -> dict:
+        found = self.rows("SELECT * FROM tasks WHERE id = ?", number)
+        if not found:
+            raise Refused("There is no task with that number.")
+        if states and found[0]["state"] not in states:
+            raise Refused(f"That can't be done now. The task is: {found[0]['state']}.")
+        return found[0]
+
+    def tasks(self, project: str) -> list[dict]:
+        return self.rows("SELECT * FROM tasks WHERE project = ? ORDER BY place", project)
+
+    def answers(self, number: int) -> list[dict]:
+        """Everything an agent wrote for a task, word for word."""
+        return self.rows("SELECT * FROM answers WHERE task = ? ORDER BY id", number)
+
+    def events(self, after: int = 0) -> list[dict]:
+        return self.rows("SELECT * FROM events WHERE id > ? ORDER BY id", after)
+
+    def agents(self) -> dict[str, str]:
+        """What each agent is doing right now, read from its tasks."""
+        states = {name: "idle" for name in NAMES}
+        order = ("idle", "waiting", "needs you", *BUSY)
+        for row in self.rows("SELECT agent, state FROM tasks WHERE state IN ('waiting', 'needs you', 'stopped', 'working', 'fixing', 'in review')"):
+            state = "needs you" if row["state"] == "stopped" else row["state"]
+            states[row["agent"]] = max(states[row["agent"]], state, key=order.index)
+        return states
+
+    def code(self, name: str) -> Project:
+        return Project(self.folder / "builds" / name)
+
+    # ---------- planning: only text, no files ----------
+
+    def start_project(self, title: str) -> str:
+        name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].strip("-")
+        if not name:
+            raise Refused("Give the project a name with letters or numbers in it.")
+        self.code(name).create()
+        with self.database() as db:
+            db.execute("INSERT INTO projects (name, title) VALUES (?, ?)", (name, title.strip()))
+        self.tell("Manager", f"Started the project {title.strip()}.", name)
+        return name
+
+    def brainstorm(self, name: str, message: str) -> tuple[str, list[str]]:
+        """Talk about the idea. Every reply is a full plan, and a changed plan has to be approved again."""
+        talk = [*self.project(name)["talk"], {"role": "user", "content": message}]
+        with self.planning(name, "Writing a plan."):
+            # The first message is the idea, and the last plan already holds everything decided since.
+            reply = self.chat([{"role": "system", "content": PLAN_RULES}, *talk[:1], *talk[1:][-2:]]).text.strip()
+        self.update("projects", name, talk=[*talk, {"role": "assistant", "content": reply}], plan=reply, approved=0)
+        self.tell("Manager", "The plan is ready for you to read.", name, state="needs you")
+        return reply, plan_problems(reply)
+
+    def approve_plan(self, name: str) -> None:
+        plan = self.project(name)["plan"]
+        if not plan:
+            raise Refused("There is no plan to approve yet.")
+        if problems := plan_problems(plan):
+            raise Refused(f"This plan is not complete. {problems[0]}")
+        self.update("projects", name, approved=1)
+        self.tell("Manager", "You approved the plan.", name, state="idle")
+
+    def draft(self, name: str, request: str = "") -> tuple[list[dict], list[str]]:
+        """Turn the approved plan, or a change to a project that exists, into steps for the player to read. Nothing is queued yet."""
+        project = self.project(name)
+        if not project["approved"]:
+            raise Refused("Approve the plan first.")
+        files = self.code(name).files()
+        about = f"The approved plan:\n\n{project['plan']}"
+        if request:
+            about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
+        with self.planning(name, "Splitting the work into steps."):
+            steps, problems = draft_steps(self.chat, about, files)
+        self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
+        return steps, problems
+
+    def approve_steps(self, name: str, steps: list[dict]) -> list[int]:
+        """Queue steps the player has agreed to. The player may have edited them, so they are checked again."""
+        if not self.project(name)["approved"]:
+            raise Refused("Approve the plan first.")
+        existing = set(self.code(name).files())
+        steps = assign(steps, existing)
+        if problems := step_problems(steps):
+            raise Refused(problems[0])
+        self.tell("Manager", "You approved the steps.", name, state="idle")
+        return [self.queue(name, **step) for step in steps]
+
+    def queue(self, project: str, agent: str, title: str, goal: str, files: list[str], checks: list[dict], place: float | None = None) -> int:
+        """Add one task. Without checks it can still be done, but it will say "not tested"."""
+        with self.database() as db:
+            last = db.execute("SELECT COALESCE(MAX(place), 0) FROM tasks").fetchone()[0]
+            checks = [{**check, "files": files} for check in checks]
+            number = db.execute(
+                "INSERT INTO tasks (project, place, agent, title, goal, files, checks, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting')",
+                (project, place or last + 1, agent, title, goal, json.dumps(files), json.dumps(checks)),
+            ).lastrowid
+        self.tell(NAMES[agent], f"Waiting to start: {title}", project, number, "waiting")
+        return number
+
+    def allow(self, name: str) -> None:
+        self.update("projects", name, allowed=1)
+        self.tell("You", "Allowed this project to run code.", name)
+
+    # ---------- building ----------
+
+    def work(self, name: str) -> dict | None:
+        """Do a project's next task until the player has to decide something. Returns that task, or None if nothing is left."""
+        with self.one_at_a_time():
+            waiting = [task for task in self.tasks(name) if task["state"] in ("waiting", "needs you", "stopped")]
+            if not waiting:
+                return None
+            task = waiting[0]
+            if task["state"] != "waiting":
+                raise Refused(f"Decide what to do with \"{task['title']}\" first.")
+            if task["checks"] and not self.project(name)["allowed"]:
+                raise Refused("Allow this project to run code first.")
+            try:
+                self.attempt(task)
+            except BaseException:
+                self.move(task, "waiting", "Stopped before finishing. It will start again from the beginning.")
+                raise
+            return self.task(task["id"])
+
+    def earlier_checks(self, task: dict) -> list[dict]:
+        """Checks from finished work, which must keep passing."""
+        return [check for row in self.tasks(task["project"]) if row["state"] == "done" for check in row["checks"]]
+
+    def attempt(self, task: dict) -> None:
+        before = self.code(task["project"]).files()
+        self.move(task, "working", f"Started: {task['title']}", base=before, model=self.model, result=None, report=None)
+        if task["checks"] and not task["note"] and not task["tries"]:
+            report = self.review(task, before, before, "")
+            if report["verdict"] == "passed":
+                self.move(task, "needs you", "Every check for this step already passes, so I changed nothing.", "Reviewer", result={}, report=report)
+                return
+        # When the player asks for something different, carry on from the last version instead of starting over.
+        start = before | (task["result"] or {}) if task["note"] else before
+        first = messages = task_messages(task, start)
+        # In the benchmark, no good answer was longer than 600 tokens. A model that rambles is cut off early instead of wasting minutes.
+        longest = min(ollama.LONGEST_REPLY, 800 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
+        always = None
+        work, changed, repeated, tries = dict(start), {}, False, task["tries"]
+        for fixes in range(MOST_FIXES + 1):
+            if fixes:
+                self.move(task, "fixing", f"Fixing it, try {fixes} of {MOST_FIXES}.")
+            tries += 1
+            # A model that repeats itself needs more randomness to get unstuck.
+            started = time.monotonic()
+            reply = self.chat(messages, seed=task["id"] * 100 + tries, temperature=0.8 if repeated else 0.2, longest=longest)
+            with self.database() as db:
+                db.execute("INSERT INTO answers (task, model, seconds, text) VALUES (?, ?, ?, ?)", (task["id"], self.model, round(time.monotonic() - started, 1), reply.text))
+            files, explanation = read_reply(reply.text, task["files"])
+            kept = []
+            for name in files:
+                files[name], left_out = keep_rest(work.get(name, ""), files[name])
+                kept += [f"{name}: {part}" for part in left_out]
+            repeated = bool(fixes and files) and all(work.get(name) == code for name, code in files.items())
+            work |= files
+            changed = {name: work[name] for name in task["files"] if name in work and work[name] != before.get(name)}
+            self.move(task, "in review", "Checking the work.", "Reviewer", tries=tries)
+            report = self.review(task, before, work, explanation)
+            if reply.cut_off:
+                report |= {"verdict": "failed", "problems": ["Your reply was too long and was cut off. Write less code."]}
+            elif not files:
+                report |= {"verdict": "failed", "problems": ["I could not find any code in your reply."]}
+            elif work == start:
+                report |= {"verdict": "failed", "problems": ["The files are exactly the same as before.", *report["problems"]]}
+            report |= {"fixes": fixes, "kept": kept}
+            answers = {row["problem"] for row in report["checks"] if row["problem"] and " gave " in row["problem"] and not row["earlier"]}
+            always = answers if always is None else always & answers
+            if report["verdict"] != "failed":
+                words = "All checks passed." if report["verdict"] == "passed" else "Not tested, because this task has no checks."
+                self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
+                return
+            self.tell("Reviewer", f"Sent it back. {report['problems'][0]}", task["project"], task["id"])
+            messages = fix_messages(first, reply.text, report["problems"], repeated)
+        # The same answer every time can mean that the check is wrong, not the code. Only the player can tell.
+        report["suspects"] = [number for number, row in enumerate(report["checks"], start=1) if row["problem"] in always]
+        self.move(task, "stopped", f"Stopped after {MOST_FIXES} fixes. {report['problems'][0]}", "Reviewer", result=changed, report=report)
+
+    def review(self, task: dict, before: dict[str, str], after: dict[str, str], explanation: str) -> dict:
+        """Compare what the agent said with what it did. Every line comes from the real difference and real test runs."""
+        own, earlier = task["checks"], self.earlier_checks(task)
+        results = run_checks(after, own + earlier)
+        for number, result in enumerate(results):
+            result["earlier"] = number >= len(own)
+        failed = [result for result in results if result["problem"]]
+        changes = compare(before, after)
+        return {
+            "verdict": "failed" if failed else "passed" if own else "not tested",
+            "problems": [("This worked before and is broken now. " if result["earlier"] else "") + result["problem"] for result in failed],
+            "checks": [{key: result[key] for key in ("name", "problem", "earlier")} for result in results],
+            "changes": {key: changes[key] for key in ("added", "changed", "removed", "other")},
+            "untested": untested(changes, results),
+            "difference": difference(before, after),
+            "claim": explanation,
+            "false_claims": false_claims(explanation, before, after),
+        }
+
+    # ---------- the player's decisions ----------
+
+    def accept(self, number: int) -> None:
+        """Put a finished change into the project. Only tested work counts as done."""
+        task = self.task(number, "needs you")
+        project, tested = self.code(task["project"]), task["report"]["verdict"] == "passed"
+        now, base = project.files(), task["base"]
+        if any(now.get(name) != base.get(name) for name in task["files"]):
+            self.move(task, "waiting", "You edited these files after I started, so I will do this again with your version.", result=None)
+            return
+        if now != base and self.review(task, now, now | task["result"], "")["verdict"] == "failed":
+            self.move(task, "waiting", "You edited other files after I started, and this no longer works with them. I will do it again.", result=None)
+            return
+        saved = None
+        if task["result"]:
+            agent = (f"{NAMES[task['agent']]} (AI, {task['model']})", f"{task['agent']}@localhost")
+            saved = project.apply(task["result"], task["title"], agent)
+        self.move(task, "done" if tested else "kept", f"You accepted: {task['title']}" + ("" if tested else " (not tested)"), "You", saved=saved)
+
+    def reject(self, number: int, why: str = "") -> None:
+        """Turn work down. With a reason, the agent tries again. Without one, the task ends."""
+        task = self.task(number, "needs you", "stopped")
+        if why.strip():
+            self.move(task, "waiting", f"You sent it back: {why.strip()}", "You", note=why.strip())
+        else:
+            self.move(task, "rejected", f"You rejected: {task['title']}", "You")
+
+    def again(self, number: int) -> None:
+        self.move(self.task(number, "stopped"), "waiting", "You asked for another try.", "You", result=None)
+
+    def skip(self, number: int) -> None:
+        task = self.task(number, "waiting", "needs you", "stopped")
+        self.move(task, "skipped", f"You skipped: {task['title']}", "You")
+
+    def smaller(self, number: int) -> None:
+        """Split a task that got stuck. Working parts are kept, and what still fails becomes its own task."""
+        task = self.task(number, "stopped")
+        rows = task["report"]["checks"]
+        own = list(zip(task["checks"], [row["problem"] for row in rows if not row["earlier"]]))
+        works, fails = [check for check, problem in own if not problem], [check for check, problem in own if problem]
+        broken = any(row["problem"] for row in rows if row["earlier"])
+        following = self.rows("SELECT MIN(place) AS place FROM tasks WHERE place > ?", task["place"])[0]["place"] or task["place"] + 2
+        middle = (task["place"] + following) / 2
+        if works and fails and not broken:
+            report = task["report"] | {"verdict": "passed", "problems": [], "checks": [row for row in rows if not row["problem"]]}
+            goal = f"{task['goal']}\n\nMost of this works already. Only this is still wrong: {'; '.join(map(describe, fails))}"
+            self.queue(task["project"], "fixer", f"Finish: {task['title']}", goal, task["files"], fails, middle)
+            self.move(task, "needs you", f"{len(works)} of {len(own)} checks pass. You can keep that part, and the rest is now its own task.", "Reviewer", checks=works, report=report)
+        elif len(own) > 1:
+            first, *rest = [check for check, _ in own]
+            self.queue(task["project"], "upgrader" if task["agent"] == "builder" else task["agent"], f"Finish: {task['title']}", task["goal"], task["files"], rest, middle)
+            goal = f"{task['goal']}\n\nFor now, do only enough for this to work: {describe(first)}"
+            self.move(task, "waiting", "Split into two smaller tasks.", "Manager", checks=[first], goal=goal, tries=0, result=None)
+        else:
+            raise Refused("This task has only one check, so it can't be made smaller. Say what to do differently, or write this part yourself.")
+
+    def drop_check(self, number: int, which: int) -> None:
+        """Remove a check the player says is wrong. The record keeps who removed it."""
+        task = self.task(number, "stopped")
+        if not 0 <= which < len(task["checks"]):
+            raise Refused("There is no check with that number.")
+        gone = describe(task["checks"][which])
+        checks = task["checks"][:which] + task["checks"][which + 1:]
+        rows = task["report"]["checks"][:which] + task["report"]["checks"][which + 1:]
+        failed = [row["problem"] for row in rows if row["problem"]]
+        verdict = "failed" if failed or not task["result"] else "passed" if checks else "not tested"
+        report = task["report"] | {"checks": rows, "problems": failed or task["report"]["problems"], "verdict": verdict}
+        state = "stopped" if verdict == "failed" else "needs you"
+        self.move(task, state, f"You removed a check that was wrong: {gone}", "You", checks=checks, report=report)
+
+    def undo(self, name: str) -> str:
+        """Take out the last accepted change. Returns its title."""
+        changes = [task for task in self.tasks(name) if task["saved"] and task["state"] in ("done", "kept")]
+        if not changes:
+            raise Refused("There is nothing to undo.")
+        last = changes[-1]
+        self.code(name).undo(last["saved"], f"Undo: {last['title']}")
+        self.move(last, "undone", f"You undid: {last['title']}", "You")
+        return last["title"]

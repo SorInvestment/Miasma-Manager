@@ -232,7 +232,7 @@ Small models sometimes say they made a change they did not make. In the pilot be
 
 - The engine never imports UI code. It sends events, such as "Builder started task 4", and the office only displays them.
 - One task queue decides which agent works. This keeps memory use to one loaded model and stops agents from editing the same files at once.
-- Before writing an agent loop or office from scratch, evaluate reusing an open source one with a compatible license.
+- The engine has its own small agent loop, because the loop is where this project is different: plain code decides what passes, one task runs at a time, and the player approves every change. It needs only Python, Git, and Ollama. Other agent loops were not compared in detail.
 
 ## 9. Benchmark
 
@@ -269,6 +269,12 @@ These thresholds are starting assumptions, not industry standards.
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
+**The engine works**, as of December 2026: `python -m engine` takes a project from an idea to a finished program. With `qwen3.5:4b`, it built a tip splitter in 4 steps, fixed how it showed money when asked, and undid that fix. Three lessons went into the design:
+
+- **Agents drop code.** The model often returned only its new function, which would have deleted the rest of the file. The engine now puts the missing parts back and says so.
+- **The Manager's checks can be wrong.** It sometimes gets an answer wrong or writes a check that proves nothing. Plain code rejects the ones it can recognize, the player reads the rest, and a stuck task points out checks that may be the mistake.
+- **Agents need the whole picture.** Planning a change from a list of function names gave wrong checks. Reading the real code gave the right one.
+
 **All three quests were built early**, during phase 1, because they need no AI. They test the game loop (get a job, change code, pass a review, earn a reward) before the engine exists. The agents will use the same checks and Reviewer.
 
 **Phase 3 is the safety net.** It is a complete, usable app without any 3D, so the project can still ship if the office runs late.
@@ -296,9 +302,6 @@ Five people with little or no coding experience each install the app on their ow
 | Generated code causes damage | Approval, folder limits, time limits, checkpoints, and a clear warning |
 
 ## 13. Open questions
-
-**Blocking phase 2**
-- Is there an open source agent loop or office worth building on, such as Claw3D?
 
 **Blocking phase 3**
 - Is 16 GB RAM without a GPU a workable minimum?
