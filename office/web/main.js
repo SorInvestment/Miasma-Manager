@@ -643,6 +643,7 @@ scene.updateMatrixWorld(true);
 await mirrorRoom(renderer, scene, V(1.5, 1.8, 1.5), () => shadows.draw(scene, cam));
 await ask('/api/progress').catch((error) => ($('next').lastChild.textContent = error.message));
 await send('look').catch(() => {});
+draw(0);
 $('load').remove();
 requestAnimationFrame((now) => { last = opened = now; frame(now); });
 
