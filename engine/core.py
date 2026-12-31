@@ -263,7 +263,7 @@ class Engine:
         first = messages = task_messages(task, start, now["problems"])
         # In the benchmark, no good answer was longer than 600 tokens, and a whole menu needs about twice that. Anything longer is rambling.
         longest = min(ollama.LONGEST_REPLY, 1200 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
-        always = None
+        always, best = None, None
         work, changed, repeated, tries = dict(start), {}, False, task["tries"]
         for fixes in range(MOST_FIXES + 1):
             if fixes:
@@ -294,12 +294,16 @@ class Engine:
             if files and not reply.cut_off:
                 failing = {row["name"] for row in report["checks"] if row["problem"] and not row["earlier"]}
                 always = failing if always is None else always & failing
+                if best is None or sum(bool(row["problem"]) for row in report["checks"]) < sum(bool(row["problem"]) for row in best[1]["checks"]):
+                    best = changed, report
             if report["verdict"] != "failed":
                 words = "All checks passed." if report["verdict"] == "passed" else "Not tested, because this task has no checks."
                 self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
                 return
             self.tell("Reviewer", f"Sent it back. {self.briefly(report)}", task["project"], task["id"])
             messages = fix_messages(first, reply.text, report["problems"], repeated)
+        # A wrong check can talk an agent into breaking good code, so keep the first of its best versions.
+        changed, report = best or (changed, report)
         # A check that fails every time can be the mistake itself. Only the player can tell.
         report["suspects"] = [number for number, row in enumerate(report["checks"], start=1) if row["name"] in (always or ()) and not row["earlier"]]
         self.move(task, "stopped", f"Stopped after {MOST_FIXES} fixes. {self.briefly(report)}", "Reviewer", result=changed, report=report)
@@ -311,9 +315,9 @@ class Engine:
 
     def review(self, task: dict, before: dict[str, str], after: dict[str, str], explanation: str) -> dict:
         """Compare what the agent said with what it did. Every line comes from the real difference and real test runs."""
-        own = task["checks"]
+        own = [{**check, "step": task["id"]} for check in task["checks"]]
         # Checks from finished work must keep passing.
-        earlier = [check for row in self.finished(task["project"]) for check in row["checks"]]
+        earlier = [{**check, "step": row["id"]} for row in self.finished(task["project"]) for check in row["checks"]]
         results = run_checks(after, own + earlier)
         for number, result in enumerate(results):
             result["earlier"] = number >= len(own)

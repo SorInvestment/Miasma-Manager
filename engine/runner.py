@@ -144,17 +144,29 @@ def main() -> None:
     checks = json.loads((work / "checks.json").read_text(encoding="utf-8"))
     with open(work / "results.jsonl", "w", encoding="utf-8") as results:
         for number, check in enumerate(checks):
-            # Each check gets fresh files and fresh imports, so one can't change the result of another.
-            folder = work / str(number)
-            shutil.copytree(source, folder)
-            os.chdir(folder)
-            sys.path.insert(0, str(folder))
-            result = attempt(check, folder)
-            sys.path.remove(str(folder))
-            for name in [name for name, module in sys.modules.items() if str(folder) in str(getattr(module, "__file__", ""))]:
-                del sys.modules[name]
+            result = None
+            if "call" in check:
+                # The Manager writes the calls of one step as a story: save something, then look at it. So saved files stay between them.
+                result = run_in(work / f"story{check.get('step', '')}", source, check)
+            if result is None or result["problem"]:
+                # It can also be meant to stand alone. The program always is, because it starts with nothing saved.
+                alone = run_in(work / str(number), source, check)
+                result = alone if result is None or not alone["problem"] else result
             results.write(json.dumps(result) + "\n")
             results.flush()
+
+
+def run_in(folder: Path, source: Path, check: dict) -> dict:
+    """Run one check in its own folder, with fresh imports."""
+    if not folder.exists():
+        shutil.copytree(source, folder)
+    os.chdir(folder)
+    sys.path.insert(0, str(folder))
+    result = attempt(check, folder)
+    sys.path.remove(str(folder))
+    for name in [name for name, module in sys.modules.items() if str(folder) in str(getattr(module, "__file__", ""))]:
+        del sys.modules[name]
+    return result
 
 
 if __name__ == "__main__":

@@ -30,7 +30,8 @@ LONGEST_ERROR = 1500
 def task_messages(task: dict, files: dict[str, str], problems: list[str]) -> list[dict]:
     parts = [f"Task: {task['title']}\n\n{task['goal']}", f"Change only: {', '.join(task['files'])}"]
     if task["checks"]:
-        parts.append("These checks must pass:\n" + "\n".join(f"- {name}" for name in shorten(list(map(describe, task["checks"])))))
+        order = " Calls run in this order, and files saved by one are still there for the next." if any("call" in check for check in task["checks"]) else ""
+        parts.append(f"These checks must pass.{order}\n" + "\n".join(f"- {name}" for name in shorten(list(map(describe, task["checks"])))))
     if task["note"]:
         parts.append(f"The person you are building this for said: {task['note']}")
     if others := {name: code for name, code in files.items() if name not in task["files"]}:

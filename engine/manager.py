@@ -65,7 +65,7 @@ CALL_RULES = f"""You write the tests for one step of a small Python project. The
 Rules:
 - "call" is Python code that gives one function its values, and "gives" is the one Python value it must return.
 - Write 1 or 2 calls for each function, with an unusual case such as an empty list or zero.
-- Every call starts fresh, with no saved files and nothing added yet. Only to test something that is saved, save it first in the same "call", with a semicolon before the call that loads it.
+- The calls run one after another. Nothing is saved before the first one, and saved files stay for the next ones. To test something that is saved, save it first in the same "call", with a semicolon before the call that loads it.
 - Use small round numbers, such as 100 and 10, and work out every answer yourself. Never test anything random, or that depends on the date.
 
 Example, for total_pay(hours, rate), save_hours(name, hours), and load_hours(name):
@@ -136,8 +136,15 @@ def tidy_calls(calls: list[dict]) -> list[dict]:
         pairs = zip(parts, answers) if glued else [(call["call"], call["gives"])]
         checks += [{"call": part.strip(), "gives": literal(answer)} for part, answer in pairs]
     # An empty function gives None too, so a check for None only means something next to one with a real answer.
-    real = {tested(check) for check in checks if check["gives"] != "None"}
-    return [check for check in checks if tested(check) in real]
+    # If it isn't kept, it may still save what the next check looks at.
+    real, kept, first = {tested(check) for check in checks if check["gives"] != "None"}, [], ""
+    for check in checks:
+        if tested(check) in real:
+            kept.append(check | {"call": first + check["call"]})
+            first = ""
+        else:
+            first += f"{check['call']}; "
+    return kept
 
 
 def tidy_screen(screen: list[str]) -> list[str]:
@@ -183,6 +190,8 @@ def check_problem(check: dict) -> str | None:
     if "prints" in check:
         if not check["prints"] or "\n" in check["prints"] or "\\n" in check["prints"]:
             return '"prints" must be a short part of one line, such as the final answer.'
+        if code := next((line for line in check["typed"] if re.fullmatch(r"\w+\(.*\)", line)), None):
+            return f"A person never types code such as {code}. Show the words and numbers they type."
         return None
     try:
         code = ast.parse(check["call"])
@@ -205,7 +214,7 @@ def check_problems(checks: list[dict]) -> list[str]:
     problems, answers = [problem for check in checks if (problem := check_problem(check))], {}
     for check in checks:
         if "call" in check and answers.setdefault(check["call"], check["gives"]) != check["gives"]:
-            problems.append(f"{check['call']} can't give both {answers[check['call']]} and {check['gives']}. Every check starts fresh, so save or change things in the same check first.")
+            problems.append(f"{check['call']} can't give both {answers[check['call']]} and {check['gives']}. Save or change something first, in the same call.")
     return problems
 
 
@@ -271,46 +280,68 @@ def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 
     return steps, problems
 
 
-def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int) -> dict:
+def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int, talk: list[dict] = []) -> dict:
     """Add checks to a step. The step that makes the program gets a sample screen, and the others get calls."""
-    screen, checks, problems = [], [], []
-    program = ASKS.search(step["goal"])
+    program = bool(ASKS.search(step["goal"]))
     about = step["goal"]
     if program and before:
-        about += "\n\nIt uses these parts, which are finished:\n" + "\n".join(f"- {other['goal']}" for other in before)
+        about += "\n\nIt uses these parts, which are finished:\n" + "\n".join(f"- {first_part(other['goal'])}" for other in before)
     if code := show({name: files[name] for name in step["files"] if name in files}):
         about += f"\n\nThe code now:\n{code}"
+    messages = [{"role": "system", "content": SCREEN_RULES if program else CALL_RULES}, {"role": "user", "content": about}, *talk]
+    best, sample = [], []
     for number in range(seed, seed + 3):
-        request = about + ("\n\nYour last answer could not be used:\n- " + "\n- ".join(problems) if problems else "")
-        if program:
-            screen = without_made_up(ask_for_screen(ask, request, number), about)
-            checks = screen_checks(screen)
-        else:
-            checks += [check for check in ask_for_calls(ask, request, number) if check not in checks]
-        problems, checks = check_problems(checks), usable(checks)
+        reply = ask(messages, seed=number, schema=SCREEN_SHAPE if program else CALL_SHAPE)
+        if reply.cut_off:
+            continue
+        screen = without_made_up(tidy_screen(json.loads(reply.text)["screen"]), about) if program else []
+        checks = screen_checks(screen) if program else tidy_calls(json.loads(reply.text)["calls"])
+        found = made_up(checks, about)
+        problems = check_problems(checks) + [f"{check['call']} can't give {word!r}, because nothing before it says {word!r}. Save it first, in the same call." for check, word in found]
+        good = usable([check for check in checks if check not in [wrong for wrong, _ in found]])
+        if len(good) > len(best) or not problems:
+            best, sample = good, screen
         if not problems:
             break
-    return step | {"checks": checks, "goal": "\n".join([step["goal"], "", SCREEN, *screen]) if screen else step["goal"]}
+        messages += [{"role": "assistant", "content": reply.text}, {"role": "user", "content": "Correct these problems and send everything again:\n- " + "\n- ".join(dict.fromkeys(problems))}]
+    return step | {"checks": best, "goal": "\n".join([step["goal"], "", SCREEN, *sample]) if sample else step["goal"]}
+
+
+def made_up(checks: list[dict], about: str) -> list[tuple[dict, str]]:
+    """Find answers with data that comes from nowhere, such as a saved expense that no check has saved."""
+    known, found = about.lower(), []
+    for check in checks:
+        if "call" not in check or not is_value(check["gives"]):
+            continue
+        known += check["call"].lower()
+        if isinstance(ast.literal_eval(check["gives"]), (list, tuple, set, dict)):
+            words = [word for node in ast.walk(ast.parse(check["gives"])) if isinstance(node, ast.Constant) and isinstance(node.value, str) for word in re.findall(r"[^\W\d_]{3,}", node.value)]
+            found += [(check, word) for word in words if word.lower() not in known][:1]
+    return found
+
+
+def first_part(goal: str) -> str:
+    """A goal without the sample screen and the player's changes."""
+    return goal.partition("\n\n")[0]
 
 
 def change_step(ask: Callable, steps: list[dict], number: int, change: str, files: dict[str, str], seed: int = 1) -> list[dict]:
-    """Add what the player says to one step, and write its checks again. The other steps stay as they are."""
+    """Add what the player says to one step, and change its checks to match. The other steps stay as they are."""
     before, step, after = steps[:number - 1], steps[number - 1], steps[number:]
-    goal = step["goal"].partition(f"\n\n{SCREEN}")[0]
-    return [*before, with_checks(ask, step | {"goal": f"{goal}\n\nChange this: {change}"}, before, files, seed), *after]
-
-
-def ask_for_calls(ask: Callable, request: str, seed: int) -> list[dict]:
-    reply = ask([{"role": "system", "content": CALL_RULES}, {"role": "user", "content": request}], seed=seed, schema=CALL_SHAPE)
-    return [] if reply.cut_off else tidy_calls(json.loads(reply.text)["calls"])
-
-
-def ask_for_screen(ask: Callable, request: str, seed: int) -> list[str]:
-    reply = ask([{"role": "system", "content": SCREEN_RULES}, {"role": "user", "content": request}], seed=seed, schema=SCREEN_SHAPE)
-    return [] if reply.cut_off else tidy_screen(json.loads(reply.text)["screen"])
+    goal, _, sample = step["goal"].partition(f"\n\n{SCREEN}\n")
+    # Without its last answer in view, a small model starts over and loses the parts that were right.
+    last = {"screen": sample.split("\n")} if sample else {"calls": [check for check in step["checks"] if "call" in check]}
+    talk = [{"role": "assistant", "content": json.dumps(last)}, {"role": "user", "content": f"Change this, keep every other line the same, and send everything again: {change}"}]
+    changed = with_checks(ask, step | {"goal": goal}, before, files, seed, talk)
+    goal, *screen = changed["goal"].partition(f"\n\n{SCREEN}")
+    return [*before, changed | {"goal": f"{goal}\n\nThe person this is for also said: {change}{''.join(screen)}"}, *after]
 
 
 def draft_checks(ask: Callable, problem: str, files: dict[str, str], program: bool, seed: int = 1) -> list[dict]:
     """Turn a problem the player noticed into checks that show how it must work. Any that can't be used are left out."""
     request = f"Someone tried this and found a problem: {problem}\n\nShow how it must work once that is fixed. Keep everything else the way the code does it now.\n\nThe code now, which is wrong:\n{show(files)}"
-    return usable(screen_checks(ask_for_screen(ask, request, seed)) if program else ask_for_calls(ask, request, seed))
+    reply = ask([{"role": "system", "content": SCREEN_RULES if program else CALL_RULES}, {"role": "user", "content": request}], seed=seed, schema=SCREEN_SHAPE if program else CALL_SHAPE)
+    if reply.cut_off:
+        return []
+    answer = json.loads(reply.text)
+    return usable(screen_checks(tidy_screen(answer["screen"])) if program else tidy_calls(answer["calls"]))
