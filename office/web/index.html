@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>AI office</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D office. Walk with W A S D, and turn with the left and right arrow keys. Everything here is also on the office computer, which opens with C."></canvas>
+<p id="load">Building the office</p>
+<div id="tags"></div>
+<div id="marker" hidden></div>
+<header>
+  <div id="top">
+    <h1 class="pan">AI office<small>Early preview</small></h1>
+    <p id="job" class="pan" hidden><b></b><span aria-live="polite"></span><small></small></p>
+    <p id="next" class="pan" aria-live="polite"><b></b><span></span></p>
+  </div>
+  <nav>
+    <button class="pan" id="b-view"><kbd>V</kbd><span>First person</span></button>
+    <button class="pan" id="b-comp"><kbd>C</kbd><span>Computer</span></button>
+  </nav>
+</header>
+<div id="low">
+  <p id="hint" class="pan"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>←</kbd><kbd>→</kbd> turn <kbd>Shift</kbd> run. Click, then move the mouse to look around.</p>
+  <button id="prompt" class="pan" hidden><kbd>E</kbd><span></span></button>
+  <section id="say" class="pan" aria-live="polite" hidden>
+    <h2 id="who"></h2>
+    <p id="line"></p>
+    <div id="ask"></div>
+  </section>
+  <section id="test" class="pan" aria-live="polite" hidden>
+    <h2>Speed test</h2>
+    <p id="step"></p>
+    <pre id="results" hidden></pre>
+    <div class="row"><button id="copy" hidden>Copy results</button><button id="done">Stop</button></div>
+  </section>
+</div>
+<section id="comp" role="dialog" aria-modal="true" aria-label="Office computer" hidden>
+  <div class="bar">
+    <h2>Office computer</h2>
+    <div role="tablist" aria-label="Computer screens">
+      <button role="tab" id="t-quests" aria-controls="p-quests">Quests</button>
+      <button role="tab" id="t-project" aria-controls="p-project">Quest editor</button>
+      <button role="tab" id="t-build" aria-controls="p-build">Build</button>
+      <button role="tab" id="t-team" aria-controls="p-team">Team</button>
+      <button role="tab" id="t-portfolio" aria-controls="p-portfolio">Portfolio</button>
+      <button role="tab" id="t-settings" aria-controls="p-settings">Settings</button>
+    </div>
+    <span id="xp"></span>
+    <button id="shut">Back to the office</button>
+  </div>
+
+  <div role="tabpanel" id="p-build" aria-labelledby="t-build" hidden>
+    <div class="split">
+      <div class="side" id="build-side"></div>
+      <div id="build-main"></div>
+    </div>
+  </div>
+
+  <div class="page" role="tabpanel" id="p-quests" aria-labelledby="t-quests" hidden>
+    <div id="quests"></div>
+  </div>
+
+  <div role="tabpanel" id="p-project" aria-labelledby="t-project" hidden>
+    <div class="page" id="no-project">
+      <h3>No quest open</h3>
+      <p>Take a quest, and its code opens here.</p>
+      <button id="take">See the quests</button>
+    </div>
+    <div id="project" class="split">
+      <div class="side">
+        <h3 id="title"></h3>
+        <p id="goal"></p>
+        <p id="goal-text"></p>
+        <div id="steps"></div>
+        <ol id="hints"></ol>
+        <button id="hint-more" class="plain">Show a hint</button>
+      </div>
+      <div class="work">
+        <div class="tools"><b id="file"></b><span id="saved" aria-live="polite"></span><button id="again" class="plain">Start over</button></div>
+        <pre id="diff" class="diff" tabindex="0" aria-label="The change. Lines starting with a plus were added, and lines starting with a minus were removed." hidden></pre>
+        <div id="code"><pre class="numbers" aria-hidden="true"></pre><div><pre aria-hidden="true"><code></code></pre><textarea id="editor" aria-label="Python code. Press Esc to leave the editor." wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
+        <div class="tools"><span id="locked"></span><button id="play"></button><button id="review">Send to the Reviewer</button></div>
+        <div id="out" class="dark" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="page" role="tabpanel" id="p-team" aria-labelledby="t-team" hidden>
+    <div id="everyone">
+      <h3>Team</h3>
+      <p id="sharing"></p>
+      <ul id="team"></ul>
+      <button id="hire"></button>
+    </div>
+    <div id="record" hidden></div>
+  </div>
+
+  <div class="page" role="tabpanel" id="p-portfolio" aria-labelledby="t-portfolio" hidden>
+    <div id="no-portfolio">
+      <h3>Nothing here yet</h3>
+      <p>Finished projects are kept here and on the shelf in your office.</p>
+    </div>
+    <div id="built"></div>
+    <div id="made"></div>
+  </div>
+
+  <div class="page" role="tabpanel" id="p-settings" aria-labelledby="t-settings" hidden>
+    <h3>Graphics</h3>
+    <div class="row">
+      <label for="quality">Quality</label>
+      <select id="quality">
+        <option value="auto">Automatic</option>
+        <option value="full">Full effects</option>
+        <option value="light">Light effects</option>
+      </select>
+      <span id="fps"></span>
+    </div>
+    <h3>Speed test</h3>
+    <p>Checks whether this computer can draw the office while an AI model is writing. It takes a few minutes. Don't run it at the same time as the benchmark or while your team is working.</p>
+    <div class="row"><label for="model">Model</label><select id="model"></select><button id="start" disabled>Start test</button></div>
+  </div>
+</section>
+<script type="module" src="main.js"></script>
+</body>
+</html>

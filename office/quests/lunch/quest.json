@@ -1,0 +1,39 @@
+{
+  "number": 2,
+  "title": "Lunch splitter",
+  "file": "lunch.py",
+  "xp": 150,
+  "offer": "I have another job for you. We use a small app to split the lunch bill, and the money never quite adds up. Can you find out where it goes?",
+  "task": "Read the code and predict what it will do. Then write the part that is missing.",
+  "goal": "The shares must add up to the whole bill, and nobody pays more than one cent extra. If nobody is paying, there are no shares.",
+  "try": "Read the code, then make your prediction. The editor unlocks after that.",
+  "run": "Run the app",
+  "next": {
+    "try": "Make your prediction on your computer",
+    "fix": "Find the missing cent on your computer"
+  },
+  "steps": [
+    "Get the quest",
+    "Predict",
+    "Find the cent",
+    "See your shelf"
+  ],
+  "predict": {
+    "question": "Three people split a $10.00 lunch. How much money does the app collect in total?",
+    "typed": [
+      "10.00",
+      "3"
+    ],
+    "find": "Collected (\\$[\\d.]+)",
+    "after": "The bill was $10.00, so one cent is missing. Change split() so that every cent is paid."
+  },
+  "hints": [
+    "In cents, the bill is 1000. 1000 // 3 is 333, and three shares of 333 make 999. total % people tells you how many cents are left over.",
+    "Hand out the leftover cents one at a time. The first person pays one cent more, then the second person, until none are left.",
+    "Give the list a name first: shares = [share] * people. Then a loop, for i in range(total % people), can add 1 to shares[i]. Return shares at the end.",
+    "The app stops with an error when people is 0, because nothing can be divided by 0. Check for that at the top of split() and return an empty list: []"
+  ],
+  "about": "Splits a bill between any number of people, down to the last cent.",
+  "did": "It lost the cents left over when a bill did not divide evenly, and it stopped with an error when nobody was paying. I wrote the code that handles both.",
+  "commit": "Share out leftover cents so the bill adds up"
+}

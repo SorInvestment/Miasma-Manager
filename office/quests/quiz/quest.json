@@ -1,0 +1,30 @@
+{
+  "number": 1,
+  "title": "Quiz game",
+  "file": "quiz.py",
+  "xp": 100,
+  "offer": "Welcome in. I have a job for you. Our quiz game marks some wrong answers as correct, and players have noticed. Can you fix it?",
+  "task": "Play the game, find the bug in its code, and fix it.",
+  "goal": "The quiz game marks some wrong answers as correct. Find out why, then fix it.",
+  "try": "Play it first. Answer the first question with just the letter a.",
+  "run": "Play the game",
+  "next": {
+    "try": "Play the quiz game on your computer",
+    "fix": "Find the bug on your computer, then fix it"
+  },
+  "steps": [
+    "Get the quest",
+    "Play the game",
+    "Fix the bug",
+    "See your shelf"
+  ],
+  "hints": [
+    "Play again and press Enter without typing anything. That counts as correct too.",
+    "The bug is in the is_correct function. Look closely at its last line.",
+    "guess in answer asks whether the guess appears anywhere inside the answer. The letter a appears inside paris.",
+    "To ask whether two pieces of text are exactly the same, Python uses =="
+  ],
+  "about": "A small quiz you play in the terminal.",
+  "did": "It had a bug: it marked part of an answer, or no answer at all, as correct. I fixed it.",
+  "commit": "Fix wrong answers being marked as correct"
+}

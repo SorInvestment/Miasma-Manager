@@ -1,0 +1,1 @@
+`search.py` should return the position of `target` in a sorted list, or -1 if it is not there. Sometimes it never finishes, and sometimes it misses an item that is there. Please fix it, and keep it a binary search.
