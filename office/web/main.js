@@ -5,8 +5,10 @@ import { clock, drawBuild, startFresh, words } from './build.js';
 import { closeComputer, el, openComputer, refresh, selected, setLeave } from './computer.js';
 import { AGENTS, PLANTS, SOLID, V, buildOffice } from './kit.js';
 import { Post, film } from './post.js';
+import { Quality, STEPS, tooSoon } from './quality.js';
 import { ask, current, objective, reviewer, secretary, state } from './quest.js';
 import { close, drawTeam, showRecord } from './record.js';
+import { Shadows } from './shadows.js';
 import { runSpeedTest } from './speedtest.js';
 import { JOBS, STATES, agentSays, isBusy, managerSays, news as teamNews, now, reviewerSays, roadmap, send, status } from './team.js';
 
@@ -47,6 +49,7 @@ const drawing = { paused: false, light: false, frames: 0 };
 const graphics = { choice: 'auto', light: false, scale: 1 };
 
 let kit;
+let shadows;
 let firstPerson = false;
 let yaw = golden.cam.yaw;
 let pitch = golden.cam.pitch;
@@ -86,7 +89,6 @@ function showTeam() {
 function setTeam(count) {
   hired = Math.min(count, AGENTS.length);
   kit.agents.forEach((agent, i) => (agent.g.visible = i < hired));
-  renderer.shadowMap.needsUpdate = true;
   showTeam();
 }
 
@@ -227,7 +229,6 @@ function drawWall(quest, project) {
   kit.shown = wall;
   kit.drawBoard(title, steps);
   for (const { id, finished } of state.quests) kit.trophies[id].visible = Boolean(finished);
-  renderer.shadowMap.needsUpdate = true;
 }
 
 state.changed = () => {
@@ -277,28 +278,33 @@ function setView(first) {
   [pitch, otherPitch] = [otherPitch, pitch];
   if (first) yaw = face + Math.PI;
   snap = true;
-  renderer.shadowMap.needsUpdate = true;
   $('b-view').lastChild.textContent = first ? 'Third person' : 'First person';
 }
 
 /* ---------- graphics quality ---------- */
 
+let quality;
 function setQuality(choice) {
-  Object.assign(graphics, { choice, light: choice === 'light', scale: choice === 'light' ? 0.85 : 1 });
+  const { light, scale } = choice === 'auto' ? STEPS[quality.step] : { light: choice === 'light', scale: choice === 'light' ? 0.85 : 1 };
+  Object.assign(graphics, { choice, light, scale });
   $('quality').value = choice;
   localStorage.setItem('quality', choice);
 }
 
-// Automatic lowers the resolution first, then drops the costly effects.
-let slow = 0;
 function adjust(seconds) {
-  if (graphics.choice !== 'auto' || testing || drawing.light || seconds > 0.5 || drawing.frames < 20) return;
-  slow += (seconds - slow) * 0.06;
-  if (slow < 0.034) return;
-  if (graphics.scale > 0.6) graphics.scale -= 0.15;
-  else if (!graphics.light) Object.assign(graphics, { light: true, scale: 0.85 });
-  slow = 0.02;
+  if (graphics.choice !== 'auto' || testing || drawing.light || last - opened < 1500 || !quality.frame(seconds)) return;
+  setQuality('auto');
+  localStorage.setItem('step', quality.step);
 }
+
+/** The seconds between two pictures of this screen. */
+const screenTick = () => new Promise((done) => {
+  const times = [], count = (now) => {
+    if (times.push(now) < 14) return requestAnimationFrame(count);
+    done(times.slice(1).map((time, i) => (time - times[i]) / 1000).sort((a, b) => a - b)[6]);
+  };
+  requestAnimationFrame(count);
+});
 
 let W = 1, H = 1;
 function resize() {
@@ -458,6 +464,7 @@ function animate(dt, running) {
   const player = kit.player, amount = Math.min(1, speed / 2.9), swing = Math.sin(stride) * amount;
   player.g.position.copy(pos);
   player.g.rotation.y = face;
+  player.center.set(pos.x, 0.9, pos.z);
   player.legs[0].rotation.x = swing * 0.62;
   player.legs[1].rotation.x = -swing * 0.62;
   player.arms[0].rotation.x = -swing * 0.7;
@@ -475,7 +482,7 @@ function animate(dt, running) {
     const typing = isBusy(agent.id) && !calm ? Math.sin(time * 0.8) > -0.6 ? 0.07 : 0 : 0;
     person.arms.forEach((arm, n) => {
       const move = talking && !quiet ? Math.sin(now * 2.2 + n * 2) * 0.22 - 0.15 : Math.sin(time * 15 + n * 2.6) * typing;
-      arm.rotation.x = -0.75 + move;
+      arm.rotation.x = person.rest.arm + move;
     });
   });
   if (!quiet) kit.ticks.forEach((tick) => tick(now));
@@ -583,12 +590,12 @@ function placeMarker(w, h, free) {
 
 /* ---------- loop ---------- */
 
-let last = 0;
+let last = 0, opened = 0; // the first frames after opening are always slow
 function frame(now) {
   requestAnimationFrame(frame);
   const gap = (now - last) / 1000;
   if (drawing.paused || !$('comp').hidden) { last = now; return; }
-  if (drawing.light && gap < 0.048) return;
+  if (drawing.light ? gap < 0.048 : tooSoon(gap)) return;
   last = now;
   adjust(gap);
   draw(Math.min(0.05, gap));
@@ -600,10 +607,9 @@ function draw(dt) {
   animate(dt, walk(dt));
   aim(dt);
   findNear();
-  // Shadows only change when something moves, so redraw them every frame only while walking.
-  if ((speed > 0.05 || turned) && !firstPerson ? !drawing.light : drawing.frames % 6 === 0 && !graphics.light && !drawing.light) renderer.shadowMap.needsUpdate = true;
   post.time = time;
   scene.updateMatrixWorld(true);
+  shadows.draw(scene, cam);
   film({ post, scene, cam, kit, W, H, light: graphics.light || drawing.light }, golden.post);
   overlay();
   drawing.frames++;
@@ -612,7 +618,7 @@ function draw(dt) {
 let counted = 0;
 setInterval(() => {
   if (!$('comp').hidden) return (counted = drawing.frames);
-  $('fps').textContent = `${drawing.frames - counted} frames per second in the office, ${graphics.light ? 'light' : 'full'} effects`;
+  $('fps').textContent = `${drawing.frames - counted} frames per second in the office, ${graphics.light ? 'light' : 'full'} effects, ${Math.round(graphics.scale * 100)}% sharp`;
   counted = drawing.frames;
 }, 1000);
 
@@ -620,13 +626,15 @@ await document.fonts.load('700 40px Jost');
 scene.background = new T.Color(golden.bg);
 kit = buildOffice(golden, renderer, scene);
 scene.add(kit.root);
+shadows = new Shadows(renderer, kit);
 setTeam(ALWAYS_HERE);
+quality = new Quality(Number(localStorage.getItem('step')), await screenTick());
 setQuality(localStorage.getItem('quality') ?? 'auto');
 Object.values(kit.trophies).forEach((trophy) => (trophy.visible = false));
 await ask('/api/progress').catch((error) => ($('next').lastChild.textContent = error.message));
 await send('look').catch(() => {});
 $('load').remove();
-requestAnimationFrame((now) => { last = now; frame(now); });
+requestAnimationFrame((now) => { last = opened = now; frame(now); });
 
 window.office = {
   pos, cam, isBlocked, setView, setTeam, setQuality, renderer, scene, drawing, graphics, kit, draw,

@@ -156,6 +156,7 @@ class Kit {
     this.at = this.root;
     this.mats = {};
     this.ticks = [];
+    this.movers = [];
   }
   mat(key, make) {
     return this.mats[key] || (this.mats[key] = make());
@@ -211,19 +212,16 @@ class Kit {
     this.at = p;
     return g;
   }
-  shadow(l, ext, size) {
-    l.castShadow = true;
-    l.shadow.mapSize.set(size, size);
-    l.shadow.bias = ext > 20 ? -0.002 : -0.0006;
-    l.shadow.normalBias = 0.05;
-    l.shadow.radius = 4;
-    if (ext) {
-      const c = l.shadow.camera;
-      c.left = c.bottom = -ext;
-      c.right = c.top = ext;
-      c.near = 1;
-      c.far = 60;
-    }
+  /** Fit the sun's picture of the room to the part it can reach, so none of the picture is wasted. */
+  shadow(sun, lo, hi, width) {
+    const view = new T.Matrix4().lookAt(sun.position, sun.target.position, V(0, 1, 0)).setPosition(sun.position).invert();
+    const { min, max } = new T.Box3(V(...lo), V(...hi)).applyMatrix4(view), { shadow } = sun;
+    Object.assign(shadow.camera, { left: min.x, right: max.x, bottom: min.y, top: max.y, near: -20, far: -min.z });
+    shadow.mapSize.set(width, Math.round((width * (max.y - min.y)) / (max.x - min.x)));
+    sun.castShadow = true;
+    shadow.bias = -0.0006;
+    shadow.normalBias = 0.05;
+    this.sun = sun;
   }
   // Static meshes that share a material become one draw call.
   merge() {
@@ -304,7 +302,7 @@ export const AGENTS = [
     id: 'builder',
     name: 'Builder',
     x: -8,
-    z: -6.5,
+    z: -6.34,
     rot: 0,
     skin: '#f0bd97',
     hair: '#231a22',
@@ -314,27 +312,29 @@ export const AGENTS = [
     id: 'fixer',
     name: 'Fixer',
     x: -5.6,
-    z: -6.5,
+    z: -6.34,
     rot: 0,
     skin: '#7d4a30',
     hair: '#b4431d',
     hs: 'curly',
+    headphones: true,
   },
   {
     id: 'upgrader',
     name: 'Upgrader',
     x: -3.2,
-    z: -6.5,
+    z: -6.34,
     rot: 0,
     skin: '#c98d63',
     hair: '#3b2440',
     hs: 'bun',
+    glasses: true,
   },
   {
     id: 'manager',
     name: 'Manager',
     x: 1.7,
-    z: -6.7,
+    z: -6.44,
     rot: 0,
     skin: '#e8b48c',
     hair: '#1c1512',
@@ -344,7 +344,7 @@ export const AGENTS = [
     id: 'secretary',
     name: 'Secretary',
     x: -3,
-    z: 1.25,
+    z: 1.56,
     rot: 0,
     skin: '#8a5636',
     hair: '#2a1712',
@@ -353,18 +353,19 @@ export const AGENTS = [
   {
     id: 'reviewer',
     name: 'Reviewer',
-    x: 8.75,
+    x: 8.44,
     z: 1.4,
     rot: -Math.PI / 2,
     skin: '#eab58e',
     hair: '#d9a441',
     hs: 'short',
+    glasses: true,
   },
   ...[
-    [-7.85, -1.95, Math.PI - 0.3, '#d99b6c', '#1b1b22', 'long', 1],
-    [-5.45, -1.95, Math.PI, '#f6c9a4', '#7a3b1d', 'short', 5],
-    [-3.05, -1.95, Math.PI + 0.3, '#6b4226', '#17110f', 'curly', 0],
-    [-7.6, 1.12, Math.PI, '#c98558', '#4a2c1d', 'bun', 2],
+    [-7.95, -2.16, Math.PI - 0.1, '#d99b6c', '#1b1b22', 'long', 1],
+    [-5.55, -2.16, Math.PI, '#f6c9a4', '#7a3b1d', 'short', 5],
+    [-3.15, -2.16, Math.PI + 0.1, '#6b4226', '#17110f', 'curly', 0],
+    [-7.6, 0.94, Math.PI, '#c98558', '#4a2c1d', 'bun', 2],
   ].map(([x, z, rot, skin, hair, hs, look], n) => ({
     id: `agent-${n + 4}`,
     name: `Agent ${n + 4}`,
@@ -414,18 +415,13 @@ export function buildOffice(S, renderer, scene) {
   S.room(k);
   [-8, -5.6, -3.2].forEach((x, i) => {
     k.group(x, 0, -5.6, 0, () => S.desk(k, i));
-    k.group(x, 0, -6.5, 0, () => S.chair(k, i));
     k.group(x, 0, -2.9, Math.PI, () => S.desk(k, i + 6));
-    k.group(x + 0.15, 0, -1.95, Math.PI + 0.3 * (i - 1), () => S.chair(k, i + 6));
   });
   k.group(1.7, 0, -5.7, 0, () => S.desk(k, 3, 'exec'));
-  k.group(1.7, 0, -6.7, 0, () => S.chair(k, 3));
   k.group(-7.6, 0, 0.2, Math.PI, () => S.desk(k, 7));
-  k.group(-7.6, 0, 1.12, Math.PI, () => S.chair(k, 7));
   k.group(-3, 0, 2.3, 0, () => S.desk(k, 4, 'wide'));
-  k.group(-3, 0, 1.25, 0, () => S.chair(k, 4));
   k.group(7.7, 0, 1.4, -Math.PI / 2, () => S.desk(k, 5, 'exec'));
-  k.group(8.75, 0, 1.4, -Math.PI / 2, () => S.chair(k, 5));
+  AGENTS.forEach(({ x, z, rot }, i) => k.group(x, 0, z, rot, () => S.chair(k, i)));
   k.group(7.4, 0, -7, Math.PI, () => S.desk(k, 9, 'exec'));
   k.group(7.6, 0, -5.95, Math.PI - 0.5, () => S.chair(k, 9));
   k.group(8, 0, -3.05, Math.PI, () => S.sofa(k, 0));
@@ -470,115 +466,10 @@ export function buildOffice(S, renderer, scene) {
   );
   h.g = g;
   k.player = h;
-  [...k.agents.map((a) => a.g), k.player.g, ...Object.values(k.trophies)].forEach((g) => k.fuse(g));
+  k.movers.push({ meshes: [h.mesh], center: (h.center = V(0, 0.9, 0)), radius: 1.05 });
+  Object.values(k.trophies).forEach((g) => k.fuse(g));
   k.merge();
   k.norefl = k.root.children.filter((m) => m.userData.norefl);
   k.plants = k.root.children.filter((m) => m.userData.pid !== undefined);
   return k;
-}
-
-/* ---------- characters ---------- */
-// Adult proportions, about 1.75 m. m: {skin, hair, top, pants, shoe, trim, eye}
-export function human(k, p, m, o = {}) {
-  const seat = p.seated ? 0.43 : 0,
-    wide = o.wide || 1,
-    seg = o.seg || 24,
-    hr = o.head || 0.118;
-  const h = { arms: [], legs: [], fore: [], knees: [] };
-  h.body = k.group(0, -seat, 0, 0, () => {
-    const pts = [
-      [0.001, 0.86],
-      [0.13, 0.87],
-      [0.155, 0.95],
-      [0.14, 1.08],
-      [0.165, 1.24],
-      [0.178, 1.34],
-      [0.15, 1.42],
-      [0.07, 1.47],
-      [0.05, 1.49],
-    ].map((a) => new T.Vector2(a[0] * wide, a[1]));
-    const t = k.add(new T.LatheGeometry(new T.SplineCurve(pts).getPoints(o.low ? 8 : 26), seg), m.top);
-    t.scale.set(1.14, 1, 0.72);
-    t.material.side = T.DoubleSide;
-    if (m.trim) {
-      k.add(new T.CylinderGeometry(0.062, 0.078, 0.05, 20, 1, true), m.trim, 0, 1.475, 0.004);
-      const tie = k.box(0.034, 0.3, 0.012, m.trim, 0, 1.12, 0.129 * wide, 0.005);
-      tie.rotation.x = 0.09;
-    }
-    k.cyl(0.047, 0.052, 0.12, m.skin, 0, 1.45, 0, 16);
-    h.head = k.group(0, 1.55, 0, 0, () => {
-      k.ball(hr, m.skin, 0, 0.09, 0, 0.9, 1.14, 0.98, seg);
-      k.ball(hr * 0.72, m.skin, 0, 0.035, 0.022, 0.92, 0.85, 0.9, seg);
-      if (m.lip) k.box(0.046, 0.008, 0.01, m.lip, 0, 0.022, hr * 0.9, 0.003);
-      if (!o.flat) k.ball(0.017, m.skin, 0, 0.072, hr * 0.98, 0.8, 1.2, 1, 10);
-      [-1, 1].forEach((s) => {
-        k.ball(0.0125, m.eye, s * 0.041, 0.1, hr * 0.93, 1, 1.25, 0.6, 10);
-        k.box(0.034, 0.007, 0.008, m.hair, s * 0.041, 0.128, hr * 0.93, 0.003);
-        k.ball(0.024, m.skin, s * hr * 0.9, 0.08, 0, 0.5, 1, 0.8, 10);
-      });
-      hairdo(k, p.hs, m.hair, hr, seg);
-    });
-    k.ball(0.16, m.pants, 0, 0.9, 0, 1.06, 0.62, 0.74, seg);
-    [-1, 1].forEach((s) => {
-      const arm = k.group(s * 0.183 * wide, 1.365, 0, 0, () => {
-        k.add(new T.CapsuleGeometry(0.053, 0.25, 6, 16), m.top, 0, -0.135, 0);
-        const f = k.group(0, -0.29, 0, 0, () => {
-          k.add(new T.CapsuleGeometry(0.047, 0.2, 6, 16), m.top, 0, -0.1, 0);
-          k.ball(0.043, m.skin, 0, -0.26, 0, 0.8, 1.15, 0.6, 12);
-        });
-        h.fore.push(f);
-      });
-      arm.rotation.z = s * 0.1;
-      h.arms.push(arm);
-      const leg = k.group(s * 0.085, 0.9, 0, 0, () => {
-        k.add(new T.CapsuleGeometry(0.079, 0.34, 4, 16), m.pants, 0, -0.19, 0);
-        h.knees.push(
-          k.group(0, -0.43, 0, 0, () => {
-            k.add(new T.CapsuleGeometry(0.068, 0.33, 4, 14), m.pants, 0, -0.17, 0);
-            k.box(0.095, 0.08, 0.25, m.shoe, 0, -0.47, 0.045, 0.035);
-          }),
-        );
-      });
-      h.legs.push(leg);
-    });
-  });
-  if (p.seated) {
-    h.legs.forEach((l) => (l.rotation.x = -1.5));
-    h.knees.forEach((l) => (l.rotation.x = 1.45));
-    h.arms.forEach((a) => (a.rotation.x = -0.75));
-    h.fore.forEach((a) => (a.rotation.x = -0.85));
-  } else h.fore.forEach((a) => (a.rotation.x = -0.18));
-  h.kind = 'human';
-  return h;
-}
-function hairdo(k, hs, mat, r, seg) {
-  const cap = (sc, th, tilt, y = 0.095) => {
-    const c = k.add(new T.SphereGeometry(r * sc, seg, 14, 0, 6.2832, 0, th), mat, 0, y, -0.006, -tilt);
-    c.scale.set(0.93, 1.14, 1.02);
-  };
-  if (hs === 'curly') {
-    const R = rng(9);
-    cap(1.07, 1.5, 0.4);
-    for (let i = 0; i < 26; i++) {
-      const a = R() * 6.28,
-        b = R() * 1.45;
-      const y = Math.cos(b),
-        q = Math.sin(b);
-      const z = Math.sin(a) * q * r;
-      if (z > r * 0.55 && y < 0.75) continue;
-      k.ball(r * 0.34, mat, Math.cos(a) * q * r * 0.92, 0.1 + y * r * 1.12, z - 0.012, 1, 1, 1, 10);
-    }
-  } else if (hs === 'bun') {
-    cap(1.08, 1.6, 0.5);
-    k.ball(r * 0.48, mat, 0, 0.2, -r * 0.95, 1, 1, 1, 14);
-  } else if (hs === 'long') {
-    cap(1.1, 1.65, 0.5);
-    k.add(roundBox(r * 1.9, r * 2.3, r * 0.75, r * 0.35), mat, 0, 0.0, -r * 0.62);
-  } else if (hs === 'cap') {
-    cap(1.1, 1.5, 0.32);
-    k.add(roundBox(r * 1.7, 0.03, r * 0.7, 0.014), mat, 0, 0.165, r * 0.62, 0.12);
-  } else {
-    cap(1.07, 1.45, 0.42);
-    k.add(roundBox(r * 1.5, r * 0.5, r * 0.9, r * 0.22), mat, 0.01, 0.2, r * 0.22, -0.1);
-  }
 }

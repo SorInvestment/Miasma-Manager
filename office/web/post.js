@@ -135,19 +135,18 @@ export function film({ post, scene, cam, kit, W, H, light }, o) {
     mirror = kit.reflect;
   if (light) mirror.tR.value = mirror.tB.value = null;
   else {
-    const R = post.rt('refl', W / 2, H / 2, { depth: true }),
+    const R = post.rt('refl', W / 3, H / 3, { depth: true }),
       X = post.rt('reflx', W / 4, H / 4),
       Y = post.rt('refly', W / 4, H / 4),
-      shadows = post.r.shadowMap,
-      due = shadows.needsUpdate;
-    // Draw the room upside down to get the reflection. Shadows must wait for the real pass.
-    shadows.needsUpdate = false;
+      flip = new T.Matrix4().makeScale(1, -1, 1);
+    // Draw the room and its shadows upside down to get the reflection.
     kit.norefl.forEach((m) => (m.visible = false));
     kit.root.scale.y = -1;
+    kit.sun.shadow.matrix.multiply(flip);
     post.scene(scene, cam, R);
+    kit.sun.shadow.matrix.multiply(flip);
     kit.root.scale.y = 1;
     kit.norefl.forEach((m) => (m.visible = true));
-    shadows.needsUpdate = due;
     post.run(SH.blur, X, { tA: R.texture, dir: new T.Vector2(mirror.blur * 0.45, 0) });
     post.run(SH.blur, Y, { tA: X.texture, dir: new T.Vector2(0, mirror.blur) });
     mirror.tR.value = R.texture;

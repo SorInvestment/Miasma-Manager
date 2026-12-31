@@ -1,6 +1,7 @@
 // The Golden hour look: late sun through tall glass, walnut, brass, and polished concrete.
 import * as T from 'three';
-import { V, boardTex, canvasTex, human, noiseTex, rng, roundBox, screenTex, woodTex } from './kit.js';
+import { V, boardTex, canvasTex, noiseTex, rng, roundBox, screenTex, woodTex } from './kit.js';
+import { human } from './people.js';
 
 const std = (k, key, o) => k.mat(key, () => new T.MeshStandardMaterial({ envMapIntensity: k.env ?? 0.6, ...o }));
 
@@ -240,7 +241,7 @@ export const golden = {
     const sun = new T.DirectionalLight('#ffbe78', 6.2);
     sun.position.set(-9, 7.4, -17);
     sun.target.position.set(0, 0, 1);
-    k.shadow(sun, 14, 4096);
+    k.shadow(sun, [-10.2, 0, -8.3], [10.2, 5.1, 3.9], 4096);
     k.root.add(sun, sun.target);
     k.root.add(new T.HemisphereLight('#ffe9cf', '#7c5a40', 0.75));
     const f = new T.DirectionalLight('#cfe0f0', 0.55);
@@ -426,6 +427,7 @@ export const golden = {
           k.ring(0.79, 0.014, br, 0, 0, 0, 1.2, 0.4),
           k.ring(0.86, 0.02, br, 0, 0, 0, 1.57, 0),
         ];
+        k.movers.push({ meshes: rings, center: V(0, 1.62, -1.8), radius: 0.9 });
         k.ticks.push((t) => {
           s.rotation.y = t * 0.15;
           rings[0].rotation.y = t * 0.22;
@@ -611,22 +613,11 @@ export const golden = {
     k.ring(0.162, 0.009, copper, 0, 0.21, 0.017);
   },
   person(k, p) {
-    const c = this.accents[p.i],
-      e = { envMapIntensity: 0.3 };
-    return human(
-      k,
-      p,
-      {
-        skin: std(k, 'sk' + p.skin, { color: p.skin, roughness: 0.62, ...e }),
-        hair: std(k, 'h' + p.hair, { color: p.hair, roughness: 0.7, ...e }),
-        top: std(k, 't' + p.i, { color: p.player ? '#c08a3a' : c, roughness: 0.95, ...e }),
-        pants: std(k, 'pants' + (p.i % 2), { color: p.i % 2 ? '#3a3430' : '#26303a', roughness: 0.95, ...e }),
-        shoe: std(k, 'shoe', { color: '#3a2114', roughness: 0.45 }),
-        eye: std(k, 'eye', { color: '#14100e', roughness: 0.2 }),
-        lip: std(k, 'lip' + p.skin, { color: '#' + new T.Color(p.skin).multiplyScalar(0.45).getHexString(), roughness: 0.6 }),
-        trim: std(k, 'collar', { color: '#efe6d6', roughness: 0.9, side: T.DoubleSide }),
-      },
-      { seg: 32 },
-    );
+    const dark = (color, amount) => '#' + new T.Color(color).multiplyScalar(amount).getHexString();
+    return human(k, p, {
+      skin: p.skin, hair: p.hair, brow: dark(p.hair, 0.7), eye: '#14100e', lip: dark(p.skin, 0.45),
+      top: p.player ? '#c08a3a' : this.accents[p.i], trim: p.i % 3 === 1 ? this.accents[p.i] : '#efe6d6', accent: this.accents[(p.i + 3) % 7],
+      bottoms: p.i % 2 ? '#3a3430' : '#26303a', shoes: '#4a2c1c', soles: '#e9dfce',
+    });
   },
 };
