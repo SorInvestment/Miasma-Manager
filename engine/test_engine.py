@@ -2,6 +2,7 @@ import ast
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -12,13 +13,13 @@ from pathlib import Path
 from unittest import mock
 
 from . import __main__ as terminal
-from . import manager, ollama, review
+from . import agent, manager, ollama, review
 from .agent import keep_rest, read_reply
-from .core import BUSY, Engine
+from .core import BUSY, Engine, claim
 from .ollama import ModelError, Reply
 from .project import Project, Refused
 
-PLAN = "## Goal\nAdd numbers.\n\n## Features\n- Adds\n- Prints\n- Asks\n\n## Done when\n- 2 and 3 give 5\n- 0 works\n- it prints"
+PLAN = "## Goal\nAdd numbers.\n\n## Features\n- Adds\n- Prints\n- Asks\n\n## Done when\n- it adds\n- zero works\n- it prints"
 GOOD = "def add(a, b):\n    return a + b\n"
 BAD = "def add(a, b):\n    return a - b\n"
 ADD = {"title": "Add two numbers", "agent": "builder", "files": ["calc.py"], "goal": "Write add(a, b).", "checks": [{"call": "add(2, 3)", "gives": "5"}, {"call": "add(0, 0)", "gives": "0"}]}
@@ -207,6 +208,41 @@ class Planning(EngineCase):
         self.assertEqual(([check["gives"] for check in steps[0]["checks"]], problems), (["[('Pets', 5)]", "[('Pets', 5)]"], []))
         self.assertIn("load('a.txt') can't give 'Food', because nothing before it says 'Food'", model.asked[2]["messages"][-1]["content"])
 
+    def test_checks_only_call_functions_the_project_has(self) -> None:
+        strange, fine = ("add(2, 3); save_data(5); load_data()", "5"), ("total = add(2, 3); more(round(total))", "6")
+        model = FakeModel(written_calls(strange, fine), written_calls(fine))
+        step = {"title": "More", "agent": "upgrader", "files": ["calc.py"], "goal": "Write more(a).", "checks": []}
+        self.assertEqual(manager.with_checks(model.ask, step, [], {"calc.py": GOOD}, 1)["checks"], [{"call": fine[0], "gives": "6"}])
+        self.assertIn("uses save_data, and nothing in this project has that name", model.asked[1]["messages"][-1]["content"])
+        self.assertEqual(manager.unknown_names([{"call": "add(2, 3)", "gives": "5"}], ""), [])  # A goal without names leaves them to the checks.
+
+    def test_two_checks_written_as_one_are_sent_back(self) -> None:
+        glued, fine = [("add(2, 3); add(0, 0)", "5")], [("add(2, 3)", "5"), ("add(0, 0)", "0")]
+        for answers, kept in (([glued, fine], fine), ([glued] * 3, glued)):  # A function that remembers things may really need it.
+            model = FakeModel(*[written_calls(*calls) for calls in answers])
+            checks = manager.with_checks(model.ask, ADD | {"checks": []}, [], {}, 1)["checks"]
+            self.assertEqual([(check["call"], check["gives"]) for check in checks], kept)
+        self.assertIn("uses add more than once, and only the last answer counts", model.asked[1]["messages"][-1]["content"])
+
+    def test_the_sample_shows_everything_in_the_plan(self) -> None:
+        part = {"title": "Add", "agent": "builder", "files": ["calc.py"], "goal": "Write add(a, b).", "checks": [{"call": "add(2, 3)", "gives": "5"}]}
+        model = FakeModel(json.dumps({"steps": [{"title": goal, "kind": "new", "files": ["calc.py"], "goal": goal} for goal in ("Write add(a, b).", "Write main().")]}),
+                          written_calls(("add(2, 3)", "5")), written_screen(*SHOWS), written_screen(*SHOWS, "Bye"))
+        steps, _ = manager.draft_steps(model.ask, "The approved plan:\n\n- Says Bye", {})
+        about = "The approved plan:\n\n- Says Bye\n\nThese parts are finished:\n- Write add(a, b).\n  add(2, 3) gives 5\n\nShow the program that this step makes:\nWrite main()."
+        self.assertEqual((model.asked[1]["messages"][1]["content"], model.asked[2]["messages"][1]["content"]), ("Write add(a, b).", about))
+        manager.change_step(model.ask, steps, 2, "say Bye", {}, plan="The approved plan:\n\n- Says Bye")
+        self.assertEqual(model.asked[3]["messages"][1]["content"], about)
+        model = FakeModel(written_screen(*SHOWS))
+        manager.with_checks(model.ask, MAIN | {"checks": []}, [part], {}, 1)
+        self.assertTrue(model.asked[0]["messages"][1]["content"].startswith("These parts are finished:"))
+
+    def test_the_players_own_words_can_be_in_the_answer(self) -> None:
+        calls = {"call": "advice('abc')", "gives": "['Add a number']"}
+        model = FakeModel(written_calls(("advice('abc')", "['Add a number', 'Add a symbol']")))
+        steps = manager.change_step(model.ask, [{"title": "Advice", "agent": "builder", "files": ["a.py"], "goal": "Write advice(word).", "checks": [calls]}], 1, "Say 'Add a number' and 'Add a symbol'.", {})
+        self.assertEqual((steps[0]["checks"][0]["gives"], len(model.asked)), ("['Add a number', 'Add a symbol']", 1))
+
     def test_a_person_never_types_code(self) -> None:
         self.assertIn("never types code such as add(2, 3)", manager.check_problem({"typed": ["Sam", "add(2, 3)"], "prints": "5"}))
         self.assertIsNone(manager.check_problem({"typed": ["Sam (me)", "2 + 3"], "prints": "5"}))
@@ -234,10 +270,24 @@ class Planning(EngineCase):
             with self.subTest(goal):
                 self.assertEqual(manager.changes_program({"goal": goal, "files": files}, screens), expected)
 
+    def test_numbers_from_the_plan_reach_the_steps(self) -> None:
+        plan = "# Features\n1. Asks for a word\n- Short is under 6 letters.\n- Repeats 3 times"
+        bad, good = "Write rate(word), 3 times.", "Write rate(word), 3 times. Short is under 6 letters."
+        checks = written_calls(("rate('a')", "'short'"))
+        model = FakeModel(written_steps(goal=bad), written_steps(goal=good), checks)
+        steps, problems = manager.draft_steps(model.ask, plan, {})
+        self.assertEqual((steps[0]["goal"], problems), (good, []))
+        self.assertEqual(model.asked[1]["messages"][-1]["content"].splitlines()[1:], ['- No step says this: "Short is under 6 letters.". Copy it into the goal of the step that needs it.'])
+        for second in (written_steps(goal=bad), written_steps(goal=""), "{}"):  # It can be wrong about what matters, so it asks once and never blocks.
+            steps, problems = manager.draft_steps(FakeModel(written_steps(goal=bad), second, checks).ask, plan, {})
+            self.assertEqual((steps[0]["goal"], problems), (bad, []))
+        model = FakeModel(written_steps(goal=bad), checks)  # Every step of a change comes with the player's own words.
+        self.assertEqual(manager.draft_steps(model.ask, "Say 6.", {"a.py": "x = 7\n"}, change="Say 6.")[1], [])
+
     def test_only_a_step_that_asks_questions_gets_a_sample_screen(self) -> None:
         for goal, program in (("Write main().", True), ("Write the menu. It asks for a name.", True), ("Write total(numbers). An empty list returns 0.", False), ("Write task_line(task).", False)):
             with self.subTest(goal):
-                model = FakeModel(written_steps(goal=goal), written_screen("Name: <Sam>", "Hi Sam") if program else written_calls(("total([1])", "1")))
+                model = FakeModel(written_steps(goal=goal), written_screen("Name: <Sam>", "Hi Sam") if program else written_calls((f"{goal.split()[1].split('(')[0]}([1])", "1")))
                 self.assertEqual(manager.draft_steps(model.ask, "x", {})[1], [])
 
     def test_made_up_lines_are_taken_out_of_the_sample(self) -> None:
@@ -256,6 +306,29 @@ class Planning(EngineCase):
         steps, problems = manager.draft_steps(model.ask, "x", {})
         self.assertEqual((steps[0]["checks"][0]["typed"], problems), (["Sam", "50", "4"], []))
 
+    def test_questions_from_the_example_are_sent_back(self) -> None:
+        bad, good = ("Word: <abc>", "Weak", "add, show, or quit? <quit>", "Bye"), ("Word: <abc>", "Weak", "Word: <quit>", "Bye")
+        model = FakeModel(written_steps(goal="Write main()."), written_screen(*bad), written_screen(*good))
+        steps, problems = manager.draft_steps(model.ask, "x", {})
+        self.assertTrue(steps[0]["goal"].endswith("\n".join(good)))
+        self.assertIn('"add, show, or quit?" is from the example', model.asked[2]["messages"][-1]["content"])
+        self.assertEqual(manager.copied(list(bad), "The person can add, show, or quit."), [])
+
+    def test_a_sample_that_stops_too_early_is_sent_back(self) -> None:
+        bad, good = ("Word: <>", "Type a word.", "Word: <abc>"), ("Word: <>", "Type a word.", "Word: <abc>", "Weak", "Word: <quit>")
+        model = FakeModel(written_steps(goal="Write main()."), written_screen(*bad), written_screen(*good))
+        steps, problems = manager.draft_steps(model.ask, "x", {})
+        self.assertTrue(steps[0]["goal"].endswith("\n".join(good)))
+        self.assertIn("stops right after someone types abc", model.asked[2]["messages"][-1]["content"])
+        for last in ("Choose: <5>", "Again? <No>", "Press Enter to close <>", "Bye"):
+            self.assertEqual(manager.unfinished([*bad, last]), [])
+
+    def test_the_sample_is_based_on_the_exact_words_of_finished_parts(self) -> None:
+        model = FakeModel(written_screen("Word: <abc>", "Add a number"))
+        advice = {"title": "Advice", "agent": "builder", "files": ["a.py"], "goal": "Write advice(word).\n\nThe person this is for also said: be kind", "checks": [{"call": "advice('abc')", "gives": "['Add a number']"}]}
+        manager.with_checks(model.ask, advice | {"goal": "Write main().", "checks": []}, [advice], {}, 1)
+        self.assertIn("- Write advice(word).\n  advice('abc') gives ['Add a number']", model.asked[0]["messages"][1]["content"])
+
     def test_changing_one_step_leaves_the_others_alone(self) -> None:
         steps = json.dumps({"steps": [{"title": "Add", "kind": "new", "files": ["calc.py"], "goal": "Write add."}, {"title": "Menu", "kind": "new", "files": ["menu.py"], "goal": "Write main()."}]})
         engine = self.open(PLAN, steps, written_calls(("add(2, 3)", "5")), written_screen("First: <2>", "Total: 5"), written_screen("Name: <Sam>", "Hi Sam", "First: <2>", "Total: 5"))
@@ -271,6 +344,47 @@ class Planning(EngineCase):
         self.assertIn("- Write add.", about)  # How the finished parts work, so the sample can show it.
         self.assertEqual(json.loads(last), {"screen": ["First: <2>", "Total: 5"]})  # It changes its last sample instead of starting over.
         self.assertIn("ask for my name first", change)
+
+    def test_drafted_steps_wait_for_the_player_even_after_closing(self) -> None:
+        goals = json.dumps({"steps": [{"title": goal, "kind": "new", "files": ["calc.py"], "goal": goal} for goal in ("Write add(a, b).", "Write more(a).")]})
+        engine = self.open(PLAN, goals, written_calls(("add(2, 3)", "5")), written_calls(("more(1)", "2")), written_calls(("add(2, 3)", "6")))
+        engine.start_project("Calc")
+        engine.brainstorm("calc", "a calculator")
+        engine.approve_plan("calc")
+        steps, problems = engine.draft("calc", "keep it short")
+        self.assertEqual(self.open().project("calc")["draft"], {"request": "keep it short", "steps": steps, "problems": problems})
+        steps, _ = engine.change_step("calc", steps, 1, "one more than that")
+        self.assertEqual(engine.project("calc")["draft"], {"request": "keep it short", "steps": steps, "problems": []})
+        engine.drop_step("calc", 2)
+        self.assertEqual(engine.project("calc")["draft"]["steps"], steps[:1])
+        for number in (0, 1, 2):  # The last step can't be left out.
+            with self.assertRaises(Refused):
+                engine.drop_step("calc", number)
+        engine.approve_steps("calc", steps[:1])
+        self.assertIsNone(engine.project("calc")["draft"])
+
+    def test_the_player_can_write_the_checks_or_the_sample(self) -> None:
+        engine = self.ready()
+        asks = MAIN | {"goal": f"Add main().\n\n{manager.SCREEN}\n<2>\n<3>\nTotal: 6", "checks": [{"typed": ["2", "3"], "prints": "Total: 6", "after": "3"}]}
+        engine.offer("calc", "", [ADD, asks], [])
+        steps, problems = engine.rewrite_step("calc", 1, "add(2, 3) gives 5\n\n add('a gives ', 'b') gives 'a gives b'\n")
+        self.assertEqual((steps[0]["checks"], problems), ([{"call": "add(2, 3)", "gives": "5"}, {"call": "add('a gives ', 'b')", "gives": "'a gives b'"}], []))
+        steps, _ = engine.rewrite_step("calc", 2, "First: <>\nType a number.\nFirst: <2>\nSecond: <3>\n\nTotal: 5")
+        self.assertEqual(steps[1]["goal"], f"Add main().\n\n{manager.SCREEN}\nFirst: <>\nType a number.\nFirst: <2>\nSecond: <3>\nTotal: 5")
+        self.assertEqual([(check["typed"], check["prints"], check["after"]) for check in steps[1]["checks"]], [(["", "2", "3"], "Type a number.", ""), (["", "2", "3"], "Total: 5", "3")])
+        for number, text, problem in ((1, "add(2, 3) = 5", "such as: add(2, 3) gives 5"), (1, "", "no checks"), (1, "add(2, 3) gives five", "not a Python value"), (2, "First: <2>", "no checks"), (3, "add(2, 3) gives 5", "no such step")):
+            with self.subTest(text), self.assertRaisesRegex(Refused, re.escape(problem)):
+                engine.rewrite_step("calc", number, text)
+        self.assertEqual(engine.project("calc")["draft"]["steps"], steps)
+        self.assertEqual(self.model.asked, [])
+
+    def test_the_player_can_change_their_mind(self) -> None:
+        engine = self.ready(answer(GOOD), written_calls(("add(None, 1)", "1")))
+        engine.work("calc")
+        engine.checks_for(1, "None must count as 0")
+        engine.update("projects", "calc", draft={"request": "", "steps": [ADD], "problems": []})
+        engine.forget("calc")
+        self.assertEqual((engine.project("calc")["draft"], engine.task(1)["draft"], engine.task(1)["state"]), (None, None, "needs you"))
 
     def test_checks_for_a_change_are_written_with_the_code_in_view(self) -> None:
         model = FakeModel(written_steps(), written_calls(("add(2, 3)", "5")))
@@ -298,6 +412,7 @@ class Planning(EngineCase):
     def test_broken_answers_are_told_apart_from_plain_words(self) -> None:
         for text in ("Hi Sam", "[D] Buy milk", "don't stop", "(none)", "$5.00"):
             self.assertEqual(ast.literal_eval(manager.literal(text)), text)
+        self.assertEqual(manager.literal('{"ok": true, "left": [null, 1]}'), "{'ok': True, 'left': [None, 1]}")
         for text in ('{"tip": 3.75}"}, {', "['Buy milk', 'Get", "[1, 2", '"Hi'):
             self.assertIn("not a Python value", manager.check_problem({"call": "f(1)", "gives": manager.literal(text)}))
 
@@ -494,7 +609,7 @@ class Building(EngineCase):
         seen = []
 
         def watch(event: dict) -> None:
-            seen.append(sum(state in BUSY for state in engine.agents().values()))
+            seen.append(sum(state in BUSY for state in engine.agents("calc").values()))
             if event["state"] == "working":
                 for blocked in (lambda: engine.work("calc"), lambda: engine.brainstorm("calc", "more")):
                     with self.assertRaises(Refused):
@@ -503,7 +618,14 @@ class Building(EngineCase):
         engine.accept(engine.work("calc")["id"])
         engine.accept(engine.work("calc")["id"])
         self.assertEqual(max(seen), 1)
-        self.assertEqual(set(engine.agents().values()), {"idle"})
+        self.assertEqual(set(engine.agents("calc").values()), {"idle"})
+
+    def test_agents_belong_to_the_project_that_is_open(self) -> None:
+        engine = self.ready()
+        engine.start_project("Other")
+        self.assertEqual((engine.agents("calc")["builder"], engine.agents("other")["builder"]), ("waiting", "idle"))
+        self.assertEqual([event["text"] for event in engine.history("other")], ["Started the project Other."])
+        self.assertEqual([event["text"] for event in engine.history("calc", 2)], ["Allowed this project to run code.", "Waiting to start: Add two numbers"])
 
     def test_a_model_that_stops_answering_leaves_the_task_waiting(self) -> None:
         engine = self.ready(ModelError("Ollama is not answering."))
@@ -544,6 +666,13 @@ class Building(EngineCase):
             self.assertEqual(("return a + b" in request, "add subtract" in request), (seen, True))
 
 
+    def test_an_agent_gets_the_line_that_imports_finished_parts(self) -> None:
+        files = {"calc.py": GOOD + "\n\nclass Total:\n    pass\n", "main.py": PROGRAM, "notes.py": "x = 1\n", "odd.py": "def ("}
+        request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, files, [])[1]["content"]
+        self.assertIn("don't copy anything from them.\n\nImport what you need from them, like this:\nfrom calc import add, Total\n\nFILE: calc.py", request)
+        request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, {"main.py": PROGRAM}, [])[1]["content"]
+        self.assertIn("don't copy anything from them.\n\nFILE: main.py", request)
+
     def test_a_problem_the_player_finds_becomes_a_check(self) -> None:
         engine = self.ready(answer(GOOD))
         engine.work("calc")
@@ -555,6 +684,40 @@ class Building(EngineCase):
         task = engine.work("calc")
         self.assertEqual((task["report"]["verdict"], task["report"]["fixes"], len(task["checks"])), ("passed", 1, 3))
         self.assertRegex(self.model.asked[-2]["messages"][1]["content"], r"(?s)these fail now:.*TypeError: can only concatenate")
+
+    def test_a_new_check_waits_for_the_player_and_goes_with_the_decision(self) -> None:
+        engine = self.ready(answer(GOOD), written_calls(("add(None, 1)", "2")), written_calls(("add(None, 1)", "1")))
+        engine.work("calc")
+        engine.checks_for(1, "None must count as 0")
+        checks = engine.checks_for(1, "None must count as 0", "that makes 1")
+        self.assertIn("None must count as 0\nYour last check was wrong: add(None, 1) gives 2. that makes 1", self.model.asked[-1]["messages"][1]["content"])
+        self.assertEqual(self.open().task(1)["draft"], {"why": "None must count as 0", "checks": checks})
+        engine.reject(1, "None must count as 0", checks)
+        self.assertIsNone(engine.task(1)["draft"])
+
+    def test_a_check_that_shows_no_problem_is_tried_once_more(self) -> None:
+        engine = self.ready(answer(GOOD), written_calls(("add(1, 1)", "2")), written_calls(("add(None, 1)", "1")))
+        engine.work("calc")
+        self.assertEqual([check["call"] for check in engine.checks_for(1, "None must count as 0")], ["add(None, 1)"])
+        self.assertIn("the code does it already: add(1, 1) gives 2. Use other values.", self.model.asked[-1]["messages"][1]["content"])
+
+    def test_the_player_can_write_the_proof(self) -> None:
+        engine = self.ready(answer(GOOD), *[written_calls(("add(1, 1)", "2"))] * 2)
+        engine.work("calc")
+        with self.assertRaisesRegex(Refused, "Say what is wrong first"):
+            engine.prove(1, "add(None, 1) gives 1", False)
+        self.assertEqual(engine.checks_for(1, "None must count as 0"), [])
+        with self.assertRaisesRegex(Refused, "does all of this already"):
+            engine.prove(1, "add(1, 1) gives 2", False)
+        checks = [{"call": "add(None, 1)", "gives": "1", "files": ["calc.py"]}]
+        self.assertEqual(engine.prove(1, "add(1, 1) gives 2\nadd(None, 1) gives 1", False), checks)
+        self.assertEqual(engine.task(1)["draft"], {"why": "None must count as 0", "checks": checks})
+
+    def test_the_player_can_write_the_proof_as_a_screen(self) -> None:
+        engine = self.ready(answer(PROGRAM), written_screen(*SHOWS), written_screen(*SHOWS), steps=[MAIN])
+        engine.work("calc")
+        engine.checks_for(1, "it should thank me")
+        self.assertEqual([check["prints"] for check in engine.prove(1, "<2>\n<3>\nTotal: 5\nThanks!", True)], ["Thanks!"])
 
     def test_a_problem_with_the_program_becomes_a_sample_screen(self) -> None:
         engine = self.ready(answer(PROGRAM), steps=[MAIN])
@@ -593,6 +756,49 @@ class Building(EngineCase):
         self.assertEqual(([step["title"] for step in steps], [check["call"] for check in steps[0]["checks"]], problems), (["Fix add(a, b)."], ["add(None, 1)"], []))
         self.assertIn("treat None as 0. Use exactly the case", self.model.asked[-4]["messages"][-1]["content"])
         self.assertIn("also said: treat None as 0", steps[0]["goal"])
+
+
+class Trying(EngineCase):
+    def test_a_change_can_be_tried_before_it_is_accepted(self) -> None:
+        engine = self.ready(answer(PROGRAM), steps=[MAIN])
+        with self.assertRaisesRegex(Refused, "no program"):
+            engine.try_out("calc", [], 1)
+        engine.work("calc")
+        self.assertEqual(engine.code("calc").files(), {})
+        self.assertEqual(engine.try_out("calc", [], 1), {"screen": "", "waiting": True, "problem": None})
+        self.assertEqual(engine.try_out("calc", ["2"], 1), {"screen": "<2>\n", "waiting": True, "problem": None})
+        self.assertEqual(engine.try_out("calc", ["2", "3"], 1), {"screen": "<2>\n<3>\nTotal: 5\n", "waiting": False, "problem": None})
+        self.assertIn("ValueError", engine.try_out("calc", ["two"], 1)["problem"])
+        engine.reject(1)
+        with self.assertRaisesRegex(Refused, "no program"):
+            engine.try_out("calc", [], 1)
+
+    def test_nothing_is_tried_without_permission(self) -> None:
+        engine = self.ready(answer(PROGRAM), steps=[MAIN])
+        engine.accept(engine.work("calc")["id"])
+        engine.update("projects", "calc", allowed=0)
+        with mock.patch("engine.review.run_checks") as run, self.assertRaisesRegex(Refused, "Allow"):
+            engine.try_out("calc", [], 1)
+        run.assert_not_called()
+
+    def test_a_game_of_chance_goes_on_with_the_same_luck(self) -> None:
+        code = "import random\n\nprint(random.random())\ninput('Again? ')\nprint(random.random())\n"
+        first, second, other = (review.try_program({"game.py": code}, "game.py", typed, seed)["screen"].split("\n") for typed, seed in (([], 1), (["yes"], 1), ([], 2)))
+        self.assertEqual(first[0], second[0])
+        self.assertNotEqual(first[0], other[0])
+
+    def test_a_program_that_catches_every_error_still_waits(self) -> None:
+        code = "while True:\n    try:\n        print('Twice:', int(input('Number: ')) * 2)\n    except:\n        print('Not a number')\n"
+        self.assertEqual(review.try_program({"game.py": code}, "game.py", ["4", "x"], 1), {"screen": "Number: <4>\nTwice: 8\nNumber: <x>\nNot a number\nNumber: ", "waiting": True, "problem": None})
+
+    def test_the_newest_program_is_the_one_to_try(self) -> None:
+        menu = MAIN | {"title": "Menu", "agent": "builder", "files": ["menu.py"], "checks": [{"typed": [], "prints": "Menu"}]}
+        engine = self.ready(answer(PROGRAM), answer("if __name__ == \"__main__\":\n    print('Menu')\n", file="menu.py"), steps=[MAIN, menu])
+        engine.accept(engine.work("calc")["id"])
+        self.assertEqual(engine.program("calc")[0], "calc.py")
+        engine.work("calc")
+        self.assertEqual(engine.program("calc")[0], "menu.py")
+        self.assertEqual(engine.try_out("calc", [], 1)["screen"], "Menu\n")
 
 
 class PlayerEdits(EngineCase):
@@ -662,6 +868,26 @@ class Safety(EngineCase):
         reply = answer(GOOD, "Done.") + "\n" + answer("x = 1\n", file="other.py")
         self.assertEqual(read_reply(reply, ["calc.py"]), ({"calc.py": GOOD}, "Done."))
 
+    def test_two_programs_cannot_run_the_same_team(self) -> None:
+        code = f"from pathlib import Path\nfrom engine.core import claim\nmine = claim(Path({str(self.folder)!r}))\nprint('open', flush=True)\ninput()"
+        other = subprocess.Popen([sys.executable, "-c", code], cwd=Path(manager.__file__).parent.parent, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        with other:
+            self.assertEqual(other.stdout.readline(), "open\n")
+            with self.assertRaisesRegex(Refused, "another window"):
+                claim(self.folder)
+            other.kill()  # Even a crash gives it back.
+        claim(self.folder).close()
+
+    def test_records_from_an_earlier_version_still_open(self) -> None:
+        engine = self.ready(answer(GOOD))
+        with engine.database() as db:
+            db.execute("ALTER TABLE projects DROP COLUMN draft")
+            db.execute("ALTER TABLE tasks DROP COLUMN draft")
+        engine = self.open(answer(GOOD))
+        self.assertIsNone(engine.project("calc")["draft"])
+        engine.accept(engine.work("calc")["id"])
+        self.assertEqual(engine.task(1)["state"], "done")
+
     def test_the_engine_is_separate_and_stays_on_this_computer(self) -> None:
         for path in Path(__file__).parent.glob("*.py"):
             code = path.read_text(encoding="utf-8")
@@ -681,6 +907,16 @@ class Checks(unittest.TestCase):
             results = review.run_checks({"calc.py": "def spin(a):\n    while True:\n        pass\n"}, [{"files": ["calc.py"], "call": f"spin({number})", "gives": "1"} for number in range(2)])
         self.assertIn("still running", results[0]["problem"])
         self.assertIn("Not checked", results[1]["problem"])
+
+    def test_a_program_that_never_ends_stops_even_if_the_app_is_closed(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            source, work = Path(folder, "project"), Path(folder, "work")
+            source.mkdir()
+            work.mkdir()
+            (source / "calc.py").write_text("while True:\n    pass\n", encoding="utf-8")
+            (work / "checks.json").write_text(json.dumps([{"files": ["calc.py"], "typed": [], "prints": "x"}]), encoding="utf-8")
+            alone = subprocess.run([sys.executable, "-I", str(review.RUNNER), str(source), str(work), "1"], capture_output=True, timeout=20)
+        self.assertNotEqual(alone.returncode, 0)
 
     def test_problems_are_explained_without_temporary_paths(self) -> None:
         cases = {
@@ -814,6 +1050,12 @@ class OllamaClient(unittest.TestCase):
         with mock.patch.object(ollama, "ADDRESS", "http://127.0.0.1:9"), self.assertRaisesRegex(ModelError, "Open the Ollama app"):
             ollama.installed()
 
+    def test_a_missing_model_says_how_to_get_it(self) -> None:
+        with mock.patch.object(ollama, "installed", return_value=["other"]):
+            ollama.check_ready("other")
+            with self.assertRaisesRegex(ModelError, "ollama pull m"):
+                ollama.check_ready("m")
+
     def test_a_prompt_that_would_be_cut_is_refused(self) -> None:
         with self.assertRaisesRegex(ModelError, "too much code"):
             ollama.chat("m", [{"role": "user", "content": "x" * 30_000}])
@@ -836,6 +1078,16 @@ class Terminal(EngineCase):
         with mock.patch("builtins.input", side_effect=["drop 2", "yes"]), redirect_stdout(io.StringIO()):
             terminal.steps(engine, "calc")
         self.assertEqual([task["title"] for task in engine.tasks("calc")], ["Write add(a, b)."])
+
+    def test_steps_from_last_time_are_shown_again(self) -> None:
+        engine = self.open(PLAN, written_steps(), written_calls(("add(2, 3)", "5")))
+        engine.start_project("Calc")
+        engine.brainstorm("calc", "a calculator")
+        engine.approve_plan("calc")
+        engine.draft("calc")
+        with mock.patch("builtins.input", side_effect=["yes"]), redirect_stdout(io.StringIO()):
+            terminal.steps(engine, "calc")
+        self.assertEqual([task["title"] for task in engine.tasks("calc")], ["Add"])
 
     def test_advice_for_a_stuck_agent_needs_no_new_check(self) -> None:
         engine = self.ready(*[answer(BAD)] * 4)

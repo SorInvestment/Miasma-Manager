@@ -13,6 +13,8 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+from engine.project import Refused
+
 HERE = Path(__file__).parent
 TIME_LIMIT = 10
 OUTPUT_LIMIT = 20_000
@@ -27,10 +29,6 @@ def load(file: Path) -> dict:
 
 
 QUESTS = {quest["id"]: quest for quest in sorted(map(load, (HERE / "quests").glob("*/quest.json")), key=lambda quest: quest["number"])}
-
-
-class Refused(Exception):
-    """Something the player asked for can't be done. The message is written for them."""
 
 
 class Game:

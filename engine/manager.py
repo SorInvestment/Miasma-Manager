@@ -1,16 +1,19 @@
 """The Manager: turns an idea into a plan, then into steps. It can only write text, never touch files."""
 import ast
+import builtins
 import json
 import re
 from collections.abc import Callable
 
-from .project import file_problem, safe_name
+from .project import Refused, file_problem, safe_name
 
 MOST_STEPS = 5
 LONGEST_SCREEN = 40
 ASKS = re.compile(r"\bmain\(|\binput\(|\basks?\b", re.IGNORECASE)  # Only a program asks a person questions. Functions get values.
 ASKED_FOR = re.compile(r"\basks? (?:\w+ ){0,2}for ([^.]+)", re.IGNORECASE)
 TYPED = re.compile(r"<([^<>]*)>")
+CLOSES = re.compile(r"|\d|q|n|no|x|quit|exit|stop|end|done|finish|close|leave|bye", re.IGNORECASE)
+NUMBER = re.compile(r"\d+(?:\.\d+)?")
 ZERO = re.compile(r"\W*(\w[\w ]*): \$?0+(?:\.0+)?")
 SCREEN = "This is how it looks on the screen. What a person types is between < and >."
 SHORT_PROJECT = 6000  # Letters of code the Manager can read in full. Longer projects are shown as a list of functions.
@@ -75,7 +78,7 @@ Example, for total_pay(hours, rate), save_hours(name, hours), and load_hours(nam
 SCREEN_RULES = f"""You show what a small Python program looks like on the screen while someone uses it. Do not write code. Reply with JSON only: a list of the lines on the screen.
 
 Rules:
-- Put what the person types between < and >, right after the question it answers. Every other line is something the program prints.
+- Put what the person types between < and >, right after the question it answers. If they only press Enter, write <>. Every other line is something the program prints.
 - The program opens for the first time, with no saved files and nothing added yet.
 - Show one full use, from opening it to closing it. Use every choice the program has, in an order that makes sense: add things before showing them, and show them again after every change. If it can give a warning, make that happen too.
 - Use small round numbers, such as 100 and 10, and work out every answer from the lines above it. Write money with 2 decimals, such as $12.50. Never show data that nobody typed, anything random, or anything that depends on the date.
@@ -175,6 +178,21 @@ def not_typed(screen: list[str], goal: str) -> list[str]:
     return found
 
 
+def copied(screen: list[str], about: str) -> list[str]:
+    """Find questions taken from the example in the rules. Small models do that when a program asks the same thing again and again."""
+    asks = [line.partition("<")[0].strip() for line in EXAMPLE_SCREEN["screen"] if TYPED.search(line)]
+    found = {ask for ask in asks for line in screen if TYPED.search(line) and line.startswith(ask) and ask.strip(":? ").lower() not in about.lower()}
+    return [f'"{ask}" is from the example. Show the question that this program asks.' for ask in sorted(found)]
+
+
+def unfinished(screen: list[str]) -> list[str]:
+    """Find a sample that stops right after an answer, before it shows what the program does with it."""
+    typed = TYPED.findall(screen[-1]) if screen else []
+    if not typed or CLOSES.fullmatch(typed[-1].strip()):
+        return []
+    return [f"The screen stops right after someone types {typed[-1]}. Show everything the program prints then, and go on until the program closes."]
+
+
 def screen_checks(screen: list[str]) -> list[dict]:
     """Type what is between < and >, and look for every other line. Remember what was typed before it, to say where it belongs."""
     typed, printed = [], {}
@@ -200,8 +218,13 @@ def is_value(text: str) -> bool:
 
 
 def literal(text: str) -> str:
-    """Put quotes around plain words. Anything that looks like a broken list or value is left for the Manager to correct."""
-    text = {"true": "True", "false": "False", "null": "None"}.get(text.strip(), text.strip())
+    """Put quotes around plain words, and turn JSON into Python. Anything that looks like a broken list or value is left for the Manager to correct."""
+    text = text.strip()
+    if not is_value(text):
+        try:
+            return repr(json.loads(text))
+        except json.JSONDecodeError:
+            pass
     return text if is_value(text) or BROKEN_VALUE.search(text) else repr(text)
 
 
@@ -279,11 +302,13 @@ def assign(steps: list[dict], existing: set[str]) -> list[dict]:
     return assigned
 
 
-def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 1, change: str = "", screens: dict[str, list[str]] = {}, fails: Callable | None = None) -> tuple[list[dict], list[str]]:
+def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 1, change: str = "", screens: dict[str, list[str]] = {}, fails: Callable | None = None, say: Callable = lambda text: None) -> tuple[list[dict], list[str]]:
     """Ask for steps, let the model correct itself once, and return them with any problems that are left.
 
     For a change to a project that works, screens holds what its programs show now, by file name, and fails says whether any of some checks fail now.
+    say hears how far it is.
     """
+    plan = "" if files else request
     if files:
         request += f"\n\nThe project already has these files:\n{show(files)}"
     messages = [{"role": "system", "content": STEP_RULES}, {"role": "user", "content": request}]
@@ -292,23 +317,36 @@ def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 
         reply = ask(messages, seed=number, schema=STEP_SHAPE)
         try:
             safe = re.sub(r"\b\w+\.py\b", lambda name: name[0] if name[0] in files else safe_name(name[0]), reply.text)
-            steps = [{"title": step["title"].strip(), "agent": AGENTS[step["kind"]], "files": step["files"], "goal": step["goal"].strip(), "checks": []} for step in json.loads(safe)["steps"]]
-            steps = assign(join(steps, screens), set(files))
-            problems = step_problems(steps, checks=False)
+            answer = [{"title": step["title"].strip(), "agent": AGENTS[step["kind"]], "files": step["files"], "goal": step["goal"].strip(), "checks": []} for step in json.loads(safe)["steps"]]
+            answer = assign(join(answer, screens), set(files))
+            found = step_problems(answer, checks=False)
         except (json.JSONDecodeError, KeyError):
-            pass
-        if not problems:
-            # Small models get checks right more often when they write them for one step at a time.
-            for place, step in enumerate(steps):
-                last = {"screen": next(screens[name] for name in step["files"] if name in screens)} if changes_program(step, screens) else {}
-                step = with_checks(ask, step, steps[:place], files, seed, last, change, fails)
-                steps[place] = add_words(step, change) if change else step
-            if fails:
-                # A step that works already changes nothing, and one without checks can't be proved.
-                steps = [step for step in steps if step["checks"] and fails(step["files"], step["checks"])] or steps
-            return steps, step_problems(steps)
-        messages += [{"role": "assistant", "content": reply.text}, {"role": "user", "content": "Correct these problems and send all the steps again:\n- " + "\n- ".join(problems)}]
-    return steps, problems
+            answer, found = steps, problems
+        if problems or not found:  # Steps that can be used are never replaced by some that can't.
+            steps, problems = answer, found
+        missing = forgotten(request, steps) if number == seed and not problems and not files else []
+        if not problems and not missing:
+            break
+        messages += [{"role": "assistant", "content": reply.text}, {"role": "user", "content": "Correct these problems and send all the steps again:\n- " + "\n- ".join(problems + missing)}]
+    if problems:
+        return steps, problems
+    # Small models get checks right more often when they write them for one step at a time.
+    for place, step in enumerate(steps):
+        say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
+        last = {"screen": next(screens[name] for name in step["files"] if name in screens)} if changes_program(step, screens) else {}
+        step = with_checks(ask, step, steps[:place], files, seed, last, change, fails, plan)
+        steps[place] = add_words(step, change) if change else step
+    if fails:
+        # A step that works already changes nothing, and one without checks can't be proved.
+        steps = [step for step in steps if step["checks"] and fails(step["files"], step["checks"])] or steps
+    return steps, step_problems(steps)
+
+
+def forgotten(plan: str, steps: list[dict]) -> list[str]:
+    """Find lines of the plan with a number that no step mentions. Whoever does the step never sees the plan, and would make one up."""
+    known = set(NUMBER.findall(" ".join(step["goal"] for step in steps)))
+    lines = [re.sub(r"^\W*(\d+[.)] )?", "", line) for line in plan.splitlines()]
+    return [f'No step says this: "{line}". Copy it into the goal of the step that needs it.' for line in lines if set(NUMBER.findall(line)) - known]
 
 
 def changes_program(step: dict, screens: dict[str, list[str]]) -> bool:
@@ -332,27 +370,31 @@ def edit(last: dict, change: str) -> list[dict]:
     return [{"role": "assistant", "content": json.dumps(last)}, {"role": "user", "content": f"Change this, keep every other line the same, and send everything again: {change}"}]
 
 
-def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int, last: dict = {}, change: str = "", fails: Callable | None = None) -> dict:
+def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int, last: dict = {}, change: str = "", fails: Callable | None = None, plan: str = "") -> dict:
     """Add checks to a step. The step that makes the program gets a sample screen, and the others get calls.
 
     last is a screen or calls to change, instead of writing new ones. With fails, at least one check has to fail now.
+    With the plan of a new project, the sample shows everything the program has to do. From the goal alone, a small model shows only the first part.
     """
     program = "screen" in last or bool(ASKS.search(step["goal"]))
     about = step["goal"]
-    if program and before:
-        about += "\n\nIt uses these parts, which are finished:\n" + "\n".join(f"- {first_part(other['goal'])}" for other in before)
+    if program and (before or plan):
+        parts = "These parts are finished:\n" + "\n".join(map(finished_part, before)) if before else ""
+        about = "\n\n".join(filter(None, [plan, parts, f"Show the program that this step makes:\n{about}"]))
     if code := show({name: files[name] for name in step["files"] if name in files}):
         about += f"\n\nThe code now:\n{code}"
     messages = [{"role": "system", "content": SCREEN_RULES if program else CALL_RULES}, {"role": "user", "content": about}, *(edit(last, change) if last else [])]
+    said = f"{about}\n{change}"
+    named = "\n".join([said, *(other["goal"] for other in before), *files.values()]) if re.search(r"\w\(", step["goal"]) else ""
     best, sample, score = [], [], (False, 0)
     for number in range(seed, seed + 3):
         reply = ask(messages, seed=number, schema=SCREEN_SHAPE if program else CALL_SHAPE)
         if reply.cut_off:
             continue
-        screen = without_made_up(tidy_screen(json.loads(reply.text)["screen"]), about) if program else []
+        screen = without_made_up(tidy_screen(json.loads(reply.text)["screen"]), said) if program else []
         checks = screen_checks(screen) if program else tidy_calls(json.loads(reply.text)["calls"])
-        found = made_up(checks, about)
-        problems = check_problems(checks) + not_typed(screen, step["goal"]) + [f"{check['call']} can't give {word!r}, because nothing before it says {word!r}. Save it first, in the same call." for check, word in found]
+        found = unknown_names(checks, named) + made_up(checks, said)
+        problems = check_problems(checks) + doubled(checks) + not_typed(screen, step["goal"]) + copied(screen, said) + unfinished(screen) + [problem for _, problem in found]
         good = usable([check for check in checks if check not in [wrong for wrong, _ in found]])
         new = bool(good) and (not fails or fails(step["files"], good))
         if good and not new:
@@ -365,16 +407,43 @@ def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, 
     return step | {"checks": best, "goal": "\n".join([step["goal"], "", SCREEN, *sample]) if sample else step["goal"]}
 
 
+def doubled(checks: list[dict]) -> list[str]:
+    """Find two calls to the same function in one check. That is usually two checks written as one, with the answer to the first."""
+    found = []
+    for check in checks:
+        *others, last = [part.split("(")[0].strip() for part in check.get("call", "").split(";")]
+        if last in others:
+            found.append(f"{check['call']} uses {last} more than once, and only the last answer counts. Write one check for each call.")
+    return found
+
+
+def unknown_names(checks: list[dict], named: str) -> list[tuple[dict, str]]:
+    """Find calls to functions that nobody has or was asked to write. An agent would make them up to pass.
+
+    named is every text that can name a function, or nothing if the goal names none. Then the checks choose the names.
+    """
+    found = []
+    for check in checks:
+        if not named or "call" not in check or check_problem(check):
+            continue
+        names = [node for node in ast.walk(ast.parse(check["call"])) if isinstance(node, ast.Name)]
+        known = {node.id for node in names if isinstance(node.ctx, ast.Store)} | vars(builtins).keys()
+        if strange := [node.id for node in names if node.id not in known and not re.search(rf"\b{node.id}\b", named)]:
+            found.append((check, f"{check['call']} uses {strange[0]}, and nothing in this project has that name. Only call functions from the goal."))
+    return found
+
+
 def made_up(checks: list[dict], about: str) -> list[tuple[dict, str]]:
     """Find answers with data that comes from nowhere, such as a saved expense that no check has saved."""
     known, found = about.lower(), []
+    advice = "Save it first, in the same call." if re.search(r"\b(save|load|file)", known) else "Use the exact words from the goal."
     for check in checks:
         if "call" not in check or not is_value(check["gives"]):
             continue
         known += check["call"].lower()
         if isinstance(ast.literal_eval(check["gives"]), (list, tuple, set, dict)):
             words = [word for node in ast.walk(ast.parse(check["gives"])) if isinstance(node, ast.Constant) and isinstance(node.value, str) for word in re.findall(r"[^\W\d_]{3,}", node.value)]
-            found += [(check, word) for word in words if word.lower() not in known][:1]
+            found += [(check, f"{check['call']} can't give {word!r}, because nothing before it says {word!r}. {advice}") for word in words if word.lower() not in known][:1]
     return found
 
 
@@ -383,13 +452,44 @@ def first_part(goal: str) -> str:
     return goal.partition("\n\n")[0]
 
 
-def change_step(ask: Callable, steps: list[dict], number: int, change: str, files: dict[str, str], seed: int = 1) -> list[dict]:
+def finished_part(step: dict) -> str:
+    """What a part does, with its checks, because they have the exact words it gives."""
+    return "\n  ".join([f"- {first_part(step['goal'])}", *(f"{check['call']} gives {check['gives']}" for check in step["checks"] if "call" in check)])
+
+
+def change_step(ask: Callable, steps: list[dict], number: int, change: str, files: dict[str, str], seed: int = 1, plan: str = "") -> list[dict]:
     """Add what the player says to one step, and change its checks to match. The other steps stay as they are."""
     before, step, after = steps[:number - 1], steps[number - 1], steps[number:]
     goal, _, sample = step["goal"].partition(f"\n\n{SCREEN}\n")
     last = {"screen": sample.split("\n")} if sample else {"calls": [check for check in step["checks"] if "call" in check]}
-    changed = with_checks(ask, step | {"goal": goal}, before, files, seed, last, change)
+    changed = with_checks(ask, step | {"goal": goal}, before, files, seed, last, change, plan=plan)
     return [*before, add_words(changed, change), *after]
+
+
+def read_checks(text: str, screen: bool) -> list[dict]:
+    """Read what the player wrote: a sample screen, or one check on each line."""
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    if screen:
+        checks = screen_checks(lines)
+    else:
+        if odd := next((line for line in lines if " gives " not in line), None):
+            raise Refused(f"Write one check on each line, such as: add(2, 3) gives 5. This line is different: {odd}")
+        # The word can also be part of a text, so take the first place that makes a check.
+        splits = [[{"call": line[:found.start()].strip(), "gives": line[found.end():].strip()} for found in re.finditer(" gives ", line)] for line in lines]
+        checks = [next((check for check in options if not check_problem(check)), options[0]) for options in splits]
+    if problems := check_problems(checks):
+        raise Refused(problems[0])
+    return checks
+
+
+def rewrite_step(steps: list[dict], number: int, text: str) -> list[dict]:
+    """Judge one step by what the player wrote. Nobody has to wait for the model."""
+    step = steps[number - 1]
+    goal, sample, _ = step["goal"].partition(f"\n\n{SCREEN}")
+    checks = read_checks(text, bool(sample))
+    if sample:
+        goal = "\n".join([goal, "", SCREEN, *(line.rstrip() for line in text.splitlines() if line.strip())])
+    return [*steps[:number - 1], step | {"goal": goal, "checks": checks}, *steps[number:]]
 
 
 def add_words(step: dict, change: str) -> dict:

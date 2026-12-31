@@ -1,7 +1,7 @@
 // Quest progress from the server, and what the Secretary and Reviewer say about it.
 // Everything they say comes from saved records and real test runs.
 
-export const state = { xp: 0, quests: [], reviewing: false, changed: () => {} };
+export const state = { xp: 0, quests: [], reviewing: false, changed: () => {}, team: null, teamChanged: () => {} };
 /** The quest to guide the player through: one in progress, then one not finished and seen, then the last one. */
 export const pick = (quests) => quests.find((quest) => quest.started && !quest.finished) ?? quests.find((quest) => !quest.finished || !quest.shown) ?? quests.at(-1);
 export const current = () => pick(state.quests);
@@ -19,6 +19,10 @@ export async function ask(path, body = {}) {
   if (answer.progress) {
     Object.assign(state, answer.progress);
     state.changed();
+  }
+  if (answer.team) {
+    state.team = answer.team;
+    state.teamChanged();
   }
   return answer;
 }
@@ -55,7 +59,7 @@ export const PERMISSION = 'This runs the code on your computer with your own per
 
 const day = (date) => new Date(`${date}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 
-const TEAM = ['Who works here?', 'The Reviewer tests your work and I keep the records. Both of us are ready. The Manager and the agents still need to be connected to AI.'];
+const TEAM = ['Who works here?', 'The Manager writes plans. The Builder, the Fixer, and the Upgrader write code. All four share one AI model, so they take turns. The Reviewer and I are not AI. The Reviewer runs tests, and I read you the records.'];
 
 /** What a character says, plus replies to choose from. A reply is text, or a function that may return the next lines. */
 function offer(quest, open) {
@@ -111,10 +115,4 @@ export function reviewer(quest, open) {
     say: quest.review ? `Here is my last review. ${verdict(quest.review)}` : 'I run your code and test it. I go by what it does, not by what anyone says it does.',
     choices: [['Check my work', quest.allowed ? check : allow], ...(quest.review ? [details] : [])],
   };
-}
-
-export function status(id, quest) {
-  if (id === 'secretary') return quest && !quest.started ? 'Has a quest' : 'Idle';
-  if (id === 'reviewer') return state.reviewing ? 'In review' : 'Idle';
-  return 'Not connected';
 }

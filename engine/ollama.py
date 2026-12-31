@@ -39,6 +39,11 @@ def installed() -> list[str]:
         return sorted(model["name"] for model in json.load(response)["models"])
 
 
+def check_ready(model: str) -> None:
+    if model not in installed():
+        raise ModelError(f"Download the AI model first. Type this in a terminal: ollama pull {model}")
+
+
 def chat(
     model: str, messages: list[dict], *, seed: int = 1, temperature: float = 0.2, longest: int = LONGEST_REPLY,
     schema: dict | None = None, on_text: Callable[[str], None] = lambda text: None,

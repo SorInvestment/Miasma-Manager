@@ -1,6 +1,6 @@
 # Engine
 
-The part of the [spec](../SPEC.md) that lets AI agents on your own computer build a small Python project with you. It has no screens of its own. The 3D office will show what it does, and for now a simple terminal script drives it.
+The part of the [spec](../SPEC.md) that lets AI agents on your own computer build a small Python project with you. It has no screens of its own. The [3D office](../office/README.md) shows what it does, and a simple terminal script can drive it too.
 
 ## Try it
 
@@ -16,12 +16,12 @@ Then, from the project's main folder:
 python -m engine
 ```
 
-Close it whenever you like. Your work is saved, and the same command continues it. Projects are normal folders in `my_office/builds/`.
+Close it whenever you like. Your work is saved, and the same command continues it. Projects are normal folders in `my_office/builds/`. The office uses the same ones, so close it first.
 
 ## What happens
 
 1. **You describe an idea.** The Manager writes a plan with a goal, features, and checks for "done". Say what to change until you like it. Nothing is built before you approve it.
-2. **The Manager splits it into steps.** Each step has an agent, a goal, and checks with exact answers. The step that makes the program comes with a sample of the screen, showing one full use from opening it to closing it. The engine types what the sample types, and the real program has to print the same lines. Later changes start from what the program really shows, not from a new sample. Read the checks and the sample, because the AI worked them out and it can be wrong. You can change one step by its number, or leave it out, without redoing the others.
+2. **The Manager splits it into steps.** Each step has an agent, a goal, and checks with exact answers. The step that makes the program comes with a sample of the screen, showing one full use from opening it to closing it. The engine types what the sample types, and the real program has to print the same lines. Later changes start from what the program really shows, not from a new sample. Read the checks and the sample, because the AI worked them out and it can be wrong. You can change one step by its number, or leave it out, without redoing the others. In the office, you can also type the right sample or checks yourself.
 3. **One agent works at a time**, on a separate copy. The Builder starts new files, the Upgrader adds to them, and the Fixer repairs them.
 4. **The checks run for real.** They run in order, so one can save something for the next one to load. If one fails, the agent gets the real error, or what the screen really showed, and up to 3 more tries.
 5. **You decide.** You see the exact change and the test results first, and the agent's own words last. Accept it, reject it, or say what is wrong. A problem you find becomes a new check, which has to fail before the agent starts fixing it.

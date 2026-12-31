@@ -1,5 +1,6 @@
 """A simple terminal front end for the engine: python -m engine"""
 import argparse
+import contextlib
 import re
 import sys
 from functools import partial
@@ -7,8 +8,7 @@ from pathlib import Path
 
 from . import ollama
 from .agent import NAMES
-from .core import PERMISSION, Engine
-from .manager import step_problems
+from .core import PERMISSION, Engine, claim
 from .project import Refused
 from .review import describe, shorten
 
@@ -110,7 +110,8 @@ def plan(engine: Engine, name: str) -> None:
 
 
 def steps(engine: Engine, name: str, request: str = "") -> None:
-    drafted, problems = engine.draft(name, request)
+    saved = engine.project(name)["draft"]
+    drafted, problems = (saved["steps"], saved["problems"]) if saved and not request else engine.draft(name, request)
     while True:
         show_steps(drafted)
         if problems:
@@ -124,8 +125,7 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
             return
         one, drop = re.fullmatch(r"(\d+)\W* (.+)", answer), re.fullmatch(r"drop (\d+)", answer.lower())
         if drop and 1 <= int(drop[1]) <= len(drafted) > 1:
-            del drafted[int(drop[1]) - 1]
-            problems = step_problems(drafted)
+            drafted, problems = engine.drop_step(name, int(drop[1]))
         elif one and 1 <= int(one[1]) <= len(drafted):
             drafted, problems = engine.change_step(name, drafted, int(one[1]), one[2])
         else:
@@ -135,17 +135,16 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
 
 def send_back(engine: Engine, task: dict, why: str) -> None:
     """Without a check for it, nobody would notice if the agent only said that it fixed the problem."""
-    problem = why
-    while checks := engine.checks_for(task["id"], problem):
+    wrong = ""
+    while checks := engine.checks_for(task["id"], why, wrong):
         print("\nTo prove the fix, this must work too:")
         show_checks(checks)
-        answer = input("Type yes to add it, say what is wrong with it, or press Enter to go on without it: ").strip()
-        if answer.lower() == "yes":
+        wrong = input("Type yes to add it, say what is wrong with it, or press Enter to go on without it: ").strip()
+        if wrong.lower() == "yes":
             break
-        if not answer:
+        if not wrong:
             checks = []
             break
-        problem = f"{why}\nYour last check was wrong: {describe(checks[0])}. {answer}"
     engine.reject(task["id"], why, checks)
 
 
@@ -195,7 +194,7 @@ def play(engine: Engine) -> None:
     name = choose(engine)
     if not engine.project(name)["approved"]:
         plan(engine, name)
-    if not engine.tasks(name):
+    if not engine.tasks(name) or engine.project(name)["draft"]:
         steps(engine, name)
     while True:
         build(engine, name)
@@ -219,9 +218,9 @@ def main() -> None:
     args = parser.parse_args()
     progress = Progress()
     try:
-        if args.model not in ollama.installed():
-            sys.exit(f"Download the model first:\n  ollama pull {args.model}")
-        play(Engine(args.folder, args.model, partial(ollama.chat, on_text=progress.add), progress.event))
+        ollama.check_ready(args.model)
+        with contextlib.closing(claim(args.folder)):
+            play(Engine(args.folder, args.model, partial(ollama.chat, on_text=progress.add), progress.event))
     except (Refused, ollama.ModelError) as error:
         sys.exit(f"\n{error}")
     except (KeyboardInterrupt, EOFError):

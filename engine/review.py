@@ -29,7 +29,7 @@ NAMED = re.compile(
 def describe(check: dict) -> str:
     if "call" in check:
         return f"{check['call']} gives {check['gives']}"
-    typed = f"Typing {', '.join(check['typed'])} prints" if check["typed"] else "Running it prints"
+    typed = f"Typing {', '.join(part or '(just Enter)' for part in check['typed'])} prints" if check["typed"] else "Running it prints"
     return f"{typed} {check['prints']!r}"
 
 
@@ -43,6 +43,14 @@ def look(files: dict[str, str], check: dict) -> list[str]:
     """Use a program the way a check does, and return every line on the screen."""
     screen = run_checks(files, [check | {"prints": "", "look": True}])[0]["screen"].replace(NOTHING_LEFT, "").strip()
     return screen.split("\n") if screen else []
+
+
+def try_program(files: dict[str, str], file: str, typed: list[str], seed: int) -> dict:
+    """Run a program with what the player has typed so far. The same seed gives the same luck, so a guessing game can go on."""
+    result = run_checks(files, [{"files": [file], "typed": typed, "prints": "", "look": True, "seed": seed}])[0]
+    # Whatever a program does when nobody answers means nothing, so stop at the first question without an answer.
+    screen, waiting, _ = result["screen"].partition(NOTHING_LEFT)
+    return {"screen": screen, "waiting": bool(waiting), "problem": None if waiting else result["problem"]}
 
 
 def put_into_words(failed: list[dict]) -> list[str]:
@@ -81,7 +89,7 @@ def run_checks(files: dict[str, str], checks: list[dict]) -> list[dict]:
             (source / name).write_text(code, encoding="utf-8", newline="\n")
         (work / "checks.json").write_text(json.dumps(checks), encoding="utf-8")
         process = subprocess.Popen(
-            [sys.executable, "-I", "-B", "-X", "utf8", str(RUNNER), str(source), str(work)], cwd=work,
+            [sys.executable, "-I", "-B", "-X", "utf8", str(RUNNER), str(source), str(work), str(limit + 5)], cwd=work,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
         )
         ending = "The program stopped suddenly."

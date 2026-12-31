@@ -287,7 +287,24 @@ The expense tracker needed two attempts. The first got stuck on its second step,
 - **Passing checks is not the same as working.** The to-do list passed every check while marking the wrong task as done, and the agent then claimed a fix it hadn't made. The tip splitter handled a typing mistake only in the one question where the sample showed it. Every follow-up now needs a check that fails first and passes after.
 - **Agents need the whole picture.** Planning a change from a list of function names gave wrong checks. Reading the real code gave the right one.
 
-**All three quests were built early**, during phase 1, because they need no AI. They test the game loop (get a job, change code, pass a review, earn a reward) before the engine exists. The agents will use the same checks and Reviewer.
+**The office is connected**, as of December 2026: `python -m office` opens the 3D office with the same team in it, and a whole project can be planned, built, tried, and undone from the office computer. Two more projects were built that way, on a computer with 4 processor cores and no GPU:
+
+| Project | The AI worked for | What the player had to do |
+|---|---|---|
+| Password checker in two files, plus one feature added later | 15 minutes | Correct two steps, spot a wrong rule that had passed its check, write the proof for the fix, and stop an agent that went the wrong way |
+| Unit converter | 7 minutes | Report 1 problem after trying the program, and write the proof for the fix |
+
+The engine kept improving during the first one, and the converter's steps were asked for twice, because the first set led to two more fixes. What changed:
+
+- **Numbers get lost between the plan and the steps.** The plan said a strong password has 10 characters. The agent used 16, and the check passed anyway. Plain code now sends the steps back if a number from the plan is missing.
+- **The sample needs the whole plan.** Working only from the last step, the Manager left the menu and the second conversion out of the converter's sample 4 times out of 4. With the plan in view, it showed everything 4 times out of 4.
+- **The Manager copies its own instructions.** A question from the example in its rules turned up in a real sample, and some samples stopped halfway. Plain code now recognizes both and asks again.
+- **Show the code instead of describing it.** Told to import finished functions instead of copying them, the agent still copied them in 2 of 3 tries. With the exact import line in its instructions, it did so in 0 of 3.
+- **The player can write the proof.** When the Manager can't turn a problem into a check that fails, the player types what the screen should show. The engine makes sure it fails before the fix.
+
+Neither the engine nor the connected office has run on Windows or on the target laptop yet, so the times there are unknown, and the speed test in R12 is still open.
+
+**All three quests were built early**, during phase 1, because they need no AI. They test the game loop: get a job, change code, pass a review, earn a reward.
 
 **Phase 3 is the safety net.** It is a complete, usable app without any 3D, so the project can still ship if the office runs late.
 

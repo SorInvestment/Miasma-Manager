@@ -103,22 +103,29 @@ export function noiseTex(base, specks, seed = 2, n = 5000, size = 2) {
 export function boardTex(o) {
   const texture = canvasTex(1344, 640, () => {}),
     c = texture.image.getContext('2d');
+  // Steps can have long names, so break them into lines. A word that is too wide on its own gets squeezed.
+  const wrap = (text, width) =>
+    text.split(' ').reduce((lines, word) => {
+      const longer = `${lines.at(-1)} ${word}`.trim();
+      return lines[0] === '' || c.measureText(longer).width <= width ? [...lines.slice(0, -1), longer] : [...lines, word];
+    }, ['']);
   const draw = (title, steps) => {
     c.fillStyle = o.bg;
     c.fillRect(0, 0, 1344, 640);
     c.fillStyle = o.ink;
     c.font = `700 92px ${o.font}`;
-    c.fillText(title, 64, 142);
+    c.fillText(title, 64, 142, 1216);
     steps.forEach(([name, state], i) => {
       const x = 64 + i * 308;
-      c.fillStyle = o.bars[state] ?? o.bars.Later;
+      c.fillStyle = o.bars[state] ?? o.bars.Next;
       c.fillRect(x, 226, 280, 12);
       c.fillStyle = o.ink;
       c.font = `600 42px ${o.font}`;
-      c.fillText(name, x, 320, 290);
+      const lines = wrap(name, 280).slice(0, 4);
+      lines.forEach((line, n) => c.fillText(line, x, 320 + n * 50, 280));
       c.globalAlpha = 0.75;
       c.font = `400 36px ${o.font}`;
-      c.fillText(state, x, 372);
+      c.fillText(state, x, 322 + lines.length * 50);
       c.globalAlpha = 1;
     });
     texture.needsUpdate = true;
@@ -302,7 +309,6 @@ export const AGENTS = [
     skin: '#f0bd97',
     hair: '#231a22',
     hs: 'cap',
-    say: "I'll write new functions and small scripts. I'm not connected to AI yet, so I can't take work.",
   },
   {
     id: 'fixer',
@@ -313,7 +319,6 @@ export const AGENTS = [
     skin: '#7d4a30',
     hair: '#b4431d',
     hs: 'curly',
-    say: "I'll find and fix bugs in your projects. I'm not connected to AI yet, so for now that job is yours.",
   },
   {
     id: 'upgrader',
@@ -324,7 +329,6 @@ export const AGENTS = [
     skin: '#c98d63',
     hair: '#3b2440',
     hs: 'bun',
-    say: "I'll add features to code that already works. I'm not connected to AI yet, so I can't take work.",
   },
   {
     id: 'manager',
@@ -335,7 +339,6 @@ export const AGENTS = [
     skin: '#e8b48c',
     hair: '#1c1512',
     hs: 'short',
-    say: "I'll turn your ideas into plans for the agents. I'm not connected to AI yet. The Secretary hands out the quests, and the board behind me shows your progress.",
   },
   {
     id: 'secretary',

@@ -1,20 +1,43 @@
 # Office preview
 
-An early version of the 3D office from the [spec](../SPEC.md), with three playable quests. The AI agents work in the [engine](../engine/README.md) but are not connected to the office yet, so in these quests you write the code yourself.
+An early version of the 3D office from the [spec](../SPEC.md). An AI team that runs on your own computer builds small Python projects with you, and three quests teach you to check code yourself.
 
 It also holds the phase 1 speed test: can one computer draw the office while an AI model is writing?
 
 ## Open it
 
-You need Python 3.10 or newer and a browser. Nothing else to install.
-
-From the project's main folder:
+You need Python 3.10 or newer and a browser. From the project's main folder:
 
 ```bash
 python -m office
 ```
 
 Your browser opens the office. Press Ctrl+C in the terminal to close it.
+
+The quests work right away. The AI team also needs Git, [Ollama](https://ollama.com), and its model (3.3 GB), which you download once:
+
+```bash
+ollama pull qwen3.5:4b
+```
+
+## Build something with your AI team
+
+Tell the Manager your idea, or open **Build** on the office computer. Small programs that ask questions and show answers in a terminal window work best. Websites and programs with their own windows are not possible yet.
+
+1. **Read the plan.** Approve it, or say what to change.
+2. **Read the steps.** Each one shows the checks, or a sample of the screen, that decide whether it is done. The AI worked them out and can be wrong, so look for mistakes. You can correct them yourself, ask the Manager to change a step, or leave a step out.
+3. **Allow the project to run code.** You are asked once for each project. The code runs with your own permissions, not in a sandbox, and is stopped if it takes too long.
+4. **Read along, or walk away.** One agent works at a time, and you can stop it. The work goes on if you close the page, as long as the terminal window stays open.
+5. **Decide.** You see what the checks found, then the exact change, then what the agent says about it. Try the program before you accept anything. If something is wrong, say so. The Manager turns it into a check that has to fail first, so the fix can be proven. You can also write that check yourself.
+
+What you see in the office is real:
+
+- **Nobody pretends to work.** Characters only type while the engine says they are working, and the text on the screen is what the model is writing at that moment.
+- **The team takes turns.** The Manager, Builder, Fixer, and Upgrader share one AI model. The Reviewer and the Secretary are plain code, not AI.
+- **The AI goes first.** While someone works, the office draws less. While the office computer is open, it draws nothing at all.
+- **Every word is on record.** Choose someone under **Team** to read all of their work, including the answers that failed.
+
+Projects are normal folders in `my_office/builds/`, with Git history. They run without this app. How the team works is explained in the [engine's guide](../engine/README.md), which also has a version for the terminal. Both use the same projects, so only one can be open at a time.
 
 ## The quests
 
@@ -34,7 +57,7 @@ Nothing is staged:
 - **The checks decide.** Steps, XP, and everything the Secretary and Reviewer say come from saved records and test results.
 - **You keep the project.** It is saved as a normal folder with a README, and with Git history if Git is installed. The first commits are the code that came with the quest, and the last one is your change.
 
-Your progress is in `my_office/progress.db`, and finished projects are in `my_office/projects/`. Git ignores that folder, so your work is never uploaded with this one. To start fresh, close the office and delete `my_office`.
+Your progress is in `my_office/progress.db`, and finished quests are in `my_office/projects/`. Git ignores `my_office`, so your work is never uploaded with this project. To start fresh, close the office and delete `my_office`. That also deletes everything you built with the AI team.
 
 ## Controls
 
@@ -75,8 +98,8 @@ The reward on the shelf is drawn in `web/golden.js`, under `trophies`. Each ques
 ## Tests
 
 ```bash
-python -m unittest office.test_game office.test_office
-node --test office/quest.test.mjs office/speedtest.test.mjs
+python -m unittest office.test_game office.test_office office.test_team
+node --test office/quest.test.mjs office/speedtest.test.mjs office/team.test.mjs
 ```
 
 The office works offline. [Three.js](https://threejs.org) (MIT license) and the [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License) are included in `web/vendor/`.

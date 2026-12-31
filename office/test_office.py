@@ -69,6 +69,16 @@ class Server(unittest.TestCase):
         self.assertEqual(play("start", quest="lunch")[0], 409)
         self.assertEqual(play("erase")[0], 409)
 
+    def test_team_over_the_network(self):
+        self.assertEqual(self.post("/api/team/look", token="wrong")[0], 403)
+        self.assertIsNone(json.loads(self.post("/api/team/look")[1])["team"]["open"])
+        self.assertEqual(self.post("/api/team/status")[0], 409)
+        idea = json.dumps({"title": "Calc", "text": "a calculator"}).encode()
+        with patch("engine.ollama.installed", return_value=["other"]):
+            status, body = self.post("/api/team/new", body=idea)
+        self.assertEqual(status, 502)
+        self.assertIn(b"ollama pull", body)
+
     def test_models_and_speed(self):
         with patch.object(office, "call", return_value={"models": [{"name": "b"}, {"name": "a"}]}):
             self.assertEqual(self.post("/api/models"), (200, b'{"models": ["a", "b"]}'))

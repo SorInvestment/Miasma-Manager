@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id);
 export function el(tag, text, props = {}) {
   return Object.assign(document.createElement(tag), { textContent: text, ...props });
 }
-const TABS = ['quests', 'project', 'team', 'portfolio', 'settings'];
+const TABS = ['quests', 'project', 'build', 'team', 'portfolio', 'settings'];
 
 let tab = 'quests';
 let opened = null; // the id of the quest whose project is in the editor
@@ -41,6 +41,8 @@ async function save() {
 export function setLeave(callback) {
   leave = callback;
 }
+
+export const selected = () => tab;
 
 export function select(name) {
   tab = name;
@@ -193,17 +195,25 @@ async function play() {
     output(screen, el('p', end));
     return;
   }
+  const input = typing(screen, (line) => {
+    typed.push(line);
+    withPermission(play);
+  });
+  output(screen);
+  input.focus();
+}
+
+/** Add a place to type at the end of a program's screen. */
+export function typing(screen, done) {
   const form = el('form', ''), input = el('input', '', { autocomplete: 'off', spellcheck: false });
   input.setAttribute('aria-label', 'Type your answer and press Enter');
   form.append(input);
   form.onsubmit = (event) => {
     event.preventDefault();
-    typed.push(input.value);
-    withPermission(play);
+    done(input.value);
   };
   screen.append(form);
-  output(screen);
-  input.focus();
+  return input;
 }
 
 function showReview(result) {
@@ -258,7 +268,7 @@ function card(quest, i) {
   return box;
 }
 
-const marked = (diff) => diff.split('\n').map((line) => el('span', `${line.replace(/^@@ -(\d+).*/, 'Line $1')}\n`, { className: { '+': 'added', '-': 'removed' }[line[0]] ?? '' }));
+export const marked = (diff) => diff.split('\n').map((line) => el('span', `${line.replace(/^@@ -(\d+).*/, 'Line $1')}\n`, { className: { '+': 'added', '-': 'removed' }[line[0]] ?? '' }));
 
 function built(quest) {
   const box = el('section', ''), change = el('pre', '');
@@ -277,7 +287,7 @@ export function refresh() {
   $('xp').textContent = `${state.xp} XP`;
   $('quests').replaceChildren(...state.quests.map(card));
   $('built').replaceChildren(...finished.map(built));
-  $('no-portfolio').hidden = finished.length > 0;
+  $('no-portfolio').hidden = finished.length > 0 || Boolean(state.team?.projects.some((made) => made.done));
   $('no-project').hidden = Boolean(quest);
   $('project').hidden = !quest;
   if (!quest) return;

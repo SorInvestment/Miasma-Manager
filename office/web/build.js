@@ -1,0 +1,400 @@
+// The Build screen: one project from idea to finished. The AI team does the work, and the player decides.
+import { el, marked, select, typing } from './computer.js';
+import { state } from './quest.js';
+import { NAMES, STATES, openTask, send, verdict } from './team.js';
+
+const $ = (id) => document.getElementById(id);
+export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+export const words = (text) => text.split(/\s+/).filter(Boolean).length;
+
+let fresh = false; // the player is starting a new project
+let chosen = null; // the id of an earlier step the player is looking at
+let shown = ''; // what the screen was drawn from
+let last = ''; // what the player typed last, in case the team could not answer
+let clicked = false;
+
+const project = () => state.team.open;
+const tell = (action, body = {}) => {
+  last = body.text ?? '';
+  return send(action, { project: project().name, ...body });
+};
+
+/* ---------- small parts ---------- */
+
+/** Do one thing at a time. If it can't be done, say why next to the button that was used. */
+async function run(job, place) {
+  if (clicked) return;
+  clicked = true;
+  place.querySelector('.trouble')?.remove();
+  try {
+    await job();
+  } catch (error) {
+    place.append(el('p', error.message, { className: 'trouble', role: 'alert' }));
+  }
+  clicked = false;
+}
+
+export function button(label, job, className = '') {
+  const node = el('button', label, { type: 'button', className });
+  node.onclick = () => run(job, node.parentElement);
+  return node;
+}
+
+/** For something that can't be taken back: the first click only asks. */
+function careful(label, sure, job) {
+  const node = button(label, () => (node.textContent === sure ? job() : (node.textContent = sure)), 'plain');
+  node.onblur = () => (node.textContent = label);
+  return node;
+}
+
+export function group(tag, className, ...parts) {
+  const box = el(tag, '', { className });
+  box.append(...parts);
+  return box;
+}
+export const row = (...parts) => group('div', 'row', ...parts);
+/** The main choices. They stay in view while the player reads. */
+const choices = (...buttons) => group('div', 'row decide', ...buttons);
+const list = (items, className = 'dots') => group('ul', className, ...items.map((item) => el('li', item)));
+
+/** A question the player answers in their own words, or a text to correct. */
+function askFor(question, action, job, className = 'plain', text = null) {
+  const box = el('textarea', '', { rows: text ? text.split('\n').length + 1 : 2, required: true, maxLength: 3000, value: text ?? (state.team.trouble ? last : '') });
+  if (text) Object.assign(box, { className: 'code', spellcheck: false, wrap: 'off' });
+  const form = group('form', 'ask', group('label', '', question, box), el('button', action, { className }));
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    run(() => job(box.value), form);
+  };
+  return form;
+}
+
+/** A program's screen. What a person types is marked with < and >, so color it instead. */
+function screen(text) {
+  const box = el('pre', '', { className: 'dark' });
+  box.append(...text.split(/(<[^<>\n]*>)/).map((part) => (/^<.*>$/.test(part) ? el('span', part.slice(1, -1) || '(just Enter)', { className: 'typed' }) : part)));
+  return box;
+}
+
+/** The Manager's plan: headings, bullets, and paragraphs. */
+function paper(plan) {
+  const parts = [];
+  for (const line of plan.replaceAll('**', '').split('\n')) {
+    const [, heading, bullet, text] = line.match(/^#+\s*(.+)|^\s*(?:[-*]|\d+\.)\s+(.+)|^\s*(\S.*)/) ?? [];
+    if (heading) parts.push(el('h4', heading));
+    else if (bullet && parts.at(-1)?.tagName === 'UL') parts.at(-1).append(el('li', bullet));
+    else if (bullet) parts.push(list([bullet]));
+    else if (text) parts.push(el('p', text));
+  }
+  return parts;
+}
+
+/** The exact change, file by file. */
+function difference(diff) {
+  const box = el('pre', '', { className: 'dark diff', tabIndex: 0 });
+  box.setAttribute('aria-label', 'The change. Lines starting with a plus were added, and lines starting with a minus were removed.');
+  for (const line of diff.split('\n')) {
+    if (line.startsWith('+++ after/')) box.append(el('b', line.slice(10)));
+    else if (!line.startsWith('--- before/') && !line.startsWith('@@ -0,0')) box.append(...marked(line));
+  }
+  return box;
+}
+
+/** What a step is about, with the sample screen or the checks that decide whether it is done. */
+function about(step) {
+  const parts = [el('p', step.goal, { className: 'goal' })];
+  if (step.screen) parts.push(el('p', 'It is done when the real program shows these lines. What you type is yellow.'), screen(step.screen));
+  else if (step.checks.length) parts.push(el('p', 'It is done when:'), list(step.checks));
+  return parts;
+}
+
+/** The real program, to use before deciding. It runs again from the start with everything typed so far, which looks the same as one long run. */
+function trying() {
+  const box = el('div', '', { className: 'dark try', ariaLive: 'polite' });
+  let typed, luck;
+  const start = () => {
+    typed = [];
+    luck = Math.floor(Math.random() * 1e9);
+    return play();
+  };
+  const play = async () => {
+    const { tried } = await tell('try_out', { typed, seed: luck });
+    const text = screen(tried.screen);
+    box.replaceChildren(text);
+    if (tried.waiting) {
+      typing(text, (line) => {
+        typed.push(line);
+        run(play, box);
+      }).focus();
+      return;
+    }
+    if (tried.problem) box.append(el('pre', tried.problem));
+    box.append(el('p', 'The program ended.'), button('Try it again', start, 'plain'));
+  };
+  box.append(button(`Try ${project().program}`, start, 'plain'));
+  return [el('h4', 'Try it yourself'), el('p', 'This is the real program. It starts with nothing saved each time.'), box];
+}
+
+/* ---------- a review ---------- */
+
+function review(task, wrong) {
+  const { report } = task, who = NAMES[task.agent], parts = [el('h4', `Reviewer: ${verdict(report)}`)];
+  const rows = report.checks.map((check, i) => {
+    const item = group('li', check.problem ? 'failed' : 'passed', el('b', check.problem ? 'Failed' : 'Passed'), el('span', check.earlier ? `${check.name} (from an earlier step)` : check.name));
+    if (check.problem) item.append(el('pre', check.problem));
+    // Checks of one screen share the picture, so show it once.
+    if (check.screen && !report.checks.slice(i + 1).some((next) => next.screen === check.screen)) item.append(screen(check.screen));
+    if (check.problem && wrong) item.append(row(button('This check is wrong. Remove it', () => tell('wrong', { task: task.id, check: check.number }), 'plain')));
+    return item;
+  });
+  if (report.still) rows.push(group('li', 'passed', el('b', 'Passed'), el('span', `${report.still} more from earlier steps`)));
+  if (rows.length) parts.push(group('ul', 'checks', ...rows));
+  if (report.verdict === 'failed' && !report.checks.some((check) => check.problem)) parts.push(...report.problems.map((text) => el('p', text)));
+  if (report.checks.some((check) => check.suspect)) parts.push(el('p', 'Some checks failed every time. Work out the answer yourself, because the check may be the mistake.', { className: 'warning' }));
+  return { parts, after: changed(report, who) };
+}
+
+function changed(report, who) {
+  const { changes } = report;
+  const lines = [
+    ['Added', changes.added], ['Changed', changes.changed], ['Removed', changes.removed], ['Also', changes.other],
+    ['Not tested by any check', report.untested], [`The ${who} left this out, so the old version was kept`, report.kept ?? []],
+  ].filter(([, names]) => names.length);
+  const parts = [el('h4', 'What changed')];
+  if (report.difference) parts.push(...(lines.length ? [list(lines.map(([word, names]) => `${word}: ${names.join(', ')}`))] : []), difference(report.difference));
+  else parts.push(el('p', 'No files changed.'));
+  if (report.claim) parts.push(el('h4', `What the ${who} says (not verified)`), el('p', report.claim, { className: 'goal' }));
+  if (report.false_claims.length) parts.push(el('p', `Careful: it says it worked on ${report.false_claims.join(', ')}, but the change above does not.`, { className: 'warning' }));
+  return parts;
+}
+
+/* ---------- one screen for each moment ---------- */
+
+function idea() {
+  const title = el('input', '', { required: true, maxLength: 40, autocomplete: 'off' });
+  const form = askFor('What should it do?', 'Ask the Manager for a plan', async (text) => {
+    last = text;
+    fresh = false;
+    await send('new', { title: title.value, text }).catch((error) => {
+      fresh = true;
+      throw error;
+    });
+  }, '');
+  form.prepend(group('label', '', 'Name', title));
+  return [
+    el('h3', 'What do you want to build?', { tabIndex: -1 }),
+    el('p', 'Describe a small Python program that asks questions and shows answers in a terminal window. The Manager writes a plan, and nobody starts before you approve it.'),
+    form,
+  ];
+}
+
+const first = () => [askFor('What should it do?', 'Ask the Manager for a plan', (text) => tell('plan', { text }), '')];
+
+const plan = () => [
+  group('div', 'paper', ...paper(project().plan)),
+  ...(project().problems.length ? [el('p', "This plan can't be used yet.", { className: 'warning' }), list(project().problems)] : []),
+  ...(project().problems.length ? [] : [choices(button('Approve the plan', () => tell('approve')))]),
+  askFor('What should change?', 'Change the plan', (text) => tell('plan', { text })),
+];
+
+const planned = () => [
+  el('p', 'You approved the plan. Next, the Manager splits it into steps.'),
+  choices(button('Ask for the steps', () => tell('steps'))),
+  askFor('Or change the plan first', 'Change the plan', (text) => tell('plan', { text })),
+];
+
+function steps({ steps: drafted, problems }) {
+  const cards = drafted.map((step, i) => {
+    const more = el('details', '');
+    more.append(
+      el('summary', drafted.length > 1 ? 'Change it or leave it out' : 'Change it'),
+      askFor(step.screen ? 'Correct it yourself. Put what the person types between < and >' : 'Correct it yourself, with one check on each line', 'Save my version', (text) => tell('rewrite', { step: i + 1, text }), '', step.screen || step.checks.join('\n')),
+      askFor('Or say what should change', 'Ask the Manager to change it', (text) => tell('change', { step: i + 1, text })),
+    );
+    if (drafted.length > 1) more.append(row(careful('Leave this step out', 'Really leave it out?', () => tell('drop', { step: i + 1 }))));
+    return group('section', 'step', el('h4', `${i + 1}. ${step.title}`), el('p', `${NAMES[step.agent]}, ${step.files.join(' and ')}`, { className: 'quiet' }), ...about(step), more);
+  });
+  return [
+    el('p', 'Read the samples and the checks. The AI worked them out, and it can be wrong. The agents are judged by them.', { className: 'warning' }),
+    ...cards,
+    ...(problems.length ? [el('p', "These steps can't be used yet.", { className: 'warning' }), list(problems)] : []),
+    choices(problems.length ? button('Try again', () => tell('steps')) : button('Approve the steps', () => tell('build')), careful('Forget these steps', 'Really forget them?', () => tell('forget'))),
+    askFor('Should all of it be different?', 'Ask for new steps', (text) => tell('steps', { text })),
+  ];
+}
+
+const permission = () => [
+  el('h4', 'May the team run code on this computer?'),
+  el('p', state.team.permission),
+  el('p', 'The Reviewer has to run the code to test it. You are asked once for each project.'),
+  choices(button('Allow it for this project', () => tell('allow'))),
+];
+
+const ready = (task) => [
+  el('h4', `Next: ${task.title}`), el('p', `${NAMES[task.agent]}, ${task.files.join(' and ')}`, { className: 'quiet' }), ...about(task),
+  choices(button('Start', () => tell('work')), careful('Skip this step', 'Really skip it?', () => tell('decide', { task: task.id, choice: 'skip' }))),
+];
+
+const working = () => [
+  el('h4', '', { id: 'doing' }), el('p', '', { id: 'sofar', className: 'quiet' }),
+  el('pre', '', { id: 'writing', className: 'dark' }),
+  row(button('Stop', () => send('stop'), 'plain')),
+  el('p', 'You can close the computer and walk around, or even close the page. The team keeps working as long as the terminal window is open.'),
+];
+
+/** Keep up with what is being written. */
+function follow({ text, seconds, stopping }) {
+  const [{ who, text: doing }] = project().history, box = $('writing');
+  $('doing').textContent = `${who}: ${doing.replace(/^Started: /, '')}`;
+  const reading = seconds < 60 ? 'Reading. The first time, the model also has to load' : 'Reading';
+  $('sofar').textContent = stopping ? 'Stopping. This can take a moment.' : `${text ? `${words(text)} words` : reading}, ${clock(seconds)}`;
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  // Steps and checks are written in a form that only the engine can read.
+  box.textContent = text.startsWith('{') ? '' : text;
+  box.hidden = !box.textContent;
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+function decide(task) {
+  const who = NAMES[task.agent], stuck = task.state === 'stopped', { parts, after } = review(task, stuck);
+  const pick = (choice) => () => tell('decide', { task: task.id, choice });
+  return [
+    el('h4', stuck ? `The ${who} is stuck on: ${task.title}` : `The ${who} finished: ${task.title}`),
+    ...parts, ...(project().program ? trying() : []), ...after,
+    stuck
+      ? choices(button('Let the agent try again', pick('again')), button('Split it into smaller steps', pick('smaller'), 'plain'), careful('Skip this step', 'Really skip it?', pick('skip')))
+      : choices(button('Accept', pick('accept')), careful('Throw it away', 'Really throw it away?', pick('reject'))),
+    askFor(stuck ? 'Or say what to do differently' : 'Or say what is wrong', 'Send it back', (text) => tell('problem', { task: task.id, text })),
+  ];
+}
+
+/** Without a check for it, nobody would notice if the agent only said that it fixed the problem. */
+function proof(task) {
+  const { why, checks } = task.draft, said = el('p', `You said: ${why}`, { className: 'goal' });
+  const forget = button('Never mind', () => tell('forget'), 'plain'), screen = Boolean(task.screen);
+  const own = askFor(screen ? 'Or write it yourself. Put what the person types between < and >' : 'Or write it yourself, with one check on each line', 'Use my check', (text) => tell('prove', { task: task.id, text, screen }), 'plain', task.screen || (checks.length ? checks : task.checks).join('\n'));
+  if (!checks.length) {
+    return [
+      el('h4', 'No check for this'), said, el('p', 'The Manager could not write a check that fails now, so nothing would prove the fix.', { className: 'warning' }),
+      choices(button('Send it back anyway', () => tell('send', { task: task.id, proof: false })), forget),
+      askFor('Or describe it another way. Say exactly what you typed and what should happen', 'Ask for a check again', (text) => tell('problem', { task: task.id, text })), own,
+    ];
+  }
+  return [
+    el('h4', 'Is this the right check?'), said, el('p', 'To prove the fix, this has to work too. It fails now.'), list(checks),
+    choices(button('Add it and send the work back', () => tell('send', { task: task.id, proof: true })), button('Send it back without a check', () => tell('send', { task: task.id, proof: false }), 'plain'), forget),
+    askFor('Is the check wrong? Say what should happen', 'Ask for a better check', (text) => tell('problem', { task: task.id, text })), own,
+  ];
+}
+
+const finished = () => [
+  el('p', 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
+  el('pre', `${project().folder}${project().program ? `\npython ${project().program}` : ''}`),
+  ...(project().program ? trying() : []),
+  el('h4', 'What is next?'),
+  askFor('What do you want to add or fix?', 'Ask the Manager', (text) => tell('steps', { text }), ''),
+  ...(project().undo ? [row(careful(`Undo: ${project().undo}`, 'Really undo it?', () => tell('undo')))] : []),
+];
+
+/** An earlier step, only to look at. */
+const earlier = (task) => [
+  row(button('Back', () => choose(null), 'plain')),
+  el('h4', `${task.title}: ${STATES[task.state].toLowerCase()}`), ...about(task),
+  ...(task.report ? [...review(task).parts, ...review(task).after] : []),
+];
+
+function view() {
+  const { busy, open } = state.team;
+  if (busy) return working();
+  if (fresh || !open) return idea();
+  const looking = open.tasks.find((task) => task.id === chosen), task = openTask(open);
+  if (looking) return earlier(looking);
+  if (task?.draft) return proof(task);
+  if (task && task.state !== 'waiting') return decide(task);
+  if (task) return open.allowed ? ready(task) : permission();
+  if (open.draft) return steps(open.draft);
+  if (!open.plan) return first();
+  if (!open.approved) return plan();
+  return open.tasks.length ? finished() : planned();
+}
+
+/* ---------- drawing ---------- */
+
+function choose(id) {
+  chosen = id;
+  drawBuild();
+}
+
+export function startFresh() {
+  fresh = true;
+  drawBuild();
+}
+
+function side() {
+  const { projects, open, busy } = state.team, off = Boolean(busy);
+  const pick = (name) => async () => {
+    fresh = false;
+    chosen = null;
+    await send('open', { project: name });
+    drawBuild();
+  };
+  const names = projects.toReversed().map(({ name, title }) => {
+    const node = button(title, pick(name), 'plain');
+    node.disabled = off;
+    if (!fresh && name === open?.name) node.setAttribute('aria-current', 'true');
+    return group('li', '', node);
+  });
+  const roadmap = fresh || !open ? [] : open.tasks.map((task) => {
+    const node = button(task.title, () => choose(task.id === openTask(open)?.id ? null : task.id));
+    node.disabled = off;
+    return group('li', task.state.replace(' ', '-'), node, el('span', STATES[task.state]));
+  });
+  const start = button('New project', startFresh, 'plain');
+  start.disabled = off || fresh || !open;
+  $('build-side').replaceChildren(start, ...(names.length ? [el('h4', 'Projects'), group('ul', 'names', ...names)] : []), ...(roadmap.length ? [el('h4', 'Steps'), group('ul', 'steps', ...roadmap)] : []));
+}
+
+function history() {
+  const box = el('details', '', { className: 'history' });
+  const time = (moment) => new Date(moment).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  box.append(el('summary', 'Everything that happened'), group('ul', '', ...project().history.map((event) => group('li', '', el('small', time(event.time)), el('span', `${event.who}: ${event.text}`)))));
+  return box;
+}
+
+/** Projects with at least one tested change, next to the finished quests. */
+function portfolio(projects) {
+  $('made').replaceChildren(...projects.filter((made) => made.done).map(({ name, title, done, folder }) => group('section', '',
+    el('h3', title), el('p', `Built with your AI team. You accepted ${done} ${done === 1 ? 'change' : 'changes'} that passed ${done === 1 ? 'its' : 'their'} checks.`),
+    el('h4', 'Where it is'), el('pre', folder), row(button('Open it', async () => {
+      await send('open', { project: name });
+      fresh = false;
+      select('build');
+      drawBuild();
+    })))));
+  if ($('made').hasChildNodes()) $('no-portfolio').hidden = true;
+}
+
+/** Draw the screen again, but only if something on it changed. Otherwise half-typed answers would be lost. */
+export function drawBuild(problem = "I can't reach the team's records.") {
+  if (!state.team) {
+    shown = '';
+    $('build-side').replaceChildren();
+    $('build-main').replaceChildren(el('p', problem, { className: 'trouble', role: 'alert' }));
+    return;
+  }
+  const { busy, open, projects, trouble } = state.team;
+  const key = JSON.stringify([fresh, chosen, Boolean(busy), open, projects, trouble]);
+  if (key !== shown) {
+    shown = key;
+    const box = $('build-main'), focused = box.contains(document.activeElement), known = !fresh && open;
+    side();
+    portfolio(projects);
+    box.replaceChildren(
+      ...(known ? [el('h3', open.title, { tabIndex: -1 })] : []), ...(known && trouble ? [el('p', trouble, { className: 'trouble', role: 'alert' })] : []),
+      ...view(), ...(known ? [history()] : []),
+    );
+    box.scrollTop = 0;
+    if (focused) box.querySelector('h3')?.focus();
+  }
+  if (busy) follow(busy);
+}

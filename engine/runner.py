@@ -1,11 +1,13 @@
 """Runs a project's checks in its own process. review.py starts this file and never imports it."""
 import ast
 import builtins
+import faulthandler
 import importlib
 import io
 import json
 import math
 import os
+import random
 import re
 import runpy
 import shutil
@@ -126,6 +128,7 @@ def attempt(check: dict, folder: Path) -> dict:
 
     sys.stdout = screen = Screen()
     sys.stdin = Keyboard(check.get("typed", []), screen)
+    random.seed(check.get("seed"))
     sys.setprofile(record)
     try:
         problem = try_call(check) if "call" in check else try_run(check, folder, screen)
@@ -135,14 +138,18 @@ def attempt(check: dict, folder: Path) -> dict:
         problem = explain(error, folder)
     finally:
         sys.setprofile(None)
-    picture = screen.picture.strip("\n") or "(nothing)"
-    if len(picture) > LONGEST_PICTURE and not check.get("look"):
-        picture = "...\n" + picture[-LONGEST_PICTURE:].partition("\n")[2]
-    return {"problem": problem, "used": sorted(used), "screen": picture if "prints" in check and (problem or check.get("look")) else ""}
+    picture = screen.picture
+    if not check.get("look"):
+        picture = picture.strip("\n")
+        if len(picture) > LONGEST_PICTURE:
+            picture = "...\n" + picture[-LONGEST_PICTURE:].partition("\n")[2]
+    return {"problem": problem, "used": sorted(used), "screen": (picture or "(nothing)") if "prints" in check and (problem or check.get("look")) else ""}
 
 
 def main() -> None:
     source, work = Path(sys.argv[1]), Path(sys.argv[2])
+    # The app stops this process when time is up. If the app was closed first, the process has to end by itself.
+    faulthandler.dump_traceback_later(float(sys.argv[3]), exit=True)
     checks = json.loads((work / "checks.json").read_text(encoding="utf-8"))
     with open(work / "results.jsonl", "w", encoding="utf-8") as results:
         for number, check in enumerate(checks):

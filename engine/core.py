@@ -15,14 +15,26 @@ from pathlib import Path
 
 from . import ollama
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .manager import PLAN_RULES, assign, change_step, draft_checks, draft_steps, plan_problems, step_problems
+from .manager import PLAN_RULES, assign, change_step, draft_checks, draft_steps, plan_problems, read_checks, rewrite_step, step_problems
 from .project import Project, Refused, safe_name
-from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, untested
+from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
 
 MOST_FIXES = 3
 BUSY = ("working", "fixing", "in review")
 PERMISSION = "This runs AI-written code on your computer with your own permissions. It is not in a sandbox. It is stopped if it takes too long."
-JSON_COLUMNS = ("talk", "files", "checks", "base", "result", "report")
+JSON_COLUMNS = ("talk", "files", "checks", "base", "result", "report", "draft")
+
+
+def claim(folder: Path) -> sqlite3.Connection:
+    """Keep a second program from running the same agents. Hold on to the result: the claim ends when it closes, even after a crash."""
+    folder.mkdir(parents=True, exist_ok=True)
+    lock = sqlite3.connect(folder / "open.db", timeout=0, isolation_level=None)
+    try:
+        lock.execute("BEGIN EXCLUSIVE")
+    except sqlite3.OperationalError:
+        lock.close()
+        raise Refused("Your team is already open in another window. Close that one first.") from None
+    return lock
 
 
 class Engine:
@@ -36,12 +48,12 @@ class Engine:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS projects (
                     name TEXT PRIMARY KEY, title TEXT NOT NULL, allowed INTEGER DEFAULT 0,
-                    talk TEXT DEFAULT '[]', plan TEXT, approved INTEGER DEFAULT 0
+                    talk TEXT DEFAULT '[]', plan TEXT, approved INTEGER DEFAULT 0, draft TEXT
                 );
                 CREATE TABLE IF NOT EXISTS tasks (
                     id INTEGER PRIMARY KEY, project TEXT NOT NULL, place REAL NOT NULL, agent TEXT NOT NULL, title TEXT NOT NULL,
                     goal TEXT NOT NULL, files TEXT NOT NULL, checks TEXT NOT NULL, state TEXT NOT NULL, note TEXT DEFAULT '',
-                    tries INTEGER DEFAULT 0, model TEXT, base TEXT, result TEXT, report TEXT, saved TEXT
+                    tries INTEGER DEFAULT 0, model TEXT, base TEXT, result TEXT, report TEXT, saved TEXT, draft TEXT
                 );
                 CREATE TABLE IF NOT EXISTS answers (
                     id INTEGER PRIMARY KEY, task INTEGER NOT NULL, model TEXT NOT NULL, seconds REAL NOT NULL, text TEXT NOT NULL
@@ -49,6 +61,10 @@ class Engine:
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY, time TEXT NOT NULL, project TEXT, task INTEGER, who TEXT NOT NULL, state TEXT, text TEXT NOT NULL
                 );""")
+            # Records saved by an earlier version have no drafts.
+            for table in ("projects", "tasks"):
+                if "draft" not in {column["name"] for column in db.execute(f"PRAGMA table_info({table})")}:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN draft TEXT")
             # Work that was cut off when the engine last closed starts again from the beginning.
             db.execute(f"UPDATE tasks SET state = 'waiting' WHERE state IN {BUSY}")
 
@@ -102,7 +118,7 @@ class Engine:
 
     def move(self, task: dict, state: str, text: str, who: str | None = None, **values) -> None:
         """Change a task's state and send the event for it. Nothing else changes a state."""
-        self.update("tasks", task["id"], state=state, **values)
+        self.update("tasks", task["id"], state=state, draft=None, **values)
         self.tell(who or NAMES[task["agent"]], text, task["project"], task["id"], state)
 
     def project(self, name: str) -> dict:
@@ -112,7 +128,7 @@ class Engine:
         return found[0]
 
     def projects(self) -> list[dict]:
-        return self.rows("SELECT * FROM projects ORDER BY rowid")
+        return self.rows("SELECT *, (SELECT COUNT(*) FROM tasks WHERE project = name AND state = 'done') AS done FROM projects ORDER BY rowid")
 
     def task(self, number: int, *states: str) -> dict:
         found = self.rows("SELECT * FROM tasks WHERE id = ?", number)
@@ -129,14 +145,23 @@ class Engine:
         """Everything an agent wrote for a task, word for word."""
         return self.rows("SELECT * FROM answers WHERE task = ? ORDER BY id", number)
 
+    def record(self, agent: str, last: int = 20) -> list[dict]:
+        """An agent's latest tasks in every project, newest first, with everything it wrote for each."""
+        tasks = self.rows("SELECT * FROM tasks WHERE agent = ? ORDER BY id DESC LIMIT ?", agent, last)
+        return [task | {"answers": self.answers(task["id"])} for task in tasks]
+
     def events(self, after: int = 0) -> list[dict]:
         return self.rows("SELECT * FROM events WHERE id > ? ORDER BY id", after)
 
-    def agents(self) -> dict[str, str]:
+    def history(self, project: str, last: int = 50) -> list[dict]:
+        """The latest events of one project, newest first."""
+        return self.rows("SELECT * FROM events WHERE project = ? ORDER BY id DESC LIMIT ?", project, last)
+
+    def agents(self, project: str) -> dict[str, str]:
         """What each agent is doing right now, read from its tasks."""
         states = {name: "idle" for name in NAMES}
         order = ("idle", "waiting", "needs you", *BUSY)
-        for row in self.rows("SELECT agent, state FROM tasks WHERE state IN ('waiting', 'needs you', 'stopped', 'working', 'fixing', 'in review')"):
+        for row in self.rows("SELECT agent, state FROM tasks WHERE project = ? AND state IN ('waiting', 'needs you', 'stopped', 'working', 'fixing', 'in review')", project):
             state = "needs you" if row["state"] == "stopped" else row["state"]
             states[row["agent"]] = max(states[row["agent"]], state, key=order.index)
         return states
@@ -176,7 +201,7 @@ class Engine:
         self.tell("Manager", "You approved the plan.", name, state="idle")
 
     def draft(self, name: str, request: str = "") -> tuple[list[dict], list[str]]:
-        """Turn the approved plan, or a change to a project that exists, into steps for the player to read. Nothing is queued yet."""
+        """Turn the approved plan, or a change to a project that exists, into steps for the player to read. They are saved, but not queued yet."""
         project = self.project(name)
         if not project["approved"]:
             raise Refused("Approve the plan first.")
@@ -185,11 +210,17 @@ class Engine:
         if request:
             about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files), self.fails(files) if files and project["allowed"] else None)
+            fails = self.fails(files) if files and project["allowed"] else None
+            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files), fails, lambda text: self.tell("Manager", text, name, state="working"))
         for file in sorted({file for step in steps for file in step["files"]} - files.keys()):
             plain = file.removeprefix("my_")
             if plain != file and safe_name(plain) == file:
                 self.tell("Manager", f"I used the name {file}, because {plain} would hide a part of Python.", name)
+        return self.offer(name, request, steps, problems)
+
+    def offer(self, name: str, request: str, steps: list[dict], problems: list[str]) -> tuple[list[dict], list[str]]:
+        """Save drafted steps until the player decides, so closing the program loses nothing."""
+        self.update("projects", name, draft={"request": request, "steps": steps, "problems": problems})
         self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
         return steps, problems
 
@@ -207,11 +238,35 @@ class Engine:
 
     def change_step(self, name: str, steps: list[dict], number: int, change: str) -> tuple[list[dict], list[str]]:
         """Change one drafted step the way the player says. Counting starts at 1."""
+        files = self.code(name).files()
         with self.planning(name, f"Changing step {number}.") as seed:
-            steps = change_step(self.chat, steps, number, change, self.code(name).files(), seed)
-        problems = step_problems(steps)
-        self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
-        return steps, problems
+            steps = change_step(self.chat, steps, number, change, files, seed, "" if files else f"The approved plan:\n\n{self.project(name)['plan']}")
+        return self.offer(name, (self.project(name)["draft"] or {}).get("request", ""), steps, step_problems(steps))
+
+    def rewrite_step(self, name: str, number: int, text: str) -> tuple[list[dict], list[str]]:
+        """Judge one drafted step by the sample or the checks the player wrote. Counting starts at 1."""
+        draft = self.project(name)["draft"]
+        if not draft or not 1 <= number <= len(draft["steps"]):
+            raise Refused("There is no such step.")
+        steps = rewrite_step(draft["steps"], number, text)
+        self.tell("You", f"Rewrote how to test a step: {steps[number - 1]['title']}", name)
+        return self.offer(name, draft["request"], steps, step_problems(steps))
+
+    def drop_step(self, name: str, number: int) -> tuple[list[dict], list[str]]:
+        """Leave one drafted step out. Counting starts at 1."""
+        draft = self.project(name)["draft"]
+        if not draft or not 1 <= number <= len(draft["steps"]) > 1:
+            raise Refused("There is no step to leave out.")
+        steps = draft["steps"][:number - 1] + draft["steps"][number:]
+        self.tell("You", f"Left out a step: {draft['steps'][number - 1]['title']}", name)
+        return self.offer(name, draft["request"], steps, step_problems(steps))
+
+    def forget(self, name: str) -> None:
+        """Throw away drafted steps and checks, because the player changed their mind."""
+        self.update("projects", name, draft=None)
+        for task in self.tasks(name):
+            self.update("tasks", task["id"], draft=None)
+        self.tell("Manager", "You changed your mind.", name, state="idle")
 
     def approve_steps(self, name: str, steps: list[dict]) -> list[int]:
         """Queue steps the player has agreed to. The player may have edited them, so they are checked again."""
@@ -221,6 +276,7 @@ class Engine:
         steps = assign(steps, existing)
         if problems := step_problems(steps):
             raise Refused(problems[0])
+        self.update("projects", name, draft=None)
         self.tell("Manager", "You approved the steps.", name, state="idle")
         return [self.queue(name, **step) for step in steps]
 
@@ -353,6 +409,25 @@ class Engine:
 
     # ---------- the player's decisions ----------
 
+    def program(self, name: str) -> tuple[str | None, dict[str, str]]:
+        """The file a person starts, and the project's files with any change that waits for a decision."""
+        tasks = [task for task in self.tasks(name) if task["state"] in ("done", "kept", "needs you", "stopped")]
+        files = self.code(name).files()
+        for task in tasks:
+            if task["state"] in ("needs you", "stopped"):
+                files |= task["result"] or {}
+        used = [file for task in tasks for check in task["checks"] if "typed" in check for file in check["files"]]
+        return next((file for file in [*reversed(used), *files] if "__main__" in files.get(file, "")), None), files
+
+    def try_out(self, name: str, typed: list[str], seed: int) -> dict:
+        """Let the player use the program before deciding. It starts from the beginning each time, with nothing saved."""
+        if not self.project(name)["allowed"]:
+            raise Refused("Allow this project to run code first.")
+        file, files = self.program(name)
+        if not file:
+            raise Refused("There is no program to try yet.")
+        return try_program(files, file, typed, seed)
+
     def accept(self, number: int) -> None:
         """Put a finished change into the project. Only tested work counts as done."""
         task = self.task(number, "needs you")
@@ -370,9 +445,13 @@ class Engine:
             saved = project.apply(task["result"], task["title"], agent)
         self.move(task, "done" if tested else "kept", f"You accepted: {task['title']}" + ("" if tested else " (not tested)"), "You", saved=saved)
 
-    def checks_for(self, number: int, problem: str) -> list[dict]:
-        """Turn a problem the player noticed into checks for them to read. Only checks that really fail now are returned."""
+    def checks_for(self, number: int, why: str, wrong: str = "") -> list[dict]:
+        """Turn a problem the player noticed into checks for them to read. Only checks that really fail now are returned.
+
+        If the last check was not right either, wrong says what was wrong with it.
+        """
         task = self.task(number, "needs you", "stopped")
+        problem = f"{why}\nYour last check was wrong: {describe(task['draft']['checks'][0])}. {wrong}" if wrong else why
         project = self.project(task["project"])
         if not project["allowed"]:
             raise Refused("Allow this project to run code first.")
@@ -381,9 +460,32 @@ class Engine:
             program = any("__main__" in files.get(name, "") for name in task["files"])
             used = [check for check in task["checks"] if "typed" in check]
             screen = look(files, used[-1]) if program and used else []
-            drafted = [{**check, "files": task["files"]} for check in draft_checks(self.chat, problem, files, program, seed, screen)]
-            failing = [check for check, result in zip(drafted, run_checks(files, drafted)) if result["problem"]]
+            for turn in (seed, seed + 1):
+                drafted = draft_checks(self.chat, problem, files, program, turn, screen)
+                failing = self.failing(task, files, drafted)
+                if failing:
+                    break
+                if drafted:
+                    problem += f"\nThis doesn't show the problem, because the code does it already: {'; '.join(map(describe, drafted))}. Use other values."
+        self.update("tasks", number, draft={"why": why, "checks": failing})
         self.tell("Manager", "The new check fails now, so it can prove the fix." if failing else "I could not write a check that shows this problem.", project["name"], state="needs you")
+        return failing
+
+    @staticmethod
+    def failing(task: dict, files: dict[str, str], checks: list[dict]) -> list[dict]:
+        checks = [check | {"files": task["files"]} for check in checks]
+        return [check for check, result in zip(checks, run_checks(files, checks)) if result["problem"]]
+
+    def prove(self, number: int, text: str, screen: bool) -> list[dict]:
+        """Use the player's own checks for the problem they reported, instead of the Manager's."""
+        task = self.task(number, "needs you", "stopped")
+        if not task["draft"]:
+            raise Refused("Say what is wrong first.")
+        failing = self.failing(task, self.code(task["project"]).files() | (task["result"] or {}), read_checks(text, screen))
+        if not failing:
+            raise Refused("The code does all of this already, so it can't prove a fix. Write what should happen instead.")
+        self.update("tasks", number, draft=task["draft"] | {"checks": failing})
+        self.tell("You", "Wrote a check that fails now, so it can prove the fix.", task["project"])
         return failing
 
     def reject(self, number: int, why: str = "", checks: list[dict] = []) -> None:

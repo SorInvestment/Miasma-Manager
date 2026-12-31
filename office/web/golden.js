@@ -441,7 +441,7 @@ export const golden = {
       bg: '#26201b',
       ink: '#f3e8d6',
       font: 'Jost, sans-serif',
-      bars: { Done: '#6fa394', Next: '#dba33c', Later: '#5a4d42' },
+      bars: { Done: '#6fa394', Next: '#dba33c', Later: '#5a4d42', Waiting: '#5a4d42', Skipped: '#5a4d42' },
     });
     k.drawBoard = draw;
     const m = k.mat(

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { color, indent } from "./web/editor.js";
-import { objective, pick, reviewer, secretary, status, verdict } from "./web/quest.js";
+import { objective, pick, reviewer, secretary, verdict } from "./web/quest.js";
 
 const NEW = { title: "Quiz game", task: "Fix it.", next: { try: "Play it", fix: "Find the bug" }, ready: true, offer: "Can you fix it?", xp: 100, started: false, played: false, reviews: 0, review: null, finished: null, shown: false };
 const quest = (changes) => ({ ...NEW, ...changes });
@@ -74,12 +74,6 @@ test("the Reviewer needs a project and permission first", () => {
   const [[label, ask]] = reviewer(quest({ started: true, allowed: false })).choices;
   assert.equal(label, "Check my work");
   assert.match(ask().say, /not in a sandbox/);
-});
-
-test("characters without a job say so", () => {
-  assert.equal(status("builder", quest({})), "Not connected");
-  assert.equal(status("secretary", quest({})), "Has a quest");
-  assert.equal(status("reviewer", quest({})), "Idle");
 });
 
 test("coloring never changes the code", () => {

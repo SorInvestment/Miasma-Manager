@@ -1,11 +1,14 @@
 // Input, the two camera views, conversations, and the office computer.
 import * as T from 'three';
 import { golden } from './golden.js';
-import { closeComputer, el, openComputer, refresh, setLeave } from './computer.js';
+import { clock, drawBuild, startFresh, words } from './build.js';
+import { closeComputer, el, openComputer, refresh, selected, setLeave } from './computer.js';
 import { AGENTS, PLANTS, SOLID, V, buildOffice } from './kit.js';
 import { Post, film } from './post.js';
-import { ask, current, objective, reviewer, secretary, state, status } from './quest.js';
+import { ask, current, objective, reviewer, secretary, state } from './quest.js';
+import { close, drawTeam, showRecord } from './record.js';
 import { runSpeedTest } from './speedtest.js';
+import { JOBS, STATES, agentSays, isBusy, managerSays, news as teamNews, now, reviewerSays, roadmap, send, status } from './team.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
@@ -55,8 +58,10 @@ let speed = 0;
 let goal = null;
 let near = null; // an agent's number, 'desk', 'shelf', or null
 let talk = null;
-let team = ALWAYS_HERE;
+let hired = ALWAYS_HERE;
 let testing = false;
+let noticed = ''; // the last thing the team needed that the player has seen on the Build screen
+let news = null; // what the team needs that the player has not seen yet
 let snap = true;
 let time = 0;
 
@@ -69,19 +74,15 @@ const tags = AGENTS.map((agent, i) => {
   return tag;
 });
 function showTeam() {
-  $('team').replaceChildren(...AGENTS.slice(0, team).map((agent, i) => {
-    const row = el('li', '');
-    row.append(el('button', agent.name, { onclick: () => open(i) }), el('span', status(agent.id, current())));
-    return row;
-  }));
+  drawTeam(AGENTS.slice(0, hired), current());
   const seats = AGENTS.length - ALWAYS_HERE + 3;
-  $('hire').disabled = team === AGENTS.length;
-  $('hire').textContent = $('hire').disabled ? `All ${seats} desks are full` : `Add an agent (${team - ALWAYS_HERE + 3} of ${seats} desks)`;
+  $('hire').disabled = hired === AGENTS.length;
+  $('hire').textContent = $('hire').disabled ? `All ${seats} desks are full` : `Add an agent (${hired - ALWAYS_HERE + 3} of ${seats} desks)`;
 }
 
 function setTeam(count) {
-  team = Math.min(count, AGENTS.length);
-  kit.agents.forEach((agent, i) => (agent.g.visible = i < team));
+  hired = Math.min(count, AGENTS.length);
+  kit.agents.forEach((agent, i) => (agent.g.visible = i < hired));
   renderer.shadowMap.needsUpdate = true;
   showTeam();
 }
@@ -114,6 +115,22 @@ function converse({ say, choices }) {
   $('ask').replaceChildren(...choices.map(([label, then]) => el('button', label, { onclick: () => pick(then) })), el('button', 'Goodbye', { onclick: closeAll }));
 }
 
+/** What someone says when the player walks up to them. */
+function greet({ id, say }) {
+  const quest = current(), team = state.team;
+  if (id === 'secretary' && quest) {
+    const { say, choices } = secretary(state.quests, state.xp, sitDown);
+    return { say, choices: [...choices, ...(team ? [['What is the AI team doing?', teamNews(team)]] : [])] };
+  }
+  if (id === 'reviewer' && quest) {
+    const own = reviewer(quest, sitDown), about = reviewerSays(team, sitDown);
+    return about ? { ...about, choices: [...about.choices, ...(quest.started && !quest.finished ? [['Check my own work', () => own]] : [])] } : own;
+  }
+  if (id === 'manager' && team) return managerSays(team, sitDown);
+  if (id in JOBS && team) return agentSays(id, team, sitDown);
+  return { say: say ?? 'I can\'t reach your saved progress. Try again in a moment.', choices: [] };
+}
+
 function open(i) {
   if (testing) return;
   closeAll();
@@ -121,22 +138,23 @@ function open(i) {
   keys.clear();
   talk = i;
   goal = null;
-  const agent = AGENTS[i];
   $('say').hidden = false;
-  $('who').textContent = agent.name;
-  const quest = current();
-  if (quest && agent.id === 'secretary') converse(secretary(state.quests, state.xp, sitDown));
-  else if (quest && agent.id === 'reviewer') converse(reviewer(quest, sitDown));
-  else converse({ say: agent.say ?? 'I can\'t reach your saved progress. Try again in a moment.', choices: [] });
+  $('who').textContent = AGENTS[i].name;
+  converse(greet(AGENTS[i]));
 }
 
-async function sitDown(tab) {
+/** Open the office computer. what is a team member to read about, or 'new' for a new project. */
+async function sitDown(tab, what) {
   if (testing) return;
   closeAll();
   document.exitPointerLock();
   keys.clear();
   showTeam();
+  close();
+  if (tab === 'build' && what) startFresh();
   openComputer(tab);
+  redraw();
+  if (tab === 'team' && what) showRecord(what).catch(() => {});
   const menu = $('model');
   try {
     const { models } = await ask('/api/models');
@@ -146,29 +164,90 @@ async function sitDown(tab) {
   } catch (error) {
     menu.replaceChildren(new Option(error.message, ''));
   }
-  $('start').disabled = !menu.value;
+  canTest();
+}
+const canTest = () => ($('start').disabled = !$('model').value || Boolean(state.team?.busy));
+
+/** Draw everything in the room that depends on saved progress and on what the team is doing. */
+function redraw() {
+  const quest = current(), project = state.team?.open, going = now(state.team);
+  if (!quest) return;
+  showTeam();
+  tags.forEach((tag, i) => {
+    const { id } = AGENTS[i], word = status(id, quest, state.team);
+    tag.querySelector('small').textContent = word;
+    tag.classList.toggle('busy', isBusy(id));
+    tag.classList.toggle('needs', word === STATES['needs you']);
+  });
+  const need = going?.needs ? JSON.stringify([project.name, going.text, project.history[0].id]) : '';
+  if (!$('comp').hidden && selected() === 'build') noticed = need;
+  news = need && need !== noticed ? going : null;
+  showJob(project, going);
+  document.title = `${going?.busy ? 'Working: ' : news ? 'Needs you: ' : ''}AI office`;
+  $('next').firstChild.textContent = quest.started ? quest.title : 'New quest';
+  $('next').lastChild.textContent = `${objective(quest).text}.`;
+  drawWall(quest, project);
 }
 
-/** Redraw everything that depends on saved progress. */
-state.changed = () => {
-  const quest = current();
-  refresh();
-  showTeam();
-  tags.forEach((tag, i) => (tag.querySelector('small').textContent = status(AGENTS[i].id, quest)));
-  const title = quest.started ? quest.title : 'New quest', board = JSON.stringify([title, quest.steps, state.xp]);
-  $('next').firstChild.textContent = title;
-  $('next').lastChild.textContent = `${objective(quest).text}.`;
-  if (kit.shown === board) return;
-  kit.shown = board;
-  kit.drawBoard(title, quest.steps);
+function showJob(project, going) {
+  const panel = $('job'), [title, text, live] = panel.children, { busy } = state.team ?? {};
+  panel.hidden = !going;
+  if (!going) return;
+  panel.classList.toggle('needs', Boolean(news));
+  title.textContent = project.title;
+  // Only changes are read aloud, so leave text alone if it is the same.
+  if (text.textContent !== `${going.text}.`) text.textContent = `${going.text}.`;
+  live.textContent = busy ? `${busy.text ? `${words(busy.text)} words` : 'Reading'}, ${clock(busy.seconds)}` : '';
+}
+
+/** The board shows the project the team is on, or else the quest. */
+function drawWall(quest, project) {
+  const plan = project && roadmap(project), title = plan ? project.title : quest.started ? quest.title : 'New quest', steps = plan ?? quest.steps;
+  const wall = JSON.stringify([title, steps, state.xp]);
+  if (kit.shown === wall) return;
+  kit.shown = wall;
+  kit.drawBoard(title, steps);
   for (const { id, finished } of state.quests) kit.trophies[id].visible = Boolean(finished);
   renderer.shadowMap.needsUpdate = true;
+}
+
+state.changed = () => {
+  refresh();
+  redraw();
 };
+
+let poll;
+let missed = 0;
+/** While someone works, look again every second, and draw less so the AI gets the computer. */
+state.teamChanged = () => {
+  const started = state.team.busy?.seconds === 0; // show quickly who took the work
+  missed = 0;
+  drawBuild();
+  redraw();
+  canTest();
+  if (!testing) drawing.light = Boolean(state.team.busy);
+  clearTimeout(poll);
+  if (state.team.busy) poll = setTimeout(follow, started ? 300 : 1000);
+};
+
+async function follow() {
+  try {
+    await send('look');
+  } catch (error) {
+    if (++missed < 3) return (poll = setTimeout(follow, 1000));
+    // The office was closed, so nobody is working any more.
+    state.team = null;
+    drawing.light = false;
+    drawBuild(error.message);
+    redraw();
+    showJob({ title: 'The office is closed' }, { text: 'Nobody is working. Start it again from the terminal' });
+  }
+}
 
 const toggleComputer = () => ($('comp').hidden ? sitDown() : closeAll());
 const project = () => (current()?.started ? 'project' : 'quests');
 const use = () => {
-  if (near === 'desk') sitDown(project());
+  if (near === 'desk') sitDown(news ? 'build' : project());
   else if (near === 'shelf') sitDown('portfolio');
   else if (near !== null) open(near);
 };
@@ -197,7 +276,7 @@ function setQuality(choice) {
 // Automatic lowers the resolution first, then drops the costly effects.
 let slow = 0;
 function adjust(seconds) {
-  if (graphics.choice !== 'auto' || testing || seconds > 0.5 || drawing.frames < 20) return;
+  if (graphics.choice !== 'auto' || testing || drawing.light || seconds > 0.5 || drawing.frames < 20) return;
   slow += (seconds - slow) * 0.06;
   if (slow < 0.034) return;
   if (graphics.scale > 0.6) graphics.scale -= 0.15;
@@ -223,7 +302,7 @@ addEventListener('keydown', (event) => {
   const away = !$('comp').hidden;
   if (!away && /^Arrow/.test(code)) event.preventDefault();
   if (!away) keys.add(code);
-  if (event.repeat || (away && code !== 'KeyC')) return;
+  if (event.repeat || (away && code !== 'KeyC' && code !== 'Escape')) return;
   if (code === 'KeyE') talk !== null ? closeAll() : use();
   else if (code === 'KeyC') toggleComputer();
   else if (code === 'KeyV') setView(!firstPerson);
@@ -280,7 +359,7 @@ $('b-comp').onclick = toggleComputer;
 $('shut').onclick = closeAll;
 setLeave(closeAll);
 $('prompt').onclick = use;
-$('hire').onclick = () => setTeam(team + 1);
+$('hire').onclick = () => setTeam(hired + 1);
 $('quality').onchange = () => setQuality($('quality').value);
 
 $('start').onclick = async () => {
@@ -292,7 +371,7 @@ $('start').onclick = async () => {
   await runSpeedTest({
     model, drawing, ask,
     setDetail: (light) => (drawing.light = light),
-    setWorking: (on) => (tags[0].querySelector('small').textContent = on ? 'Working' : status(AGENTS[0].id)),
+    setWorking: (on) => (tags[0].querySelector('small').textContent = on ? 'Working' : 'Idle'),
     size: () => `${canvas.width} x ${canvas.height}, ${graphics.light ? 'light' : 'full'} effects, ${firstPerson ? 'first' : 'third'} person`,
     graphics: graphicsName(),
   });
@@ -358,22 +437,23 @@ function animate(dt, running) {
   player.knees[1].rotation.x = Math.max(0, -Math.cos(stride)) * amount * 0.95;
   player.body.rotation.x = amount * 0.05 * (running ? 2.4 : 1);
   player.body.position.y = Math.abs(Math.cos(stride)) * amount * 0.03 + Math.sin(now * 1.8) * 0.004;
-  kit.agents.slice(0, team).forEach((person, i) => {
+  kit.agents.slice(0, hired).forEach((person, i) => {
     const agent = AGENTS[i], talking = talk === i, close = talking || Math.hypot(pos.x - agent.x, pos.z - agent.z) < 3;
     const want = close ? Math.atan2(pos.x - agent.x, pos.z - agent.z) - agent.rot : Math.sin(now * 0.4 + i * 2) * 0.18;
     person.head.rotation.y += (clamp(Math.atan2(Math.sin(want), Math.cos(want)), -1.05, 1.05) - person.head.rotation.y) * Math.min(1, dt * 5);
     person.head.rotation.x = talking ? Math.sin(now * 5) * 0.06 : close ? -0.03 : 0.14 + Math.sin(now * 0.7 + i) * 0.03;
-    const typing = Math.sin(now * 0.8 + i * 1.7) > -0.3 ? 0.05 : 0;
+    // Hands only type while that person is really working, so this one keeps moving in the light office too.
+    const typing = isBusy(agent.id) && !calm ? Math.sin(time * 0.8) > -0.6 ? 0.07 : 0 : 0;
     person.arms.forEach((arm, n) => {
-      const move = talking ? Math.sin(now * 2.2 + n * 2) * 0.22 - 0.15 : close ? 0 : Math.sin(now * 15 + n * 2.6 + i) * typing;
-      arm.rotation.x = -0.75 + (quiet ? 0 : move);
+      const move = talking && !quiet ? Math.sin(now * 2.2 + n * 2) * 0.22 - 0.15 : Math.sin(time * 15 + n * 2.6) * typing;
+      arm.rotation.x = -0.75 + move;
     });
   });
   if (!quiet) kit.ticks.forEach((tick) => tick(now));
 }
 
 function findNear() {
-  const spots = AGENTS.slice(0, team).map(({ x, z }, i) => ({ id: i, x, z }));
+  const spots = AGENTS.slice(0, hired).map(({ x, z }, i) => ({ id: i, x, z }));
   for (const id in THINGS) spots.push({ id, ...THINGS[id] });
   near = null;
   let best = 2.7;
@@ -441,7 +521,9 @@ function overlay() {
   tags.forEach((tag, i) => {
     const { x, z } = AGENTS[i], gap = cam.position.distanceTo(tmp.set(x, 1.62, z));
     tmp.project(cam);
-    const show = free && i < team && gap < 12 && tmp.z < 1 && Math.abs(tmp.x) < 1.05 && tmp.y < 0.93 && tmp.y > -0.8;
+    // Whoever is at work or needs the player can be seen from anywhere.
+    const far = tag.matches('.busy, .needs') ? 30 : 12;
+    const show = free && i < hired && gap < far && tmp.z < 1 && Math.abs(tmp.x) < 1.05 && tmp.y < 0.93 && tmp.y > -0.8;
     tag.style.visibility = show ? 'visible' : 'hidden';
     if (!show) return;
     const px = (((tmp.x + 1) / 2) * w).toFixed(1), py = (((1 - tmp.y) / 2) * h).toFixed(1);
@@ -459,7 +541,7 @@ function overlay() {
 
 /** Point at the next step. When it is off screen, the marker waits at the edge on that side. */
 function placeMarker(w, h, free) {
-  const marker = $('marker'), at = current() && objective(current()).at, person = AGENTS.find((agent) => agent.id === at);
+  const marker = $('marker'), at = news?.who ?? (current() && objective(current()).at), person = AGENTS.find((agent) => agent.id === at);
   marker.hidden = !at || !free || testing;
   if (marker.hidden) return;
   const { x, y, z } = person ? { ...person, y: 2.15 } : THINGS[at];
@@ -513,6 +595,7 @@ setTeam(ALWAYS_HERE);
 setQuality(localStorage.getItem('quality') ?? 'auto');
 Object.values(kit.trophies).forEach((trophy) => (trophy.visible = false));
 await ask('/api/progress').catch((error) => ($('next').lastChild.textContent = error.message));
+await send('look').catch(() => {});
 $('load').remove();
 requestAnimationFrame((now) => { last = now; frame(now); });
 

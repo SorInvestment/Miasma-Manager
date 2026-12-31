@@ -35,13 +35,28 @@ def task_messages(task: dict, files: dict[str, str], problems: list[str]) -> lis
     if task["note"]:
         parts.append(f"The person you are building this for said: {task['note']}")
     if others := {name: code for name, code in files.items() if name not in task["files"]}:
-        parts.append(f"Other files in this project. Import what you need from them, and don't repeat them:\n\n{show(others)}")
+        lines = imports(others)
+        how = f"Import what you need from them, like this:\n{lines}\n\n" if lines else ""
+        parts.append(f"Other files in this project. They are finished, so don't copy anything from them.\n\n{how}{show(others)}")
     for name in task["files"]:
         if name in files:
             parts.append(f"FILE: {name}\n```python\n{files[name]}```")
     if problems and any(name in files for name in task["files"]):
         parts.append("I ran the checks on this code, and these fail now:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR])
     return [{"role": "system", "content": RULES.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
+
+
+def imports(files: dict[str, str]) -> str:
+    """The lines that use what finished files have. With only the rule, a small model copies the functions instead."""
+    lines = []
+    for name, code in files.items():
+        try:
+            names = [node.name for node in ast.parse(code).body if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+        except SyntaxError:
+            continue
+        if names and "__main__" not in code:
+            lines.append(f"from {name.removesuffix('.py')} import {', '.join(names)}")
+    return "\n".join(lines)
 
 
 def fix_messages(first: list[dict], reply: str, problems: list[str], repeated: bool, files: list[str]) -> list[dict]:

@@ -3,13 +3,18 @@ import secrets
 import sys
 import urllib.error
 import webbrowser
+from collections.abc import Callable
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from benchmark.__main__ import call
+from engine import ollama
+from engine.core import claim
+from engine.project import Refused
 
-from .game import QUESTS, Game, Refused
+from .game import QUESTS, Game
+from .team import Team
 
 WEB = Path(__file__).parent / "web"
 PLAYER_FOLDER = Path(__file__).parent.parent / "my_office"
@@ -25,9 +30,10 @@ class Handler(SimpleHTTPRequestHandler):
         ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", "": "application/octet-stream",
     }
 
-    def __init__(self, *args, token: str, game: Game, **kwargs) -> None:
+    def __init__(self, *args, token: str, game: Game, team: Team, **kwargs) -> None:
         self.token = token
         self.game = game
+        self.team = team
         super().__init__(*args, directory=str(WEB), **kwargs)
 
     def log_message(self, *args) -> None:
@@ -60,10 +66,15 @@ class Handler(SimpleHTTPRequestHandler):
             elif self.path.startswith("/api/quest/"):
                 answer = self.play(self.path.removeprefix("/api/quest/"), body)
                 self.reply(200, {**(answer or {}), "progress": self.game.status()})
+            elif self.path.startswith("/api/team/"):
+                answer = self.team.do(self.path.removeprefix("/api/team/"), body)
+                self.reply(200, {**(answer or {}), "team": self.team.status()})
             else:
                 self.reply(404, {"error": "Not found"})
         except Refused as error:
             self.reply(409, {"error": str(error)})
+        except ollama.ModelError as error:
+            self.reply(502, {"error": str(error)})
         except urllib.error.HTTPError as error:
             self.reply(502, {"error": f"Ollama could not run that model ({error.code})."})
         except (urllib.error.URLError, TimeoutError):
@@ -106,14 +117,17 @@ def measure_speed(model: str) -> dict:
     return {"tokens": response["eval_count"], "tokens_per_second": response["eval_count"] / response["eval_duration"] * 1e9}
 
 
-def make_server(port: int, token: str, folder: Path = PLAYER_FOLDER) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, token=token, game=Game(folder)))
+def make_server(port: int, token: str, folder: Path = PLAYER_FOLDER, chat: Callable = ollama.chat) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, token=token, game=Game(folder), team=Team(folder, chat)))
 
 
 def main() -> None:
     token = secrets.token_urlsafe(16)
     try:
+        only_one = claim(PLAYER_FOLDER)
         server = make_server(PORT, token)
+    except Refused as error:
+        sys.exit(str(error))
     except OSError:
         sys.exit(f"Port {PORT} is busy. The office may already be open in another window.")
     # The part after # stays in the browser and is never sent over the network.
@@ -124,6 +138,7 @@ def main() -> None:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nOffice closed.")
+    only_one.close()
 
 
 if __name__ == "__main__":
