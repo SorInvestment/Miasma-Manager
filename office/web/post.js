@@ -23,7 +23,8 @@ const pass = (f, u = {}) =>
 const SH = {
   ao: pass(
     `uniform sampler2D tD;uniform mat4 P,PI;uniform float rad;
-vec3 vp(vec2 u){vec4 c=PI*vec4(vec3(u,texture2D(tD,u).x)*2.-1.,1.);return c.xyz/c.w;}
+// Read the exact middle of a depth pixel. On the border between two, rounding draws stripes on the floor.
+vec3 vp(vec2 u){vec2 s=vec2(textureSize(tD,0));u=(floor(u*s)+.5)/s;vec4 c=PI*vec4(vec3(u,texture2D(tD,u).x)*2.-1.,1.);return c.xyz/c.w;}
 void main(){float d=texture2D(tD,vUv).x;if(d>.99999){gl_FragColor=vec4(1.);return;}
 vec3 p=vp(vUv);vec3 n=normalize(cross(dFdx(p),dFdy(p)));float a=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*6.283,o=0.;
 vec2 sc=vec2(P[0][0],P[1][1])*.5*rad/-p.z;
