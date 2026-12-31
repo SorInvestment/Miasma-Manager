@@ -185,59 +185,6 @@ export const golden = {
       const m = std(k, 'rug' + i, { map: noiseTex(a, [b, a, '#e6c9a0'], 20 + i, 16000, 1), roughness: 1 });
       k.box(w, 0.025, d, m, x, 0, z, 0.012).userData.norefl = true;
     });
-    // valley outside
-    const sky = k.mat('sky', () => {
-      const m = new T.MeshBasicMaterial({
-        fog: false,
-        map: canvasTex(2048, 1024, (c, w, h) => {
-          let g = c.createLinearGradient(0, 0, 0, h * 0.72);
-          g.addColorStop(0, '#7fa6bf');
-          g.addColorStop(0.5, '#f0c795');
-          g.addColorStop(1, '#ffdf9e');
-          c.fillStyle = g;
-          c.fillRect(0, 0, w, h);
-          g = c.createRadialGradient(520, 520, 10, 520, 520, 620);
-          g.addColorStop(0, '#fffbe8');
-          g.addColorStop(0.07, '#fff3c4');
-          g.addColorStop(0.3, 'rgba(255,214,140,.55)');
-          g.addColorStop(1, 'rgba(255,200,120,0)');
-          c.fillStyle = g;
-          c.fillRect(0, 0, w, h);
-          const r = rng(5);
-          c.fillStyle = 'rgba(255,240,214,.55)';
-          for (let i = 0; i < 16; i++) {
-            c.beginPath();
-            c.ellipse(r() * w, 180 + r() * 260, 90 + r() * 260, 4 + r() * 11, 0, 0, 7);
-            c.fill();
-          }
-          [
-            ['#d9a574', 610, 70, 3],
-            ['#b98760', 660, 80, 4],
-            ['#8b6a4c', 725, 62, 6],
-            ['#5d5638', 790, 46, 9],
-            ['#3b3d25', 850, 30, 14],
-          ].forEach(([f, y, a, n], i) => {
-            c.fillStyle = f;
-            c.beginPath();
-            c.moveTo(0, h);
-            for (let x = 0; x <= w; x += 8)
-              c.lineTo(
-                x,
-                y +
-                  Math.sin((x / w) * 6.28 * n * 0.7 + i * 2) * a * 0.6 +
-                  Math.sin((x / w) * 6.28 * n * 1.7 + i) * a * 0.35 +
-                  (i > 2 ? r() * 9 : 0),
-              );
-            c.lineTo(w, h);
-            c.fill();
-          });
-        }),
-      });
-      m.color.set('#fff4f4').multiplyScalar(1.35);
-      m.userData.noCast = 1;
-      return m;
-    });
-    k.add(new T.PlaneGeometry(76, 34), sky, 0, 4, -30);
     const sun = new T.DirectionalLight('#ffbe78', 6.2);
     sun.position.set(-9, 7.4, -17);
     sun.target.position.set(0, 0, 1);

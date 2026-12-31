@@ -41,7 +41,7 @@ class Server(unittest.TestCase):
             office.make_server(self.server.server_port, "secret", Path(self.folder.name))
 
     def test_files_have_the_right_type(self):
-        for name, kind in (("", "text/html"), ("main.js", "text/javascript"), ("style.css", "text/css"), ("vendor/fonts/jost.woff2", "font/woff2")):
+        for name, kind in (("", "text/html"), ("main.js", "text/javascript"), ("style.css", "text/css"), ("vendor/fonts/jost.woff2", "font/woff2"), ("view/sky.webp", "image/webp")):
             with urllib.request.urlopen(f"{self.address}/{name}") as response:
                 self.assertTrue(response.headers["Content-Type"].startswith(kind), name)
 

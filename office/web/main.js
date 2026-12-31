@@ -4,6 +4,7 @@ import { golden } from './golden.js';
 import { clock, drawBuild, startFresh, words } from './build.js';
 import { closeComputer, el, openComputer, refresh, selected, setLeave } from './computer.js';
 import { AGENTS, PLANTS, SOLID, V, buildOffice } from './kit.js';
+import { outside } from './outside.js';
 import { Post, film } from './post.js';
 import { Quality, STEPS, tooSoon } from './quality.js';
 import { ask, current, objective, reviewer, secretary, state } from './quest.js';
@@ -39,7 +40,7 @@ renderer.setPixelRatio(1);
 
 const post = new Post(renderer);
 const scene = new T.Scene();
-const cam = new T.PerspectiveCamera(golden.cam.fov, 1, 0.1, 90);
+const cam = new T.PerspectiveCamera(golden.cam.fov, 1, 0.1, 1200);
 const keys = new Set();
 const pos = V(0, 0, 5.4);
 const camPos = V(0, 0, 0);
@@ -622,9 +623,11 @@ setInterval(() => {
   counted = drawing.frames;
 }, 1000);
 
-await document.fonts.load('700 40px Jost');
+const [view] = await Promise.all([outside(calm), document.fonts.load('700 40px Jost')]);
 scene.background = new T.Color(golden.bg);
 kit = buildOffice(golden, renderer, scene);
+kit.root.add(view);
+kit.norefl.push(...view.children.filter((mesh) => mesh.userData.norefl));
 scene.add(kit.root);
 shadows = new Shadows(renderer, kit);
 setTeam(ALWAYS_HERE);
