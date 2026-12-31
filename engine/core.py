@@ -17,7 +17,7 @@ from . import ollama
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
 from .manager import PLAN_RULES, assign, change_step, draft_checks, draft_steps, plan_problems, step_problems
 from .project import Project, Refused, safe_name
-from .review import compare, describe, difference, false_claims, put_into_words, run_checks, shorten, untested
+from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, untested
 
 MOST_FIXES = 3
 BUSY = ("working", "fixing", "in review")
@@ -185,13 +185,20 @@ class Engine:
         if request:
             about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps, problems = draft_steps(self.chat, about, files, seed)
+            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files))
         for file in sorted({file for step in steps for file in step["files"]} - files.keys()):
             plain = file.removeprefix("my_")
             if plain != file and safe_name(plain) == file:
                 self.tell("Manager", f"I used the name {file}, because {plain} would hide a part of Python.", name)
         self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
         return steps, problems
+
+    def screens(self, name: str, files: dict[str, str]) -> dict[str, list[str]]:
+        """What each finished program shows now, when someone uses it the way its last sample did."""
+        if not self.project(name)["allowed"]:
+            return {}
+        used = {file: check for task in self.finished(name) for check in task["checks"] if "typed" in check for file in check["files"]}
+        return {file: look(files, check) for file, check in used.items()}
 
     def change_step(self, name: str, steps: list[dict], number: int, change: str) -> tuple[list[dict], list[str]]:
         """Change one drafted step the way the player says. Counting starts at 1."""
@@ -367,7 +374,9 @@ class Engine:
         files = self.code(project["name"]).files() | (task["result"] or {})
         with self.planning(project["name"], "Turning that into a check.") as seed:
             program = any("__main__" in files.get(name, "") for name in task["files"])
-            drafted = [{**check, "files": task["files"]} for check in draft_checks(self.chat, problem, files, program, seed)]
+            used = [check for check in task["checks"] if "typed" in check]
+            screen = look(files, used[-1]) if program and used else []
+            drafted = [{**check, "files": task["files"]} for check in draft_checks(self.chat, problem, files, program, seed, screen)]
             failing = [check for check, result in zip(drafted, run_checks(files, drafted)) if result["problem"]]
         self.tell("Manager", "The new check fails now, so it can prove the fix." if failing else "I could not write a check that shows this problem.", project["name"], state="needs you")
         return failing

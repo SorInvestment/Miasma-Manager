@@ -136,9 +136,9 @@ def attempt(check: dict, folder: Path) -> dict:
     finally:
         sys.setprofile(None)
     picture = screen.picture.strip("\n") or "(nothing)"
-    if len(picture) > LONGEST_PICTURE:
+    if len(picture) > LONGEST_PICTURE and not check.get("look"):
         picture = "...\n" + picture[-LONGEST_PICTURE:].partition("\n")[2]
-    return {"problem": problem, "used": sorted(used), "screen": picture if problem and "prints" in check else ""}
+    return {"problem": problem, "used": sorted(used), "screen": picture if "prints" in check and (problem or check.get("look")) else ""}
 
 
 def main() -> None:

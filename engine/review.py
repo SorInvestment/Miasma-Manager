@@ -11,6 +11,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from .runner import NOTHING_LEFT
+
 RUNNER = Path(__file__).with_name("runner.py")
 TIME_LIMIT = 10
 VERB = r"(?:add|creat|chang|updat|modif|renam|implement|introduc|fix|writ|wrote|refactor|remov|replac|includ|defin|extend)"
@@ -35,6 +37,12 @@ def shorten(names: list[str]) -> list[str]:
     """Leave out the typing when a check types the same things as the one above it."""
     starts = ["", *(name.rpartition(" prints ")[0] for name in names)]
     return [f"... and prints {name.rpartition(' prints ')[2]}" if start and start == above else name for name, start, above in zip(names, starts[1:], starts)]
+
+
+def look(files: dict[str, str], check: dict) -> list[str]:
+    """Use a program the way a check does, and return every line on the screen."""
+    screen = run_checks(files, [check | {"prints": "", "look": True}])[0]["screen"].replace(NOTHING_LEFT, "").strip()
+    return screen.split("\n") if screen else []
 
 
 def put_into_words(failed: list[dict]) -> list[str]:

@@ -24,6 +24,7 @@ BAD = "def add(a, b):\n    return a - b\n"
 ADD = {"title": "Add two numbers", "agent": "builder", "files": ["calc.py"], "goal": "Write add(a, b).", "checks": [{"call": "add(2, 3)", "gives": "5"}, {"call": "add(0, 0)", "gives": "0"}]}
 MAIN = {"title": "Ask for two numbers", "agent": "upgrader", "files": ["calc.py"], "goal": "Add main().", "checks": [{"typed": ["2", "3"], "prints": "Total: 5"}]}
 PROGRAM = GOOD + "\n\nif __name__ == \"__main__\":\n    print(\"Total:\", add(int(input()), int(input())))\n"
+SHOWS = ["<2>", "<3>", "Total: 5"]
 
 
 def answer(code: str, words: str = "", file: str = "calc.py") -> str:
@@ -149,8 +150,9 @@ class Planning(EngineCase):
             "pay.py": "def total_pay(hours, rate):\n    return round(sum(hours) * rate, 2)\n",
             "storage.py": "import json\nimport os\n\n\ndef save_hours(name, hours):\n    with open(name, 'w') as file:\n        json.dump(hours, file)\n\n\n"
                           "def load_hours(name):\n    if not os.path.exists(name):\n        return []\n    with open(name) as file:\n        return json.load(file)\n",
-            "main.py": "from pay import total_pay\nfrom storage import load_hours, save_hours\n\n\ndef main():\n    hours, rate = load_hours('hours.txt'), float(input('Rate? '))\n"
-                       "    while (choice := input('Choose add, show, or quit: ')) != 'quit':\n        if choice == 'add':\n            hours.append(float(input('Hours? ')))\n"
+            "main.py": "from pay import total_pay\nfrom storage import load_hours, save_hours\n\n\ndef ask(question):\n    while True:\n        try:\n            return float(input(question))\n"
+                       "        except ValueError:\n            print('That is not a number. Try again.')\n\n\ndef main():\n    hours, rate = load_hours('hours.txt'), ask('Rate? ')\n"
+                       "    while (choice := input('Choose add, show, or quit: ')) != 'quit':\n        if choice == 'add':\n            hours.append(ask('Hours? '))\n"
                        "            save_hours('hours.txt', hours)\n            print(f'Saved {hours[-1]:g} hours.')\n        else:\n            print(f'You earned ${total_pay(hours, rate):.2f}')\n\n\nif __name__ == '__main__':\n    main()\n",
         }
         for step in steps:
@@ -208,6 +210,26 @@ class Planning(EngineCase):
     def test_a_person_never_types_code(self) -> None:
         self.assertIn("never types code such as add(2, 3)", manager.check_problem({"typed": ["Sam", "add(2, 3)"], "prints": "5"}))
         self.assertIsNone(manager.check_problem({"typed": ["Sam (me)", "2 + 3"], "prints": "5"}))
+
+    def test_a_change_to_a_program_starts_from_what_it_shows_now(self) -> None:
+        now = ["Name: <Sam>", "Hi Sam"]
+        after = ["Name: <7>", "That is not a name.", *now]
+        goals = ("Make main() check the name.", "Ask again in the same place.")
+        steps = json.dumps({"steps": [{"title": goal, "kind": "fix", "files": ["app.py"], "goal": goal} for goal in goals]})
+        model = FakeModel(steps, written_screen(*now), written_screen(*after))
+        drafted, problems = manager.draft_steps(model.ask, "x", {"app.py": "code"}, change="7 is not a name", screens={"app.py": now})
+        self.assertEqual((len(drafted), problems), (1, []))  # Both steps change the same program, so they share one sample.
+        self.assertTrue(drafted[0]["goal"].startswith(" ".join(goals)) and drafted[0]["goal"].endswith("\n".join(after)))
+        _, _, last, change = [message["content"] for message in model.asked[1]["messages"][:4]]
+        self.assertEqual(json.loads(last), {"screen": now})
+        self.assertIn("7 is not a name", change)
+        self.assertIn("Nothing changed", model.asked[2]["messages"][-1]["content"])
+
+    def test_a_change_to_a_function_still_gets_calls(self) -> None:
+        screens = {"app.py": ["Name: <Sam>"]}
+        for goal, files, expected in (("Write greet(name).", ["app.py"], False), ("Make it ask again.", ["app.py"], True), ("Make it ask again.", ["other.py"], False)):
+            with self.subTest(goal):
+                self.assertEqual(manager.changes_program({"goal": goal, "files": files}, screens), expected)
 
     def test_only_a_step_that_asks_questions_gets_a_sample_screen(self) -> None:
         for goal, program in (("Write main().", True), ("Write the menu. It asks for a name.", True), ("Write total(numbers). An empty list returns 0.", False), ("Write task_line(task).", False)):
@@ -526,6 +548,15 @@ class Building(EngineCase):
         self.model.replies = [written_screen("First: <2>", "Second: <3>", "Total: 5", "Thanks!")]
         self.assertEqual(engine.checks_for(1, "it should thank me"), [{"typed": ["2", "3"], "prints": "Thanks!", "after": "3", "files": ["calc.py"]}])
         self.assertIn(PROGRAM, self.model.asked[-1]["messages"][1]["content"])
+        self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": SHOWS})  # What it really shows, not what was planned.
+
+    def test_a_follow_up_starts_from_the_real_program(self) -> None:
+        engine = self.ready(answer(PROGRAM), steps=[MAIN])
+        engine.accept(engine.work("calc")["id"])
+        self.model.replies = [written_steps(goal="Make main() thank me."), written_screen(*SHOWS, "Thanks!")]
+        steps, problems = engine.draft("calc", "thank me")
+        self.assertEqual((steps[0]["checks"][-1]["prints"], problems), ("Thanks!", []))
+        self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": SHOWS})
 
 
 class PlayerEdits(EngineCase):

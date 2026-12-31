@@ -41,8 +41,12 @@ def show_checks(checks: list[dict]) -> None:
 def show_steps(steps: list[dict]) -> None:
     for number, step in enumerate(steps, start=1):
         goal = step["goal"].replace("\n", "\n  ")
-        print(f"\nStep {number}: {step['title']}  ({NAMES[step['agent']]}, {', '.join(step['files'])})\n  {goal}\n  Done when:")
-        show_checks(step["checks"])
+        print(f"\nStep {number}: {step['title']}  ({NAMES[step['agent']]}, {', '.join(step['files'])})\n  {goal}")
+        if any("prints" in check for check in step["checks"]):
+            print("  Done when the real program shows the same lines.")
+        else:
+            print("  Done when:")
+            show_checks(step["checks"])
 
 
 def show_report(task: dict) -> None:
