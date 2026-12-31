@@ -112,7 +112,7 @@ def try_run(check: dict, folder: Path, screen: Screen) -> str | None:
         runpy.run_path(str(folder / program), run_name="__main__")
     except (SystemExit, EOFError):
         pass
-    if shows(screen.getvalue(), check["prints"]):
+    if check.get("look") or shows(screen.getvalue(), check["prints"]):
         return None
     return f"The program never printed {check['prints']!r}." + (f" It belongs right after <{check['after']}> is typed." if check.get("after") else "")
 

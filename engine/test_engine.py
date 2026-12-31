@@ -567,10 +567,21 @@ class Building(EngineCase):
     def test_a_follow_up_starts_from_the_real_program(self) -> None:
         engine = self.ready(answer(PROGRAM), steps=[MAIN])
         engine.accept(engine.work("calc")["id"])
-        self.model.replies = [written_steps(goal="Make main() thank me."), written_screen(*SHOWS, "Thanks!")]
-        steps, problems = engine.draft("calc", "thank me")
-        self.assertEqual((steps[0]["checks"][-1]["prints"], problems), ("Thanks!", []))
-        self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": SHOWS})
+        for goal in ("Make main() thank me.", "Thank the person at the end."):
+            with self.subTest(goal):
+                self.model.replies = [written_steps(goal=goal), written_screen(*SHOWS, "Thanks!")]
+                steps, problems = engine.draft("calc", "thank me")
+                self.assertEqual((steps[0]["checks"][-1]["prints"], problems), ("Thanks!", []))
+                self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": SHOWS})
+
+    def test_planning_a_change_runs_no_code_without_permission(self) -> None:
+        engine = self.ready(answer(PROGRAM), steps=[MAIN])
+        engine.accept(engine.work("calc")["id"])
+        engine.update("projects", "calc", allowed=0)
+        self.model.replies = [written_steps(goal="Write add(a, b)."), written_calls(("add(2, 3)", "5"))]
+        with mock.patch("engine.core.run_checks") as run, mock.patch("engine.core.look") as look:
+            engine.draft("calc", "make it faster")
+        self.assertEqual((run.call_count, look.call_count), (0, 0))
 
     def test_a_follow_up_needs_a_check_that_fails_now(self) -> None:
         engine = self.ready(answer(GOOD))
@@ -699,6 +710,16 @@ class Checks(unittest.TestCase):
         words = review.put_into_words([result | {"earlier": False} for result in results[1:]])
         self.assertEqual(len(words), 1)  # One picture for all three.
         self.assertIn("The program never printed 'Bye'.\nThe program never printed '<Sam>'.\nThe program never printed 'See you'.\n\n", words[0])
+
+    def test_the_real_screen_of_a_program_is_never_cut(self) -> None:
+        code = "if __name__ == '__main__':\n    input('First? ')\n    print('long ' * 400)\n    input('Last? ')\n"
+        screen = review.look({"calc.py": code}, {"files": ["calc.py"], "typed": ["yes"], "prints": "x"})
+        self.assertEqual((screen[0], screen[-1]), ("First? <yes>", "Last?"))
+
+    def test_a_program_that_keeps_asking_is_noted_once(self) -> None:
+        code = "for _ in range(3):\n    try:\n        input()\n    except EOFError:\n        pass\n"
+        result = review.run_checks({"calc.py": code}, [{"files": ["calc.py"], "typed": [], "prints": "5"}])[0]
+        self.assertEqual(result["screen"].count("asked for more"), 1)
 
     def test_a_long_screen_keeps_its_end(self) -> None:
         code = "for number in range(500):\n    print('line', number)\n"
@@ -838,6 +859,7 @@ class Terminal(EngineCase):
         shown = screen.getvalue()
         for words in ("not in a sandbox", "WARNING: it says it worked on subtract", "pass 1. Typing 2, 3 prints 'Total: 5'", "pass 2 more from earlier steps", "pass 2. add(None, 1) gives 1", "Undone: Ask for two numbers"):
             self.assertIn(words, shown)
+        self.assertNotIn("(from an earlier step)", shown)
         self.assertLess(shown.index("+def add"), shown.index("not verified"))
         self.assertEqual(engine.code("calc").files(), {"calc.py": fixed})
 
