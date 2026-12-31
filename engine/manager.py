@@ -57,6 +57,7 @@ Rules:
 - Only the last step makes the program people run, in one function called main(). It asks every question with input() and prints the answers. Do not write other functions that ask questions.
 - "kind" is "new" for a file that does not exist yet, "change" to add to a file, or "fix" to repair a bug.
 - "goal" says exactly what to write: every function name, what it takes, what it returns, and what happens in unusual cases.
+- For a "fix", "goal" only says what goes wrong now and what must happen instead. Never say how to fix it, because a wrong idea is worse than none.
 
 Example for a program that saves someone's hours and works out the pay:
 {json.dumps(EXAMPLE)}"""
@@ -205,6 +206,8 @@ def check_problem(check: dict) -> str | None:
         calls = []
     if not calls:
         return f"{check['call']} is not a Python call, such as add(2, 3)."
+    if tested(check) == "print":
+        return f"{check['call']} gives nothing back, because print only shows something. Call the function itself."
     if not any(call.args or call.keywords for call in calls):
         return f"{check['call']} gives the function no values. Check a function that takes values, and ask questions only in main()."
     if not is_value(check["gives"]):
@@ -262,10 +265,10 @@ def assign(steps: list[dict], existing: set[str]) -> list[dict]:
     return assigned
 
 
-def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 1, change: str = "", screens: dict[str, list[str]] = {}) -> tuple[list[dict], list[str]]:
+def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 1, change: str = "", screens: dict[str, list[str]] = {}, fails: Callable | None = None) -> tuple[list[dict], list[str]]:
     """Ask for steps, let the model correct itself once, and return them with any problems that are left.
 
-    For a change to a program that works, screens holds what it shows now, by file name.
+    For a change to a project that works, screens holds what its programs show now, by file name, and fails says whether any of some checks fail now.
     """
     if files:
         request += f"\n\nThe project already has these files:\n{show(files)}"
@@ -284,7 +287,11 @@ def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 
             # Small models get checks right more often when they write them for one step at a time.
             for place, step in enumerate(steps):
                 last = {"screen": next(screens[name] for name in step["files"] if name in screens)} if changes_program(step, screens) else {}
-                steps[place] = with_checks(ask, step, steps[:place], files, seed, last, change)
+                step = with_checks(ask, step, steps[:place], files, seed, last, change, fails)
+                steps[place] = add_words(step, change) if change else step
+            if fails:
+                # A step that works already changes nothing, and one without checks can't be proved.
+                steps = [step for step in steps if step["checks"] and fails(step["files"], step["checks"])] or steps
             return steps, step_problems(steps)
         messages += [{"role": "assistant", "content": reply.text}, {"role": "user", "content": "Correct these problems and send all the steps again:\n- " + "\n- ".join(problems)}]
     return steps, problems
@@ -311,10 +318,10 @@ def edit(last: dict, change: str) -> list[dict]:
     return [{"role": "assistant", "content": json.dumps(last)}, {"role": "user", "content": f"Change this, keep every other line the same, and send everything again: {change}"}]
 
 
-def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int, last: dict = {}, change: str = "") -> dict:
+def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int, last: dict = {}, change: str = "", fails: Callable | None = None) -> dict:
     """Add checks to a step. The step that makes the program gets a sample screen, and the others get calls.
 
-    last is a screen or calls to change, instead of writing new ones.
+    last is a screen or calls to change, instead of writing new ones. With fails, at least one check has to fail now.
     """
     program = "screen" in last or bool(ASKS.search(step["goal"]))
     about = step["goal"]
@@ -323,7 +330,7 @@ def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, 
     if code := show({name: files[name] for name in step["files"] if name in files}):
         about += f"\n\nThe code now:\n{code}"
     messages = [{"role": "system", "content": SCREEN_RULES if program else CALL_RULES}, {"role": "user", "content": about}, *(edit(last, change) if last else [])]
-    best, sample = [], []
+    best, sample, score = [], [], (False, 0)
     for number in range(seed, seed + 3):
         reply = ask(messages, seed=number, schema=SCREEN_SHAPE if program else CALL_SHAPE)
         if reply.cut_off:
@@ -332,11 +339,12 @@ def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, 
         checks = screen_checks(screen) if program else tidy_calls(json.loads(reply.text)["calls"])
         found = made_up(checks, about)
         problems = check_problems(checks) + [f"{check['call']} can't give {word!r}, because nothing before it says {word!r}. Save it first, in the same call." for check, word in found]
-        if screen and screen == last.get("screen"):
-            problems.append("Nothing changed. Show what the person types and what the program says after the change.")
         good = usable([check for check in checks if check not in [wrong for wrong, _ in found]])
-        if len(good) > len(best) or not problems:
-            best, sample = good, screen
+        new = bool(good) and (not fails or fails(step["files"], good))
+        if good and not new:
+            problems.append(f"All of this works already, so it can't show that this was fixed or added: {change}. Use exactly the case the person describes.")
+        if (new, len(good)) > score or not problems:
+            best, sample, score = good, screen, (new, len(good))
         if not problems:
             break
         messages += [{"role": "assistant", "content": reply.text}, {"role": "user", "content": "Correct these problems and send everything again:\n- " + "\n- ".join(dict.fromkeys(problems))}]
@@ -367,8 +375,13 @@ def change_step(ask: Callable, steps: list[dict], number: int, change: str, file
     goal, _, sample = step["goal"].partition(f"\n\n{SCREEN}\n")
     last = {"screen": sample.split("\n")} if sample else {"calls": [check for check in step["checks"] if "call" in check]}
     changed = with_checks(ask, step | {"goal": goal}, before, files, seed, last, change)
-    goal, *screen = changed["goal"].partition(f"\n\n{SCREEN}")
-    return [*before, changed | {"goal": f"{goal}\n\nThe person this is for also said: {change}{''.join(screen)}"}, *after]
+    return [*before, add_words(changed, change), *after]
+
+
+def add_words(step: dict, change: str) -> dict:
+    """Keep the player's own words next to the goal, because the Manager can get them wrong."""
+    goal, *screen = step["goal"].partition(f"\n\n{SCREEN}")
+    return step | {"goal": f"{goal}\n\nThe person this is for also said: {change}{''.join(screen)}"}
 
 
 def draft_checks(ask: Callable, problem: str, files: dict[str, str], program: bool, seed: int = 1, screen: list[str] = []) -> list[dict]:

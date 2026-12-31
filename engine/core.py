@@ -185,7 +185,7 @@ class Engine:
         if request:
             about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files))
+            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files), self.fails(files) if files and project["allowed"] else None)
         for file in sorted({file for step in steps for file in step["files"]} - files.keys()):
             plain = file.removeprefix("my_")
             if plain != file and safe_name(plain) == file:
@@ -199,6 +199,11 @@ class Engine:
             return {}
         used = {file: check for task in self.finished(name) for check in task["checks"] if "typed" in check for file in check["files"]}
         return {file: look(files, check) for file, check in used.items()}
+
+    @staticmethod
+    def fails(files: dict[str, str]) -> Callable[[list[str], list[dict]], bool]:
+        """Tells whether any check fails on the code as it is now."""
+        return lambda names, checks: any(result["problem"] for result in run_checks(files, [check | {"files": names} for check in checks]))
 
     def change_step(self, name: str, steps: list[dict], number: int, change: str) -> tuple[list[dict], list[str]]:
         """Change one drafted step the way the player says. Counting starts at 1."""

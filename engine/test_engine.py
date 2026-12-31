@@ -211,19 +211,22 @@ class Planning(EngineCase):
         self.assertIn("never types code such as add(2, 3)", manager.check_problem({"typed": ["Sam", "add(2, 3)"], "prints": "5"}))
         self.assertIsNone(manager.check_problem({"typed": ["Sam (me)", "2 + 3"], "prints": "5"}))
 
+    def test_printing_is_not_an_answer(self) -> None:
+        self.assertIn("gives nothing back", manager.check_problem({"call": "total = add(2, 3); print(total)", "gives": "5"}))
+
     def test_a_change_to_a_program_starts_from_what_it_shows_now(self) -> None:
         now = ["Name: <Sam>", "Hi Sam"]
         after = ["Name: <7>", "That is not a name.", *now]
         goals = ("Make main() check the name.", "Ask again in the same place.")
         steps = json.dumps({"steps": [{"title": goal, "kind": "fix", "files": ["app.py"], "goal": goal} for goal in goals]})
         model = FakeModel(steps, written_screen(*now), written_screen(*after))
-        drafted, problems = manager.draft_steps(model.ask, "x", {"app.py": "code"}, change="7 is not a name", screens={"app.py": now})
+        drafted, problems = manager.draft_steps(model.ask, "x", {"app.py": "code"}, change="7 is not a name", screens={"app.py": now}, fails=lambda _, checks: any("not a name" in check["prints"] for check in checks))
         self.assertEqual((len(drafted), problems), (1, []))  # Both steps change the same program, so they share one sample.
         self.assertTrue(drafted[0]["goal"].startswith(" ".join(goals)) and drafted[0]["goal"].endswith("\n".join(after)))
         _, _, last, change = [message["content"] for message in model.asked[1]["messages"][:4]]
         self.assertEqual(json.loads(last), {"screen": now})
         self.assertIn("7 is not a name", change)
-        self.assertIn("Nothing changed", model.asked[2]["messages"][-1]["content"])
+        self.assertIn("All of this works already", model.asked[2]["messages"][-1]["content"])
 
     def test_a_change_to_a_function_still_gets_calls(self) -> None:
         screens = {"app.py": ["Name: <Sam>"]}
@@ -558,6 +561,17 @@ class Building(EngineCase):
         self.assertEqual((steps[0]["checks"][-1]["prints"], problems), ("Thanks!", []))
         self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": SHOWS})
 
+    def test_a_follow_up_needs_a_check_that_fails_now(self) -> None:
+        engine = self.ready(answer(GOOD))
+        engine.accept(engine.work("calc")["id"])
+        goals = json.dumps({"steps": [{"title": goal, "kind": "fix", "files": ["calc.py"], "goal": goal} for goal in ("Fix add(a, b).", "Clean up add(a, b).")]})
+        works, new = written_calls(("add(2, 3)", "5")), written_calls(("add(None, 1)", "1"))
+        self.model.replies = [goals, works, new, works, works, works]
+        steps, problems = engine.draft("calc", "treat None as 0")
+        self.assertEqual(([step["title"] for step in steps], [check["call"] for check in steps[0]["checks"]], problems), (["Fix add(a, b)."], ["add(None, 1)"], []))
+        self.assertIn("treat None as 0. Use exactly the case", self.model.asked[-4]["messages"][-1]["content"])
+        self.assertIn("also said: treat None as 0", steps[0]["goal"])
+
 
 class PlayerEdits(EngineCase):
     def test_editing_the_same_file_starts_the_task_again(self) -> None:
@@ -705,6 +719,12 @@ class Checks(unittest.TestCase):
         # The second counts on the first, and the third stands alone. Both are fine. Another step's files don't count.
         self.assertEqual([result["problem"] is None for result in results], [True, True, True, True, False, True])
 
+    def test_a_list_and_a_tuple_are_the_same_answer(self) -> None:
+        code = "def load(name):\n    return [(5.0, 'Food'), (2.0, 'Pets')]\n"
+        for gives in ("[(5, 'Food'), (2, 'Pets')]", "[[5, 'Food'], [2, 'Pets']]", "[5, 'Food'], [2, 'Pets']"):
+            self.assertIsNone(self.run_one(code, call="load('a')", gives=gives))
+        self.assertIsNotNone(self.run_one(code, call="load('a')", gives="[(5, 'Food')]"))
+
     def test_a_check_can_do_something_first(self) -> None:
         code = "def save(name, items):\n    open(name, 'w').write(' '.join(items))\n\n\ndef load(name):\n    return open(name).read().split()\n"
         self.assertIsNone(self.run_one(code, call="save('a.txt', ['pen', 'cup']); load('a.txt')", gives="['pen', 'cup']"))
@@ -774,6 +794,16 @@ class Terminal(EngineCase):
             terminal.plan(engine, terminal.choose(engine))
         self.assertTrue(engine.project("calc")["approved"])
         self.assertIn("This plan can't be used yet", screen.getvalue())
+
+    def test_a_step_can_be_left_out(self) -> None:
+        goals = json.dumps({"steps": [{"title": goal, "kind": "new", "files": ["calc.py"], "goal": goal} for goal in ("Write add(a, b).", "Write more(a).")]})
+        engine = self.open(PLAN, goals, written_calls(("add(2, 3)", "5")), written_calls(("more(1)", "2")))
+        engine.start_project("Calc")
+        engine.brainstorm("calc", "a calculator")
+        engine.approve_plan("calc")
+        with mock.patch("builtins.input", side_effect=["drop 2", "yes"]), redirect_stdout(io.StringIO()):
+            terminal.steps(engine, "calc")
+        self.assertEqual([task["title"] for task in engine.tasks("calc")], ["Write add(a, b)."])
 
     def test_advice_for_a_stuck_agent_needs_no_new_check(self) -> None:
         engine = self.ready(*[answer(BAD)] * 4)

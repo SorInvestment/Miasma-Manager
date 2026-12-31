@@ -55,7 +55,7 @@ class Keyboard(io.StringIO):
 def matches(value: object, expected: object) -> bool:
     if isinstance(value, float) and isinstance(expected, (int, float)):
         return math.isclose(value, expected, abs_tol=1e-9)
-    if isinstance(value, (list, tuple)) and type(value) is type(expected):
+    if isinstance(value, (list, tuple)) and isinstance(expected, (list, tuple)):  # The Manager mixes these up, and a beginner sees no difference.
         return len(value) == len(expected) and all(map(matches, value, expected))
     if isinstance(value, dict) and isinstance(expected, dict):
         return value.keys() == expected.keys() and all(matches(value[key], expected[key]) for key in expected)

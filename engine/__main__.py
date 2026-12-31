@@ -8,6 +8,7 @@ from pathlib import Path
 from . import ollama
 from .agent import NAMES
 from .core import PERMISSION, Engine
+from .manager import step_problems
 from .project import Refused
 from .review import describe, shorten
 
@@ -112,13 +113,16 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
             print("\nThese steps can't be used yet:\n" + "\n".join(f"  - {problem}" for problem in problems))
         else:
             print("\nRead the checks and the sample screen. The AI worked them out, and it can be wrong. The agents are judged by them.")
-        print("To change one step, type its number and what to change, such as: 2 ask for the name first")
+        print("To change one step, type its number and what to change, such as: 2 ask for the name first" + ("\nTo leave one out, type drop and its number, such as: drop 2" if len(drafted) > 1 else ""))
         answer = input("Press Enter to try again, or say what to change: " if problems else "Type yes to start, or say what to change: ").strip()
         if answer.lower() == "yes" and not problems:
             engine.approve_steps(name, drafted)
             return
-        one = re.fullmatch(r"(\d+)\W* (.+)", answer)
-        if one and 1 <= int(one[1]) <= len(drafted):
+        one, drop = re.fullmatch(r"(\d+)\W* (.+)", answer), re.fullmatch(r"drop (\d+)", answer.lower())
+        if drop and 1 <= int(drop[1]) <= len(drafted) > 1:
+            del drafted[int(drop[1]) - 1]
+            problems = step_problems(drafted)
+        elif one and 1 <= int(one[1]) <= len(drafted):
             drafted, problems = engine.change_step(name, drafted, int(one[1]), one[2])
         else:
             request = f"{request}\n{answer}".strip()
