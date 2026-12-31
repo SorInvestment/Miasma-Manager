@@ -14,6 +14,8 @@ import traceback
 from pathlib import Path
 
 LONGEST_OUTPUT = 20_000
+LONGEST_PICTURE = 1200
+NOTHING_LEFT = "\n(It asked for more here, but the check types nothing else.)"
 
 
 class TooMuch(BaseException):
@@ -21,10 +23,33 @@ class TooMuch(BaseException):
 
 
 class Screen(io.StringIO):
+    """Holds what the program prints, and a picture of the screen that also shows what was typed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.picture = ""
+
     def write(self, text: str) -> int:
         if self.tell() > LONGEST_OUTPUT:
             raise TooMuch
+        self.picture += text
         return super().write(text)
+
+
+class Keyboard(io.StringIO):
+    """Types the lines of a check, one for each question."""
+
+    def __init__(self, lines: list[str], screen: Screen) -> None:
+        super().__init__("".join(f"{line}\n" for line in lines))
+        self.screen = screen
+
+    def readline(self, *size: int) -> str:
+        line = super().readline(*size)
+        if line:
+            self.screen.picture += f"<{line.rstrip()}>\n"
+        elif not self.screen.picture.endswith(NOTHING_LEFT):
+            self.screen.picture += NOTHING_LEFT
+        return line
 
 
 def matches(value: object, expected: object) -> bool:
@@ -32,6 +57,8 @@ def matches(value: object, expected: object) -> bool:
         return math.isclose(value, expected, abs_tol=1e-9)
     if isinstance(value, (list, tuple)) and type(value) is type(expected):
         return len(value) == len(expected) and all(map(matches, value, expected))
+    if isinstance(value, dict) and isinstance(expected, dict):
+        return value.keys() == expected.keys() and all(matches(value[key], expected[key]) for key in expected)
     return value == expected
 
 
@@ -66,28 +93,26 @@ def try_call(check: dict) -> str | None:
                 names |= vars(importlib.import_module(Path(file).stem))
             except EOFError:
                 return f"{file} asks a question as soon as it is imported. Put that part under: if __name__ == \"__main__\":"
-    wanted = [node.id for node in ast.walk(ast.parse(check["call"], mode="eval")) if isinstance(node, ast.Name)]
-    if missing := [name for name in wanted if name not in names and not hasattr(builtins, name)]:
+    code = ast.parse(check["call"])
+    found = [node for node in ast.walk(code) if isinstance(node, ast.Name)]
+    known = names.keys() | {node.id for node in found if isinstance(node.ctx, ast.Store)} | vars(builtins).keys()
+    if missing := [node.id for node in found if node.id not in known]:
         return f"{missing[0]} is missing from {' and '.join(check['files'])}."
-    value, expected = eval(check["call"], names), ast.literal_eval(check["gives"])
+    # A check can do something first, such as saving. Only the last part is compared.
+    last = ast.Expression(code.body.pop().value)
+    exec(compile(code, "check", "exec"), names)
+    value, expected = eval(compile(last, "check", "eval"), names), ast.literal_eval(check["gives"])
     return None if matches(value, expected) else f"{check['call']} gave {value!r}, but it should give {expected!r}."
 
 
 def try_run(check: dict, folder: Path, screen: Screen) -> str | None:
-    ending = ""
     program = next((file for file in check["files"] if "__main__" in Path(file).read_text(encoding="utf-8")), check["files"][0])
     sys.argv = [program]
     try:
         runpy.run_path(str(folder / program), run_name="__main__")
-    except SystemExit:
+    except (SystemExit, EOFError):
         pass
-    except EOFError:
-        ending = "\nThen it asked for more typing than the check gives it."
-    printed = screen.getvalue()
-    if shows(printed, check["prints"]):
-        return None
-    typed = f"After typing {', '.join(check['typed'])}, the" if check["typed"] else "The"
-    return f"{typed} program should print {check['prints']!r}. It printed:\n{printed[-600:].rstrip() or '(nothing)'}{ending}"
+    return None if shows(screen.getvalue(), check["prints"]) else f"The program never printed {check['prints']!r}."
 
 
 def attempt(check: dict, folder: Path) -> dict:
@@ -98,7 +123,7 @@ def attempt(check: dict, folder: Path) -> dict:
             used.add((Path(frame.f_code.co_filename).name, frame.f_code.co_firstlineno))
 
     sys.stdout = screen = Screen()
-    sys.stdin = io.StringIO("".join(f"{line}\n" for line in check.get("typed", [])))
+    sys.stdin = Keyboard(check.get("typed", []), screen)
     sys.setprofile(record)
     try:
         problem = try_call(check) if "call" in check else try_run(check, folder, screen)
@@ -108,7 +133,10 @@ def attempt(check: dict, folder: Path) -> dict:
         problem = explain(error, folder)
     finally:
         sys.setprofile(None)
-    return {"problem": problem, "used": sorted(used)}
+    picture = screen.picture.strip("\n") or "(nothing)"
+    if len(picture) > LONGEST_PICTURE:
+        picture = "...\n" + picture[-LONGEST_PICTURE:].partition("\n")[2]
+    return {"problem": problem, "used": sorted(used), "screen": picture if problem and "prints" in check else ""}
 
 
 def main() -> None:

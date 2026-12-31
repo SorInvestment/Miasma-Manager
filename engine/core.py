@@ -15,9 +15,9 @@ from pathlib import Path
 
 from . import ollama
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .manager import PLAN_RULES, assign, draft_checks, draft_steps, plan_problems, step_problems
-from .project import Project, Refused
-from .review import compare, describe, difference, false_claims, run_checks, untested
+from .manager import PLAN_RULES, assign, change_step, draft_checks, draft_steps, plan_problems, step_problems
+from .project import Project, Refused, safe_name
+from .review import compare, describe, difference, false_claims, put_into_words, run_checks, shorten, untested
 
 MOST_FIXES = 3
 BUSY = ("working", "fixing", "in review")
@@ -72,11 +72,12 @@ class Engine:
         with self.database() as db:
             db.execute(f"UPDATE {table} SET {names} WHERE {'id' if table == 'tasks' else 'name'} = ?", (*packed, key))
 
-    def tell(self, who: str, text: str, project: str | None = None, task: int | None = None, state: str | None = None) -> None:
+    def tell(self, who: str, text: str, project: str | None = None, task: int | None = None, state: str | None = None) -> int:
         event = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "project": project, "task": task, "who": who, "state": state, "text": text}
         with self.database() as db:
             number = db.execute("INSERT INTO events (time, project, task, who, state, text) VALUES (:time, :project, :task, :who, :state, :text)", event).lastrowid
         self.listen({"id": number, **event})
+        return number
 
     @contextlib.contextmanager
     def one_at_a_time(self) -> Iterator[None]:
@@ -89,11 +90,12 @@ class Engine:
             self.turn.release()
 
     @contextlib.contextmanager
-    def planning(self, project: str, text: str) -> Iterator[None]:
+    def planning(self, project: str, text: str) -> Iterator[int]:
+        """Show the Manager at work. Gives a new number each time, so asking again gets a different answer."""
         with self.one_at_a_time():
-            self.tell("Manager", text, project, state="working")
+            number = self.tell("Manager", text, project, state="working")
             try:
-                yield
+                yield number
             except BaseException:
                 self.tell("Manager", "Stopped before finishing.", project, state="idle")
                 raise
@@ -157,9 +159,9 @@ class Engine:
     def brainstorm(self, name: str, message: str) -> tuple[str, list[str]]:
         """Talk about the idea. Every reply is a full plan, and a changed plan has to be approved again."""
         talk = [*self.project(name)["talk"], {"role": "user", "content": message}]
-        with self.planning(name, "Writing a plan."):
+        with self.planning(name, "Writing a plan.") as seed:
             # The first message is the idea, and the last plan already holds everything decided since.
-            reply = self.chat([{"role": "system", "content": PLAN_RULES}, *talk[:1], *talk[1:][-2:]]).text.strip()
+            reply = self.chat([{"role": "system", "content": PLAN_RULES}, *talk[:1], *talk[1:][-2:]], seed=seed).text.strip()
         self.update("projects", name, talk=[*talk, {"role": "assistant", "content": reply}], plan=reply, approved=0)
         self.tell("Manager", "The plan is ready for you to read.", name, state="needs you")
         return reply, plan_problems(reply)
@@ -169,7 +171,7 @@ class Engine:
         if not plan:
             raise Refused("There is no plan to approve yet.")
         if problems := plan_problems(plan):
-            raise Refused(f"This plan is not complete. {problems[0]}")
+            raise Refused(f"This plan can't be used yet. {problems[0]} Say what to change, or ask for the plan again.")
         self.update("projects", name, approved=1)
         self.tell("Manager", "You approved the plan.", name, state="idle")
 
@@ -182,8 +184,20 @@ class Engine:
         about = f"The approved plan:\n\n{project['plan']}"
         if request:
             about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
-        with self.planning(name, "Splitting the work into steps."):
-            steps, problems = draft_steps(self.chat, about, files)
+        with self.planning(name, "Splitting the work into steps.") as seed:
+            steps, problems = draft_steps(self.chat, about, files, seed)
+        for file in sorted({file for step in steps for file in step["files"]} - files.keys()):
+            plain = file.removeprefix("my_")
+            if plain != file and safe_name(plain) == file:
+                self.tell("Manager", f"I used the name {file}, because {plain} would hide a part of Python.", name)
+        self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
+        return steps, problems
+
+    def change_step(self, name: str, steps: list[dict], number: int, change: str) -> tuple[list[dict], list[str]]:
+        """Change one drafted step the way the player says. Counting starts at 1."""
+        with self.planning(name, f"Changing step {number}.") as seed:
+            steps = change_step(self.chat, steps, number, change, self.code(name).files(), seed)
+        problems = step_problems(steps)
         self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
         return steps, problems
 
@@ -247,8 +261,8 @@ class Engine:
             self.move(task, "needs you", "Every check for this step already passes, so I changed nothing.", "Reviewer", result={}, report=now)
             return
         first = messages = task_messages(task, start, now["problems"])
-        # In the benchmark, no good answer was longer than 600 tokens. A model that rambles is cut off early instead of wasting minutes.
-        longest = min(ollama.LONGEST_REPLY, 800 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
+        # In the benchmark, no good answer was longer than 600 tokens, and a whole menu needs about twice that. Anything longer is rambling.
+        longest = min(ollama.LONGEST_REPLY, 1200 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
         always = None
         work, changed, repeated, tries = dict(start), {}, False, task["tries"]
         for fixes in range(MOST_FIXES + 1):
@@ -277,17 +291,23 @@ class Engine:
             elif work == start:
                 report |= {"verdict": "failed", "problems": ["The files are exactly the same as before.", *report["problems"]]}
             report |= {"fixes": fixes, "kept": kept}
-            answers = {row["problem"] for row in report["checks"] if row["problem"] and " gave " in row["problem"] and not row["earlier"]}
-            always = answers if always is None else always & answers
+            if files and not reply.cut_off:
+                failing = {row["name"] for row in report["checks"] if row["problem"] and not row["earlier"]}
+                always = failing if always is None else always & failing
             if report["verdict"] != "failed":
                 words = "All checks passed." if report["verdict"] == "passed" else "Not tested, because this task has no checks."
                 self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
                 return
-            self.tell("Reviewer", f"Sent it back. {report['problems'][0]}", task["project"], task["id"])
+            self.tell("Reviewer", f"Sent it back. {self.briefly(report)}", task["project"], task["id"])
             messages = fix_messages(first, reply.text, report["problems"], repeated)
-        # The same answer every time can mean that the check is wrong, not the code. Only the player can tell.
-        report["suspects"] = [number for number, row in enumerate(report["checks"], start=1) if row["problem"] in always]
-        self.move(task, "stopped", f"Stopped after {MOST_FIXES} fixes. {report['problems'][0]}", "Reviewer", result=changed, report=report)
+        # A check that fails every time can be the mistake itself. Only the player can tell.
+        report["suspects"] = [number for number, row in enumerate(report["checks"], start=1) if row["name"] in (always or ()) and not row["earlier"]]
+        self.move(task, "stopped", f"Stopped after {MOST_FIXES} fixes. {self.briefly(report)}", "Reviewer", result=changed, report=report)
+
+    @staticmethod
+    def briefly(report: dict) -> str:
+        """The first problem, without the picture of the screen."""
+        return report["problems"][0].partition("\n\n")[0]
 
     def review(self, task: dict, before: dict[str, str], after: dict[str, str], explanation: str) -> dict:
         """Compare what the agent said with what it did. Every line comes from the real difference and real test runs."""
@@ -301,8 +321,8 @@ class Engine:
         changes = compare(before, after)
         return {
             "verdict": "failed" if failed else "passed" if own else "not tested",
-            "problems": [("This worked before and is broken now. " if result["earlier"] else "") + result["problem"] for result in failed],
-            "checks": [{key: result[key] for key in ("name", "problem", "earlier")} for result in results],
+            "problems": put_into_words(failed),
+            "checks": [{key: result[key] for key in ("name", "problem", "earlier", "screen")} for result in results],
             "changes": {key: changes[key] for key in ("added", "changed", "removed", "other")},
             "untested": untested(changes, results),
             "difference": difference(before, after),
@@ -341,8 +361,9 @@ class Engine:
         if not project["allowed"]:
             raise Refused("Allow this project to run code first.")
         files = self.code(project["name"]).files() | (task["result"] or {})
-        with self.planning(project["name"], "Turning that into a check."):
-            drafted = [{**check, "files": task["files"]} for check in draft_checks(self.chat, problem, files)]
+        with self.planning(project["name"], "Turning that into a check.") as seed:
+            program = any("__main__" in files.get(name, "") for name in task["files"])
+            drafted = [{**check, "files": task["files"]} for check in draft_checks(self.chat, problem, files, program, seed)]
             failing = [check for check, result in zip(drafted, run_checks(files, drafted)) if result["problem"]]
         self.tell("Manager", "The new check fails now, so it can prove the fix." if failing else "I could not write a check that shows this problem.", project["name"], state="needs you")
         return failing
@@ -373,7 +394,7 @@ class Engine:
         middle = (task["place"] + following) / 2
         if works and fails and not broken:
             report = self.review_again(task | {"checks": works})
-            goal = f"{task['goal']}\n\nMost of this works already. Only this is still wrong: {'; '.join(map(describe, fails))}"
+            goal = f"{task['goal']}\n\nMost of this works already. Only this is still wrong: {'; '.join(shorten(list(map(describe, fails))))}"
             self.queue(task["project"], "fixer", f"Finish: {task['title']}", goal, task["files"], fails, middle)
             self.move(task, "needs you", f"{len(works)} of {len(own)} checks pass. You can keep that part, and the rest is now its own task.", "Reviewer", checks=works, report=report)
         elif len(own) > 1:
@@ -395,8 +416,10 @@ class Engine:
         gone = describe(owner["checks"][place])
         if gone != rows[which]["name"]:
             raise Refused("The project has changed since these checks ran. Let the agent try again first.")
-        owner["checks"].pop(place)
-        self.update("tasks", owner["id"], checks=owner["checks"])
+        # The agent reads the sample screen in the goal, so a wrong line has to go from there too.
+        wrong = owner["checks"].pop(place).get("prints")
+        goal = "\n".join(line for line in owner["goal"].split("\n") if line.strip() != wrong)
+        self.update("tasks", owner["id"], checks=owner["checks"], goal=goal)
         report = self.review_again(task)
         self.move(task, "stopped" if report["verdict"] == "failed" or not task["result"] else "needs you", f"You removed a check: {gone}", "You", report=report)
 

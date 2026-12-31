@@ -31,6 +31,26 @@ def describe(check: dict) -> str:
     return f"{typed} {check['prints']!r}"
 
 
+def shorten(names: list[str]) -> list[str]:
+    """Leave out the typing when a check types the same things as the one above it."""
+    starts = ["", *(name.rpartition(" prints ")[0] for name in names)]
+    return [f"... and prints {name.rpartition(' prints ')[2]}" if start and start == above else name for name, start, above in zip(names, starts[1:], starts)]
+
+
+def put_into_words(failed: list[dict]) -> list[str]:
+    """What an agent needs to know about each failed check. Checks that saw the same screen share one message."""
+    groups = {}
+    for result in failed:
+        groups.setdefault((result["earlier"], result["screen"] or result["name"]), []).append(result)
+    words = []
+    for (earlier, _), group in groups.items():
+        text = "\n".join(dict.fromkeys(result["problem"] for result in group))
+        if screen := group[0]["screen"]:
+            text += f"\n\nThis is what the screen showed. What was typed is between < and >.\n{screen}"
+        words.append(f"This worked before and is broken now. {text}" if earlier else text)
+    return words
+
+
 def stop(process: subprocess.Popen) -> None:
     """Stop the program and anything it started."""
     if sys.platform == "win32":
@@ -67,7 +87,7 @@ def run_checks(files: dict[str, str], checks: list[dict]) -> list[dict]:
         lines = saved.read_text(encoding="utf-8").split("\n")[:-1] if saved.exists() else []
     results = [json.loads(line) for line in lines]
     missing = [ending] + ["Not checked, because the check before it never finished."] * len(checks)
-    results += [{"problem": problem, "used": []} for problem in missing[:len(checks) - len(results)]]
+    results += [{"problem": problem, "used": [], "screen": ""} for problem in missing[:len(checks) - len(results)]]
     return [{**check, **result, "name": describe(check)} for check, result in zip(checks, results)]
 
 

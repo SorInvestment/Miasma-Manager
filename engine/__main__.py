@@ -9,7 +9,7 @@ from . import ollama
 from .agent import NAMES
 from .core import PERMISSION, Engine
 from .project import Refused
-from .review import describe
+from .review import describe, shorten
 
 FOLDER = Path(__file__).parent.parent / "my_office"
 OPEN = ("waiting", "needs you", "stopped")
@@ -33,11 +33,16 @@ class Progress:
             print(f"[{event['who']}] {event['text']}", flush=True)
 
 
+def show_checks(checks: list[dict]) -> None:
+    for name in shorten(list(map(describe, checks))):
+        print(f"    - {name}")
+
+
 def show_steps(steps: list[dict]) -> None:
     for number, step in enumerate(steps, start=1):
-        print(f"\nStep {number}: {step['title']}  ({NAMES[step['agent']]}, {', '.join(step['files'])})\n  {step['goal']}\n  Done when:")
-        for check in step["checks"]:
-            print(f"    - {describe(check)}")
+        goal = step["goal"].replace("\n", "\n  ")
+        print(f"\nStep {number}: {step['title']}  ({NAMES[step['agent']]}, {', '.join(step['files'])})\n  {goal}\n  Done when:")
+        show_checks(step["checks"])
 
 
 def show_report(task: dict) -> None:
@@ -48,10 +53,13 @@ def show_report(task: dict) -> None:
         if report["changes"][key]:
             print(f"{'Also' if key == 'other' else key.capitalize()}: {', '.join(report['changes'][key])}")
     print("\nChecks:" if report["checks"] else "\nNot tested. This task has no checks.")
-    for number, check in enumerate(report["checks"], start=1):
-        print(f"  {'FAIL' if check['problem'] else 'pass'} {number}. {check['name']}{'  (from an earlier step)' if check['earlier'] else ''}")
+    screens = [check["screen"] for check in report["checks"]]
+    for number, (check, name) in enumerate(zip(report["checks"], shorten([check["name"] for check in report["checks"]])), start=1):
+        print(f"  {'FAIL' if check['problem'] else 'pass'} {number}. {name}{'  (from an earlier step)' if check['earlier'] else ''}")
         if check["problem"]:
             print("       " + check["problem"].replace("\n", "\n       "))
+        if check["screen"] and check["screen"] not in screens[number:]:
+            print("\n       What the screen showed. What was typed is between < and >.\n         " + check["screen"].replace("\n", "\n         ") + "\n")
     if report["untested"]:
         print(f"Not tested by any check: {', '.join(report['untested'])}")
     if report.get("kept"):
@@ -66,48 +74,59 @@ def choose(engine: Engine) -> str:
     projects = engine.projects()
     for number, project in enumerate(projects, start=1):
         print(f"  {number}. {project['title']}")
-    answer = input("Type a project's number, or a name for a new one: " if projects else "Name your project: ").strip()
-    if answer.isdigit() and 1 <= int(answer) <= len(projects):
-        return projects[int(answer) - 1]["name"]
-    return engine.start_project(answer)
+    while True:
+        answer = input("Type a project's number, or a name for a new one: " if projects else "Name your project: ").strip()
+        if answer.isdigit() and 1 <= int(answer) <= len(projects):
+            return projects[int(answer) - 1]["name"]
+        try:
+            return engine.start_project(answer)
+        except Refused as error:
+            print(error)
 
 
 def plan(engine: Engine, name: str) -> None:
-    written, message = engine.project(name)["plan"], ""
-    if not written:
-        message = input("What should it do? ")
+    written = engine.project(name)["plan"]
     while True:
-        if message:
-            written, problems = engine.brainstorm(name, message)
-            print("".join(f"\nThis plan is not complete: {problem}" for problem in problems))
-        print(f"\n{written}\n")
-        message = input("Type yes to approve this plan, or say what to change: ").strip()
-        if message.lower() == "yes":
-            engine.approve_plan(name)
-            return
+        if written:
+            print(f"\n{written}\n")
+        message = input("Type yes to approve this plan, or say what to change: " if written else "What should it do? ").strip()
+        if written and message.lower() == "yes":
+            try:
+                engine.approve_plan(name)
+                return
+            except Refused as error:
+                print(f"\n{error}")
+        elif message:
+            written, _ = engine.brainstorm(name, message)
 
 
 def steps(engine: Engine, name: str, request: str = "") -> None:
+    drafted, problems = engine.draft(name, request)
     while True:
-        drafted, problems = engine.draft(name, request)
         show_steps(drafted)
         if problems:
             print("\nThese steps can't be used yet:\n" + "\n".join(f"  - {problem}" for problem in problems))
-            answer = input("\nSay what to change, or press Enter to try again: ").strip()
         else:
-            print("\nRead the checks. The AI worked out these answers, and it can be wrong. The agents are judged by them.")
-            answer = input("Type yes to start, or say what to change: ").strip()
-            if answer.lower() == "yes":
-                engine.approve_steps(name, drafted)
-                return
-        request = f"{request}\n{answer}".strip()
+            print("\nRead the checks and the sample screen. The AI worked them out, and it can be wrong. The agents are judged by them.")
+        print("To change one step, type its number and what to change, such as: 2 ask for the name first")
+        answer = input("Press Enter to try again, or say what to change: " if problems else "Type yes to start, or say what to change: ").strip()
+        if answer.lower() == "yes" and not problems:
+            engine.approve_steps(name, drafted)
+            return
+        one = re.fullmatch(r"(\d+)\W* (.+)", answer)
+        if one and 1 <= int(one[1]) <= len(drafted):
+            drafted, problems = engine.change_step(name, drafted, int(one[1]), one[2])
+        else:
+            request = f"{request}\n{answer}".strip()
+            drafted, problems = engine.draft(name, request)
 
 
 def send_back(engine: Engine, task: dict, why: str) -> None:
     """Without a check for it, nobody would notice if the agent only said that it fixed the problem."""
     problem = why
     while checks := engine.checks_for(task["id"], problem):
-        print("\nTo prove the fix, this must work too:\n" + "\n".join(f"  - {describe(check)}" for check in checks))
+        print("\nTo prove the fix, this must work too:")
+        show_checks(checks)
         answer = input("Type yes to add it, say what is wrong with it, or press Enter to go on without it: ").strip()
         if answer.lower() == "yes":
             break
@@ -129,8 +148,8 @@ def decide(engine: Engine, task: dict) -> None:
         elif answer:
             send_back(engine, task, answer)
         return
-    for number in task["report"]["suspects"]:
-        print(f"\nCheck {number} got the same answer every time. Work it out yourself, because the check may be the mistake.")
+    if suspects := task["report"]["suspects"]:
+        print(f"\nFailed every time: {', '.join(map(str, suspects))}. Work out the answer yourself, because the check may be the mistake.")
     print("\nThe agent could not get this right. You can type:\n  smaller   split it into smaller tasks\n  again     let the agent try again\n"
           "  wrong 1   remove check 1, if it is wrong or out of date\n  skip      leave this out\nOr say what to do differently.")
     answer = input("> ").strip()

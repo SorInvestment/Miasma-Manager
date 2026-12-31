@@ -4,9 +4,14 @@ import json
 import re
 from collections.abc import Callable
 
-from .project import file_problem
+from .project import file_problem, safe_name
 
 MOST_STEPS = 5
+LONGEST_SCREEN = 30
+ASKS = re.compile(r"\bmain\(|\binput\(|\basks?\b", re.IGNORECASE)  # Only a program asks a person questions. Functions get values.
+TYPED = re.compile(r"<([^<>]*)>")
+ZERO = re.compile(r"\W*(\w[\w ]*): \$?0+(?:\.0+)?")
+SCREEN = "This is how it looks on the screen. What a person types is between < and >."
 SHORT_PROJECT = 6000  # Letters of code the Manager can read in full. Longer projects are shown as a list of functions.
 BROKEN_VALUE = re.compile(r"""[{}"]|'\s*[\],:)]|[\[(,:]\s*'|^[\[(]\s*-?\d""")
 AGENTS = {"new": "builder", "fix": "fixer", "change": "upgrader"}
@@ -24,48 +29,57 @@ A bullet list of 3 to 8 features.
 ## Done when
 A bullet list of at least 3 checks that prove the program works.
 
-Keep it small enough for a beginner to finish today. Use only what comes with Python: no websites, windows, or downloads."""
+Keep it small enough for a beginner to finish today. Use only what comes with Python: no websites, windows, or downloads. Never name a file after a part of Python, such as math.py."""
 
-CHECK_RULES = """Rules for checks. They are run for real, so they must be exactly right:
-- "calls" test functions. "call" is Python code that gives a function its values, and "gives" is the Python value it must return.
-- "runs" test the program. "typed" is what a person types, one line for each question, in order. "prints" is a short part of one line that it must print.
-- Every check starts fresh, with no saved files and nothing added yet. Type everything that is needed first, such as adding an item before removing it.
-- Use small round numbers, such as 100 and 10, so every answer is easy to work out. Never check anything random, or that depends on the date."""
-PROBLEM_RULES = f"""Someone tried a small Python program and found a problem. Write 1 or 2 checks that fail now and will pass when the problem is fixed. Reply with JSON only.
-
-{CHECK_RULES}
-- Use what the person says should happen. The code shows how it works now, which is wrong.
-- Follow the questions in the code to work out every line to type.
-
-Example, when a program that asks for hours and a rate shows the wrong pay:
-{{"calls": [], "runs": [{{"typed": ["8 2", "10"], "prints": "You earned $100.00"}}]}}"""
 EXAMPLE = {"steps": [
     {
         "title": "Work out the pay", "kind": "new", "files": ["pay.py"],
         "goal": "Write total_pay(hours, rate). hours is a list of numbers, one for each day, and rate is dollars per hour. Return the pay rounded to 2 decimal places. An empty list returns 0.",
-        "calls": [{"call": "total_pay([8, 2], 10)", "gives": "100"}, {"call": "total_pay([], 10)", "gives": "0"}], "runs": [],
     },
     {
-        "title": "Ask and show the pay", "kind": "change", "files": ["pay.py"],
-        "goal": "Add main(). It asks for the hours on one line, separated by spaces, then the rate. It prints a line such as: You earned $100.00",
-        "calls": [], "runs": [{"typed": ["8 2", "10"], "prints": "You earned $100.00"}],
+        "title": "Save and load the hours", "kind": "new", "files": ["storage.py"],
+        "goal": "Write save_hours(name, hours), which saves a list of numbers to the file called name. Write load_hours(name), which returns the saved list, or an empty list if there is no such file.",
+    },
+    {
+        "title": "Ask for hours and show the pay", "kind": "new", "files": ["main.py"],
+        "goal": "Write main(). It loads the hours from hours.txt and asks for the rate. Then it asks the person to choose add, show, or quit, until they type quit. add asks for the hours of one day and saves them. show prints the pay for all the hours.",
     },
 ]}
+EXAMPLE_CALLS = {"calls": [{"call": "total_pay([8, 2], 10)", "gives": "100"}, {"call": "save_hours('test.txt', [8, 2]); load_hours('test.txt')", "gives": "[8, 2]"}, {"call": "load_hours('missing.txt')", "gives": "[]"}]}
+EXAMPLE_SCREEN = {"screen": ["Dollars per hour: <10>", "add, show, or quit? <add>", "Hours: <8>", "Saved 8 hours.", "add, show, or quit? <show>", "You earned $80.00",
+                             "add, show, or quit? <add>", "Hours: <2>", "Saved 2 hours.", "add, show, or quit? <show>", "You earned $100.00", "add, show, or quit? <quit>"]}
 STEP_RULES = f"""You split a small Python project into steps for a coding assistant. Reply with JSON only.
 
-Rules for steps:
+Rules:
 - Use 2 to 4 steps, smallest useful piece first. Each step builds on the ones before it. Use 1 step for a small change.
-- Each step writes or changes one file. Name it in "files". List two files only if both must change together.
-- First the functions that work things out. They take values and return a value. They never ask questions or print.
+- Each step writes or changes one file. Name it in "files". List two files only if both must change together. Never name a file after a part of Python, such as math.py.
+- First the functions that work things out. They get everything they need as values and return a value. They never ask questions, print, or remember anything.
 - Only the last step makes the program people run, in one function called main(). It asks every question with input() and prints the answers. Do not write other functions that ask questions.
 - "kind" is "new" for a file that does not exist yet, "change" to add to a file, or "fix" to repair a bug.
 - "goal" says exactly what to write: every function name, what it takes, what it returns, and what happens in unusual cases.
 
-{CHECK_RULES}
-- Give each step 1 to 3 checks. Include an unusual case, such as an empty list or zero.
-
-Example for a program that works out someone's pay:
+Example for a program that saves someone's hours and works out the pay:
 {json.dumps(EXAMPLE)}"""
+CALL_RULES = f"""You write the tests for one step of a small Python project. They are run for real, so they must be exactly right. Reply with JSON only.
+
+Rules:
+- "call" is Python code that gives one function its values, and "gives" is the one Python value it must return.
+- Write 1 or 2 calls for each function, with an unusual case such as an empty list or zero.
+- Every call starts fresh, with no saved files and nothing added yet. Only to test something that is saved, save it first in the same "call", with a semicolon before the call that loads it.
+- Use small round numbers, such as 100 and 10, and work out every answer yourself. Never test anything random, or that depends on the date.
+
+Example, for total_pay(hours, rate), save_hours(name, hours), and load_hours(name):
+{json.dumps(EXAMPLE_CALLS)}"""
+SCREEN_RULES = f"""You show what a small Python program looks like on the screen while someone uses it. Do not write code. Reply with JSON only: a list of the lines on the screen.
+
+Rules:
+- Put what the person types between < and >, right after the question it answers. Every other line is something the program prints.
+- The program opens for the first time, with no saved files and nothing added yet.
+- Show one full use, from opening it to closing it. Use every choice the program has, in an order that makes sense: add things before showing them, and show them again after every change. If it can give a warning, make that happen too.
+- Use small round numbers, such as 100 and 10, and work out every answer from the lines above it. Write money with 2 decimals, such as $12.50. Never show data that nobody typed, anything random, or anything that depends on the date.
+
+Example, for a program that asks for a rate, and then for add, show, or quit:
+{json.dumps(EXAMPLE_SCREEN)}"""
 
 
 def _object(**properties: dict) -> dict:
@@ -77,9 +91,10 @@ def _list(items: dict, **limits: int) -> dict:
 
 
 TEXT = {"type": "string"}
-CHECK_SHAPES = {"calls": _list(_object(call=TEXT, gives=TEXT), maxItems=5), "runs": _list(_object(typed=_list(TEXT), prints=TEXT), maxItems=4)}
+CALL_SHAPE = _object(calls=_list(_object(call=TEXT, gives=TEXT), minItems=1, maxItems=5))
+SCREEN_SHAPE = _object(screen=_list(TEXT, minItems=1, maxItems=LONGEST_SCREEN))
 STEP_SHAPE = _object(steps=_list(_object(
-    title=TEXT, kind={"type": "string", "enum": list(AGENTS)}, files=_list(TEXT, minItems=1, maxItems=2), goal=TEXT, **CHECK_SHAPES,
+    title=TEXT, kind={"type": "string", "enum": list(AGENTS)}, files=_list(TEXT, minItems=1, maxItems=2), goal=TEXT,
 ), minItems=1, maxItems=MOST_STEPS))
 
 
@@ -111,33 +126,56 @@ def show(files: dict[str, str]) -> str:
     return "\n\n".join(f"FILE: {name}\n```python\n{text}```" for name, text in files.items())
 
 
-def tidy(step: dict) -> dict:
-    """Turn the model's step into the engine's form."""
-    return {"title": step["title"].strip(), "agent": AGENTS[step["kind"]], "files": step["files"], "goal": step["goal"].strip(), "checks": tidy_checks(step)}
-
-
-def tidy_checks(step: dict) -> list[dict]:
-    """Collect a step's checks, and repair small slips in how they are written."""
-    checks = [{"call": call["call"].strip(), "gives": literal(call["gives"])} for call in step["calls"]]
+def tidy_calls(calls: list[dict]) -> list[dict]:
+    """Repair small slips in how checks are written."""
+    checks = []
+    for call in calls:
+        parts, answers = call["call"].split(";"), call["gives"].split(";")
+        # Two tests written as one, such as: add(1, 1); add(2, 2) gives 2; 4
+        glued = len(parts) == len(answers) and not is_value(call["gives"])
+        pairs = zip(parts, answers) if glued else [(call["call"], call["gives"])]
+        checks += [{"call": part.strip(), "gives": literal(answer)} for part, answer in pairs]
     # An empty function gives None too, so a check for None only means something next to one with a real answer.
-    real = {check["call"].split("(")[0] for check in checks if check["gives"] != "None"}
-    checks = [check for check in checks if check["call"].split("(")[0] in real]
-    for run in step["runs"]:
-        prints = run["prints"].strip()
-        quoted = len(prints) > 1 and prints[0] == prints[-1] and prints[0] in "'\""
-        typed = [line for line in run["typed"] if not re.match(r"(python3?|py) ", line)]
-        checks.append({"typed": typed, "prints": prints[1:-1].strip() if quoted else prints})
-    return checks
+    real = {tested(check) for check in checks if check["gives"] != "None"}
+    return [check for check in checks if tested(check) in real]
+
+
+def tidy_screen(screen: list[str]) -> list[str]:
+    """The lines of a sample screen, without the command that opens the program."""
+    lines = "\n".join(screen).replace("\\n", "\n").splitlines()
+    return [line.rstrip() for line in lines if line.strip() and not re.search(r"\b(python3?|py) \w+\.py\b", line)]
+
+
+def without_made_up(screen: list[str], about: str) -> list[str]:
+    """Take out lines such as "Travel: $0.00" when nobody typed or asked for travel. Small models add them to fill a list."""
+    known = " ".join([about, *(part for line in screen for part in TYPED.findall(line))]).lower()
+    return [line for line in screen if not (zero := ZERO.fullmatch(line)) or zero[1].lower() in known]
+
+
+def screen_checks(screen: list[str]) -> list[dict]:
+    """Type what is between < and >, and look for every other line."""
+    typed = [part.strip() for line in screen for part in TYPED.findall(line)]
+    printed = dict.fromkeys(line.strip() for line in screen if not TYPED.search(line) and re.search(r"\w", line))
+    return [{"typed": typed, "prints": line} for line in printed]
+
+
+def tested(check: dict) -> str:
+    """The function whose answer a check looks at."""
+    return check["call"].split(";")[-1].split("(")[0].strip()
+
+
+def is_value(text: str) -> bool:
+    try:
+        ast.literal_eval(text.strip())
+    except (ValueError, SyntaxError):
+        return False
+    return True
 
 
 def literal(text: str) -> str:
     """Put quotes around plain words. Anything that looks like a broken list or value is left for the Manager to correct."""
     text = {"true": "True", "false": "False", "null": "None"}.get(text.strip(), text.strip())
-    try:
-        ast.literal_eval(text)
-    except (ValueError, SyntaxError):
-        return text if BROKEN_VALUE.search(text) else repr(text)
-    return text
+    return text if is_value(text) or BROKEN_VALUE.search(text) else repr(text)
 
 
 def check_problem(check: dict) -> str | None:
@@ -147,21 +185,31 @@ def check_problem(check: dict) -> str | None:
             return '"prints" must be a short part of one line, such as the final answer.'
         return None
     try:
-        calls = [node for node in ast.walk(ast.parse(check["call"], mode="eval")) if isinstance(node, ast.Call)]
-    except SyntaxError:
+        code = ast.parse(check["call"])
+        calls = [node for node in ast.walk(code) if isinstance(node, ast.Call)] if isinstance(code.body[-1], ast.Expr) else []
+    except (SyntaxError, IndexError):
         calls = []
     if not calls:
         return f"{check['call']} is not a Python call, such as add(2, 3)."
     if not any(call.args or call.keywords for call in calls):
         return f"{check['call']} gives the function no values. Check a function that takes values, and ask questions only in main()."
-    try:
-        ast.literal_eval(check["gives"])
-    except (SyntaxError, ValueError):
+    if not is_value(check["gives"]):
         return f"{check['call']} can't give {check['gives']}, because that is not a Python value. Write text in quotes, such as 'done', and a list like [1, 2]."
     return None
 
 
-def step_problems(steps: list[dict]) -> list[str]:
+def check_problems(checks: list[dict]) -> list[str]:
+    """Say what is wrong with a step's checks. An empty list means they can be used."""
+    if not checks:
+        return ["It has no checks, so nobody could tell whether it works."]
+    problems, answers = [problem for check in checks if (problem := check_problem(check))], {}
+    for check in checks:
+        if "call" in check and answers.setdefault(check["call"], check["gives"]) != check["gives"]:
+            problems.append(f"{check['call']} can't give both {answers[check['call']]} and {check['gives']}. Every check starts fresh, so save or change things in the same check first.")
+    return problems
+
+
+def step_problems(steps: list[dict], checks: bool = True) -> list[str]:
     """Check a list of steps with plain code. Every step needs an agent, a goal, and a way to test it."""
     problems = []
     if not 1 <= len(steps) <= MOST_STEPS:
@@ -175,10 +223,18 @@ def step_problems(steps: list[dict]) -> list[str]:
         problems += [f"{where}: {problem}" for name in step["files"] if (problem := file_problem(name))]
         if not step["files"]:
             problems.append(f"{where} does not say which file to write.")
-        if not step["checks"]:
-            problems.append(f"{where} has no checks, so nobody could tell whether it works.")
-        problems += [f"{where}: {problem}" for check in step["checks"] if (problem := check_problem(check))]
+        if checks:
+            problems += [f"{where}: {problem}" for problem in check_problems(step["checks"])]
     return problems
+
+
+def usable(checks: list[dict]) -> list[dict]:
+    """Leave out checks that can't be used, and any that contradict one before them."""
+    kept, answers = [], {}
+    for check in checks:
+        if not check_problem(check) and ("prints" in check or answers.setdefault(check["call"], check["gives"]) == check["gives"]):
+            kept.append(check)
+    return kept
 
 
 def assign(steps: list[dict], existing: set[str]) -> list[dict]:
@@ -192,33 +248,69 @@ def assign(steps: list[dict], existing: set[str]) -> list[dict]:
     return assigned
 
 
-def draft_steps(ask: Callable, request: str, files: dict[str, str]) -> tuple[list[dict], list[str]]:
+def draft_steps(ask: Callable, request: str, files: dict[str, str], seed: int = 1) -> tuple[list[dict], list[str]]:
     """Ask for steps, let the model correct itself once, and return them with any problems that are left."""
     if files:
         request += f"\n\nThe project already has these files:\n{show(files)}"
     messages = [{"role": "system", "content": STEP_RULES}, {"role": "user", "content": request}]
     steps, problems = [], ["The Manager's reply was cut off or unreadable."]
-    for seed in (1, 2):
-        reply = ask(messages, seed=seed, schema=STEP_SHAPE)
+    for number in (seed, seed + 1):
+        reply = ask(messages, seed=number, schema=STEP_SHAPE)
         try:
-            steps = assign([tidy(step) for step in json.loads(reply.text)["steps"]], set(files))
-            problems = step_problems(steps)
+            safe = re.sub(r"\b\w+\.py\b", lambda name: name[0] if name[0] in files else safe_name(name[0]), reply.text)
+            steps = [{"title": step["title"].strip(), "agent": AGENTS[step["kind"]], "files": step["files"], "goal": step["goal"].strip(), "checks": []} for step in json.loads(safe)["steps"]]
+            steps = assign(steps, set(files))
+            problems = step_problems(steps, checks=False)
         except (json.JSONDecodeError, KeyError):
             pass
         if not problems:
-            break
+            # Small models get checks right more often when they write them for one step at a time.
+            steps = [with_checks(ask, step, steps[:place], files, seed) for place, step in enumerate(steps)]
+            return steps, step_problems(steps)
         messages += [{"role": "assistant", "content": reply.text}, {"role": "user", "content": "Correct these problems and send all the steps again:\n- " + "\n- ".join(problems)}]
-    if problems:
-        # One bad check should not waste a good step, as long as another check is left to test it.
-        steps = [{**step, "checks": [check for check in step["checks"] if not check_problem(check)]} for step in steps]
-        problems = step_problems(steps) if steps else problems
     return steps, problems
 
 
-def draft_checks(ask: Callable, problem: str, files: dict[str, str]) -> list[dict]:
-    """Turn a problem the player noticed into checks. Any that can't be used are left out."""
-    messages = [{"role": "system", "content": PROBLEM_RULES}, {"role": "user", "content": f"The problem: {problem}\n\nThe program:\n{show(files)}"}]
-    reply = ask(messages, schema=_object(**CHECK_SHAPES))
-    if reply.cut_off:
-        return []
-    return [check for check in tidy_checks(json.loads(reply.text)) if not check_problem(check)]
+def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, str], seed: int) -> dict:
+    """Add checks to a step. The step that makes the program gets a sample screen, and the others get calls."""
+    screen, checks, problems = [], [], []
+    program = ASKS.search(step["goal"])
+    about = step["goal"]
+    if program and before:
+        about += "\n\nIt uses these parts, which are finished:\n" + "\n".join(f"- {other['goal']}" for other in before)
+    if code := show({name: files[name] for name in step["files"] if name in files}):
+        about += f"\n\nThe code now:\n{code}"
+    for number in range(seed, seed + 3):
+        request = about + ("\n\nYour last answer could not be used:\n- " + "\n- ".join(problems) if problems else "")
+        if program:
+            screen = without_made_up(ask_for_screen(ask, request, number), about)
+            checks = screen_checks(screen)
+        else:
+            checks += [check for check in ask_for_calls(ask, request, number) if check not in checks]
+        problems, checks = check_problems(checks), usable(checks)
+        if not problems:
+            break
+    return step | {"checks": checks, "goal": "\n".join([step["goal"], "", SCREEN, *screen]) if screen else step["goal"]}
+
+
+def change_step(ask: Callable, steps: list[dict], number: int, change: str, files: dict[str, str], seed: int = 1) -> list[dict]:
+    """Add what the player says to one step, and write its checks again. The other steps stay as they are."""
+    before, step, after = steps[:number - 1], steps[number - 1], steps[number:]
+    goal = step["goal"].partition(f"\n\n{SCREEN}")[0]
+    return [*before, with_checks(ask, step | {"goal": f"{goal}\n\nChange this: {change}"}, before, files, seed), *after]
+
+
+def ask_for_calls(ask: Callable, request: str, seed: int) -> list[dict]:
+    reply = ask([{"role": "system", "content": CALL_RULES}, {"role": "user", "content": request}], seed=seed, schema=CALL_SHAPE)
+    return [] if reply.cut_off else tidy_calls(json.loads(reply.text)["calls"])
+
+
+def ask_for_screen(ask: Callable, request: str, seed: int) -> list[str]:
+    reply = ask([{"role": "system", "content": SCREEN_RULES}, {"role": "user", "content": request}], seed=seed, schema=SCREEN_SHAPE)
+    return [] if reply.cut_off else tidy_screen(json.loads(reply.text)["screen"])
+
+
+def draft_checks(ask: Callable, problem: str, files: dict[str, str], program: bool, seed: int = 1) -> list[dict]:
+    """Turn a problem the player noticed into checks that show how it must work. Any that can't be used are left out."""
+    request = f"Someone tried this and found a problem: {problem}\n\nShow how it must work once that is fixed. Keep everything else the way the code does it now.\n\nThe code now, which is wrong:\n{show(files)}"
+    return usable(screen_checks(ask_for_screen(ask, request, seed)) if program else ask_for_calls(ask, request, seed))

@@ -13,11 +13,19 @@ class Refused(Exception):
     """Something can't be done. The message is written for the player."""
 
 
+PART_OF_PYTHON = {module.lower() for module in sys.stdlib_module_names}
+
+
+def safe_name(name: str) -> str:
+    """A file called math.py would hide Python's own math, so call it my_math.py."""
+    return f"my_{name}" if name.removesuffix(".py").lower() in PART_OF_PYTHON else name
+
+
 def file_problem(name: str) -> str | None:
     """Say what is wrong with a file name an agent wants to use, or None if it is fine."""
     if not re.fullmatch(r"[A-Za-z_]\w*\.py", name, re.ASCII):
         return f"{name!r} is not a plain Python file name, such as game.py."
-    if name.removesuffix(".py").lower() in {module.lower() for module in sys.stdlib_module_names}:
+    if safe_name(name) != name:
         return f"{name} has the same name as a part of Python, which would break imports."
     return None
 
