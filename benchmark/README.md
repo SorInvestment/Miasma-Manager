@@ -59,7 +59,7 @@ Chosen to fit in 16 GB of RAM without a GPU, and to be different from each other
 | Model | Download | Why it is included |
 |---|---|---|
 | `qwen2.5-coder:7b` | 4.7 GB | Built for coding |
-| `qwen3.5:4b` | 3.4 GB | Smaller general model |
+| `qwen3.5:4b` | 3.3 GB | Smaller general model |
 | `granite4:tiny-h` | 4.2 GB | Mixture of experts, so it runs fast on a CPU |
 
 To test others, use `--models name1 name2`.
