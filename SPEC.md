@@ -224,7 +224,7 @@ Small models sometimes say they made a change they did not make. In the pilot be
 | Engine | Python | Matches the language users learn |
 | Models | Ollama | Handles downloads, quantization, and hardware support |
 | Office computer | Local web UI | Works alone if the 3D office is off or not finished |
-| 3D office | Three.js with React Three Fiber | Runs in the browser and shares code with the computer screens |
+| 3D office | Three.js | Runs in the browser and shares code with the computer screens |
 | Characters and furniture | Free low-poly models with licenses that allow reuse | Fast to draw and no custom art needed |
 | Progress data | SQLite | One local file, no server |
 | Undo and history | Git | Reliable, and teaches a real tool |

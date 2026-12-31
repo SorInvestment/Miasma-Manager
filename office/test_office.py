@@ -1,0 +1,59 @@
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from unittest.mock import patch
+
+from . import __main__ as office
+
+
+class Server(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = office.make_server(0, "secret")
+        cls.address = f"http://127.0.0.1:{cls.server.server_port}"
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def post(self, path, token="secret", body=b"{}"):
+        request = urllib.request.Request(self.address + path, body, {"X-Token": token})
+        try:
+            with urllib.request.urlopen(request) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, error.read()
+
+    def test_only_this_computer_can_connect(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_files_have_the_right_type(self):
+        for name, kind in (("", "text/html"), ("main.js", "text/javascript"), ("style.css", "text/css")):
+            with urllib.request.urlopen(f"{self.address}/{name}") as response:
+                self.assertTrue(response.headers["Content-Type"].startswith(kind), name)
+
+    def test_token_is_required(self):
+        with patch.object(office, "call") as call:
+            self.assertEqual(self.post("/api/models", token="wrong")[0], 403)
+            self.assertEqual(self.post("/api/speed", token="")[0], 403)
+            call.assert_not_called()
+
+    def test_models_and_speed(self):
+        with patch.object(office, "call", return_value={"models": [{"name": "b"}, {"name": "a"}]}):
+            self.assertEqual(self.post("/api/models"), (200, b'{"models": ["a", "b"]}'))
+        with patch.object(office, "call", return_value={"eval_count": 120, "eval_duration": 20 * 10**9}):
+            self.assertEqual(self.post("/api/speed", body=b'{"model": "a"}'), (200, b'{"tokens": 120, "tokens_per_second": 6.0}'))
+
+    def test_ollama_closed(self):
+        with patch.object(office, "call", side_effect=urllib.error.URLError("refused")):
+            status, body = self.post("/api/models")
+        self.assertEqual(status, 502)
+        self.assertIn(b"Open the Ollama app", body)
+
+
+if __name__ == "__main__":
+    unittest.main()
