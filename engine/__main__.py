@@ -65,6 +65,8 @@ def show_report(task: dict) -> None:
     for number, (check, name) in enumerate(zip(report["checks"], shorten([check["name"] for check in report["checks"]])), start=1):
         if check.get("outdated"):
             print(f"  left out: {check['name']}  (from an earlier step, and it failed before this change too)")
+        if check.get("replaced") == task["id"]:
+            print(f"  replaced: {check['name']}  (from an earlier step)")
         if check["earlier"] and not check["problem"]:
             continue
         print(f"  {'FAIL' if check['problem'] else 'pass'} {number}. {check['name'] + '  (from an earlier step)' if check['earlier'] else name}")
@@ -72,7 +74,9 @@ def show_report(task: dict) -> None:
             print("       " + check["problem"].replace("\n", "\n       "))
         if check["screen"] and check["screen"] not in screens[number:]:
             print("\n       What the screen showed. What was typed is between < and >.\n         " + check["screen"].replace("\n", "\n         ") + "\n")
-    if still := sum(check["earlier"] and not check["problem"] and not check.get("outdated") for check in report["checks"]):
+            if check.get("was"):
+                print("       What it showed before this change.\n         " + check["was"].replace("\n", "\n         ") + "\n")
+    if still := sum(check["earlier"] and not (check["problem"] or check.get("outdated") or check.get("replaced")) for check in report["checks"]):
         print(f"  pass {still} more from earlier steps")
     if report["untested"]:
         print(f"Not tested by any check: {', '.join(report['untested'])}")
@@ -164,16 +168,22 @@ def decide(engine: Engine, task: dict) -> None:
         elif answer:
             send_back(engine, task, answer)
         return
-    if suspects := task["report"]["suspects"]:
-        print(f"\nFailed every time: {', '.join(map(str, suspects))}. Work out the answer yourself, because the check may be the mistake.")
-    print("\nThe agent could not get this right. You can type:\n  smaller   split it into smaller tasks\n  again     let the agent try again\n"
-          "  wrong 1   remove check 1, if it is wrong or out of date\n  skip      leave this out\nOr say what to do differently.")
+    if task["report"].get("asks"):
+        choices = {"new": engine.replace, "old": engine.again, "skip": engine.skip}
+        print("\nSomething from an earlier step is different now. That can be what you want, or a mistake. You can type:\n  new       the new way is right, so the old checks stop counting\n"
+              "  old       the old way is right, so the agent tries again\n  skip      leave this out\nOr say what to do instead, which also keeps the old way.")
+    else:
+        choices = {"smaller": engine.smaller, "again": engine.again, "skip": engine.skip}
+        if suspects := task["report"]["suspects"]:
+            print(f"\nFailed every time: {', '.join(map(str, suspects))}. Work out the answer yourself, because the check may be the mistake.")
+        print("\nThe agent could not get this right. You can type:\n  smaller   split it into smaller tasks\n  again     let the agent try again\n"
+              "  wrong 1   remove check 1, if it is wrong or out of date\n  skip      leave this out\nOr say what to do differently.")
     answer = input("> ").strip()
     wrong = re.fullmatch(r"wrong (\d+)", answer.lower())
     if wrong:
         engine.drop_check(task["id"], int(wrong[1]) - 1)
-    elif answer.lower() in ("smaller", "again", "skip"):
-        getattr(engine, answer.lower())(task["id"])
+    elif answer.lower() in choices:
+        choices[answer.lower()](task["id"])
     elif answer:
         engine.reject(task["id"], answer)  # The checks that fail now will prove the fix.
 

@@ -28,7 +28,7 @@ Tell the Manager your idea, or open **Build** on the office computer. Small prog
 2. **Read the steps.** Each one shows the checks, or a sample of the screen, that decide whether it is done. The AI worked them out and can be wrong, so look for mistakes. You can correct them yourself, ask the Manager to change a step, or leave a step out.
 3. **Allow the project to run code.** You are asked once for each project. The code runs with your own permissions, not in a sandbox, and is stopped if it takes too long.
 4. **Read along, or walk away.** One agent works at a time, and you can stop it. The work goes on if you close the page, as long as the terminal window stays open.
-5. **Decide.** You see what the checks found, then the exact change, then what the agent says about it. Try the program before you accept anything. If it is different every time, such as a dice game, the check only proves that it runs without an error, so whether it is right is up to you. If something is wrong, say so. The Manager turns it into a check that has to fail first, so the fix can be proven. You can also write that check yourself.
+5. **Decide.** You see what the checks found, then the exact change, then what the agent says about it. Try the program before you accept anything. If it is different every time, such as a dice game, the check only proves that it runs without an error, so whether it is right is up to you. If a step changes something from an earlier one, you see both side by side and say which way is right. If something is wrong, say so. The Manager turns it into a check that has to fail first, so the fix can be proven. You can also write that check yourself.
 
 What you see in the office is real:
 

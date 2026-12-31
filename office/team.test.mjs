@@ -5,6 +5,7 @@ import { agentSays, managerSays, news, now, openTask, reviewerSays, roadmap, sta
 
 const IDLE = { builder: "idle", fixer: "idle", upgrader: "idle", manager: "idle", reviewer: "idle" };
 const PASSED = { verdict: "passed", checks: [{ name: "a", problem: null }], still: 1 };
+const ASKS = { verdict: "failed", asks: true, checks: [{ name: "a", problem: "no", earlier: true }], still: 1 };
 const task = (state, changes) => ({ id: 1, title: "Add", agent: "builder", state, draft: null, report: PASSED, ...changes });
 const team = (project, busy = null) => ({ busy, open: { title: "Calc", plan: "x", approved: true, allowed: true, draft: null, tasks: [], people: IDLE, history: [{ who: "Builder", text: "Started: Add" }], ...project } });
 const text = (project) => now(team(project))?.text;
@@ -19,6 +20,7 @@ test("the player always knows what is next in a project", () => {
   assert.equal(text({ tasks: [task("done"), task("waiting", { title: "Ask" })] }), "Start the next step: Ask");
   assert.equal(text({ tasks: [task("needs you")] }), "Read the Builder's change");
   assert.equal(text({ tasks: [task("stopped", { agent: "fixer" })] }), "The Fixer is stuck and needs your help");
+  assert.equal(text({ tasks: [task("stopped", { report: ASKS })] }), "Decide whether the new way is right");
   assert.equal(text({ tasks: [task("needs you", { draft: { why: "x" } })] }), "Read the new check");
   assert.equal(text({ tasks: ["done", "kept", "rejected", "skipped", "undone"].map((state) => task(state)) }), undefined);
 });
@@ -53,6 +55,7 @@ test("a verdict never says more than the checks do", () => {
   assert.equal(verdict({ verdict: "not tested", checks: [], still: 0 }), "Not tested. This step has no checks.");
   assert.equal(verdict({ verdict: "failed", checks: [], still: 0 }), "It did not pass.");
   assert.equal(verdict({ ...PASSED, verdict: "failed" }), "It did not pass.");
+  assert.equal(verdict({ ...PASSED, checks: [...PASSED.checks, { outdated: true }, { replaced: 2 }] }), "Both checks passed.");
 });
 
 test("the Manager talks about the real project", () => {
@@ -75,6 +78,7 @@ test("an agent talks about its own step", () => {
   assert.match(says("builder", "working", [task("working")]), /working on this step: Add/);
   assert.match(says("builder", "needs you", [task("needs you")]), /finished this step: Add/);
   assert.match(says("builder", "needs you", [task("stopped")]), /stuck on this step: Add/);
+  assert.match(says("builder", "needs you", [task("stopped", { report: ASKS })]), /finished this step: Add\. But something .* Is that right\?/);
   assert.match(says("upgrader", "waiting", [task("needs you"), task("waiting", { agent: "upgrader", title: "Menu" })]), /waiting for my turn. My next step is: Menu/);
 });
 
@@ -84,6 +88,7 @@ test("the Reviewer only talks about work it has tested", () => {
   assert.equal(says([]), null);
   assert.equal(says([task("waiting", { report: null })]), null);
   assert.match(says([task("needs you")]).say, /I tested the Builder's work. Both checks passed. Read the change yourself/);
+  assert.match(says([task("stopped", { report: ASKS })]).say, /^I tested the Builder's work\. Something from an earlier step is different now/);
   assert.match(says([task("in review", { report: null })]).say, /testing the Builder's work now/);
 });
 

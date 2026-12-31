@@ -15,7 +15,7 @@ from engine.runner import NOTHING_LEFT
 
 ANYTIME = ("look", "agent", "stop")
 IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out")
-CHOICES = ("accept", "reject", "again", "skip", "smaller")
+CHOICES = ("accept", "reject", "again", "replace", "skip", "smaller")
 OPEN = ("waiting", "needs you", "stopped")
 
 
@@ -211,7 +211,7 @@ class Team:
             "problems": plan_problems(plan) if plan else [],
             "draft": {"problems": draft["problems"], "steps": [readable(step, plan) for step in draft["steps"]]} if draft else None,
             "tasks": [
-                {**{key: task[key] for key in ("id", "state", "note", "tries")}, **readable(task, plan), "report": task["report"] and read_report(task["report"]),
+                {**{key: task[key] for key in ("id", "state", "note", "tries")}, **readable(task, plan), "report": task["report"] and read_report(task),
                  "draft": task["draft"] and {"why": task["draft"]["why"], "checks": in_words(task["draft"]["checks"])}}
                 for task in tasks
             ],
@@ -238,12 +238,23 @@ def readable(step: dict, plan: str) -> dict:
     return {"title": step["title"], "agent": step["agent"], "files": step["files"], "goal": goal, "screen": screen, "differs": differs, "checks": in_words(step["checks"])}
 
 
-def read_report(report: dict) -> dict:
+def read_report(task: dict) -> dict:
     """A review the way the player reads it. Checks from earlier steps that still pass are only counted."""
+    report = task["report"]
     names = shorten([check["name"] for check in report["checks"]])
     checks = [
         {**check, "number": number, "name": check["name"] if check["earlier"] else names[number], "suspect": number + 1 in report.get("suspects", [])}
         for number, check in enumerate(report["checks"])
     ]
-    shown = [check for check in checks if check["problem"] or not check["earlier"] or check.get("outdated")]
-    return {**report, "checks": shown, "still": len(checks) - len(shown)}
+    still = [check for check in checks if check["earlier"] and not (check["problem"] or check.get("outdated") or check.get("replaced"))]
+    shown = [check for check in checks if check not in still and check.get("replaced") in (None, task["id"])]
+    return {**report, "checks": shown, "still": len(still), "sides": sides(report["checks"]) if report.get("asks") else []}
+
+
+def sides(checks: list[dict]) -> list[dict]:
+    """What earlier steps did before, next to what they do now. Checks of one screen share it, and all calls fit on one."""
+    failed = [check for check in checks if check["problem"]]
+    pairs = list(dict.fromkeys((check["was"], check["now"]) for check in failed if check["screen"]))
+    if calls := [(check["was"], check["now"]) for check in failed if not check["screen"]]:
+        pairs.append(["\n".join(lines) for lines in zip(*calls)])
+    return [{"was": was.replace(NOTHING_LEFT, ""), "now": now.replace(NOTHING_LEFT, "")} for was, now in pairs]

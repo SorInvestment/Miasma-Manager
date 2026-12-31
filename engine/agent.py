@@ -27,11 +27,11 @@ LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.py[\W_]*", re.IGNORECAS
 LONGEST_ERROR = 1500
 
 
-def task_messages(task: dict, files: dict[str, str], problems: list[str]) -> list[dict]:
+def task_messages(task: dict, files: dict[str, str], problems: list[str], settled: list[str]) -> list[dict]:
     parts = [f"Task: {task['title']}\n\n{task['goal']}", f"Change only: {', '.join(task['files'])}"]
-    if task["checks"]:
+    if names := [*map(describe, task["checks"]), *settled]:
         order = " Calls run in this order, and files saved by one are still there for the next." if any("call" in check for check in task["checks"]) else ""
-        parts.append(f"These checks must pass.{order}\n" + "\n".join(f"- {name}" for name in shorten(list(map(describe, task["checks"])))))
+        parts.append(f"These checks must pass.{order}\n" + "\n".join(f"- {name}" for name in shorten(names)))
     if any("picks" in check for check in task["checks"]):
         parts.append("Pick numbers with random.randint(first, last), and anything else with random.choice(options). Then a check can decide what the computer picks. Never print a line such as (The computer picks 2.)")
         parts.append("The sample screen is only an example, and its results can be wrong. Ask the same questions, and work out the right results." if open_ended(task) else "Keep what it picks in the same order.")

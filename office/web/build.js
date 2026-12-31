@@ -71,13 +71,16 @@ function askFor(question, action, job, className = 'plain', text = null) {
 
 const PICKS = /^\(The computer picks .+\)$/im;
 
-/** A program's screen. What a person types is marked with < and >, so color it instead. What the computer picks is only there to read. */
-function screen(text) {
-  const box = el('pre', '', { className: 'dark' });
-  box.append(...text.split(/(<[^<>\n]*>|^\(The computer picks .+\)$)/im).map((part) => {
-    if (/^<.*>$/.test(part)) return el('span', part.slice(1, -1) || '(just Enter)', { className: 'typed' });
-    return PICKS.test(part) ? el('span', part, { className: 'aside' }) : part;
-  }));
+/** What a person types is marked with < and >, so color it instead. What the computer picks is only there to read. */
+const colored = (text) => text.split(/(<[^<>\n]*>|^\(The computer picks .+\)$)/im).map((part) => {
+  if (/^<.*>$/.test(part)) return el('span', part.slice(1, -1) || '(just Enter)', { className: 'typed' });
+  return PICKS.test(part) ? el('span', part, { className: 'aside' }) : part;
+});
+
+/** A program's screen. Next to another one, the lines that the other doesn't have stand out. */
+function screen(text, other = text) {
+  const box = el('pre', '', { className: 'dark' }), same = other.split('\n');
+  text.split('\n').forEach((line, i) => box.append(i ? '\n' : '', ...(same.includes(line) ? colored(line) : [group('mark', '', ...colored(line))])));
   return box;
 }
 
@@ -150,12 +153,13 @@ function review(task, wrong) {
   const { report } = task, who = NAMES[task.agent], parts = [el('h4', `Reviewer: ${verdict(report)}`)];
   const rows = report.checks.map((check, i) => {
     const from = check.outdated ? ' (from an earlier step). It failed before this change too.' : check.earlier ? ' (from an earlier step)' : '';
-    const item = group('li', check.outdated ? '' : check.problem ? 'failed' : 'passed', el('b', check.outdated ? 'Left out' : check.problem ? 'Failed' : 'Passed'), el('span', `${check.name}${from}`));
+    const word = check.outdated ? 'Left out' : check.replaced ? 'Replaced' : check.problem ? 'Failed' : 'Passed';
+    const item = group('li', check.problem ? 'failed' : '', el('b', word), el('span', `${check.name}${from}`));
     if (check.problem) item.append(el('pre', check.problem));
     if (check.screen && !check.problem) item.append(el('p', 'This is what it showed. It is different every time, so only you can say whether it is right.'));
     // Checks of one screen share the picture, so show it once.
     if (check.screen && !report.checks.slice(i + 1).some((next) => next.screen === check.screen)) item.append(screen(check.screen));
-    if (check.problem && wrong) item.append(row(button('This check is wrong. Remove it', () => tell('wrong', { task: task.id, check: check.number }), 'plain')));
+    if (check.problem && wrong) item.append(row(button(`This check is ${check.earlier ? 'out of date' : 'wrong'}. Remove it`, () => tell('wrong', { task: task.id, check: check.number }), 'plain')));
     return item;
   });
   if (report.still) rows.push(group('li', 'passed', el('b', 'Passed'), el('span', `${report.still} more from earlier steps`)));
@@ -279,6 +283,23 @@ function decide(task) {
   ];
 }
 
+/** A step can change what worked before. That can be on purpose, so the player decides which way is right. */
+function question(task) {
+  const who = NAMES[task.agent], { report } = task, pick = (choice) => () => tell('decide', { task: task.id, choice });
+  const side = (title, text, other) => group('figure', '', el('figcaption', title), screen(text, other));
+  const passed = report.checks.some((check) => !check.earlier) ? ', and it passes its own checks' : '';
+  return [
+    el('h4', 'Is the new way right?'),
+    el('p', `The ${who} finished this step${passed}: ${task.title}`),
+    el('p', `But something from an earlier step is different now. That can be what you want, or a mistake. If you keep the old way, the ${who} tries again.`),
+    ...(report.again ? [el('p', `The ${who} already tried again, and it is still different.`, { className: 'warning' })] : []),
+    ...report.sides.map(({ was, now }) => group('div', 'sides', side('Before', was, now), side('Now', now, was))),
+    ...(project().program ? trying() : []), ...changed(report, who),
+    choices(button('The new way is right', pick('replace')), button('Keep the old way', pick('again')), careful('Skip this step', 'Really skip it?', pick('skip'))),
+    askFor('Or keep the old way, and say what to do instead', 'Send it back', (text) => tell('problem', { task: task.id, text })),
+  ];
+}
+
 /** Without a check for it, nobody would notice if the agent only said that it fixed the problem. */
 function proof(task) {
   const { why, checks } = task.draft, said = el('p', `You said: ${why}`, { className: 'goal' });
@@ -321,6 +342,7 @@ function view() {
   const looking = open.tasks.find((task) => task.id === chosen), task = openTask(open);
   if (looking) return earlier(looking);
   if (task?.draft) return proof(task);
+  if (task?.state === 'stopped' && task.report.asks) return question(task);
   if (task && task.state !== 'waiting') return decide(task);
   if (task) return open.allowed ? ready(task) : permission();
   if (open.draft) return steps(open.draft);

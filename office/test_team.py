@@ -176,6 +176,32 @@ class Flow(TeamCase):
         self.do("problem", task=1, text="put b first")
         self.assertEqual((self.states(), self.project["tasks"][0]["note"]), (["needs you"], "put b first"))
 
+    def test_the_player_says_which_way_is_right(self) -> None:
+        menu = 'def add(a, b):\n    return a + b\n\n\nif __name__ == "__main__":\n    choice = input("Choose: ")\n    print(add(1, 1) if choice == "1" else f"{choice} is not an option.\\nBye.")\n    input("Press Enter.")\n'
+        larger = menu.replace("a + b", "a + b + 1").replace("    print(", '    if choice == "2":\n        choice = input("Which one? ")\n    print(')
+        steps = [ADD | {"checks": [*ADD["checks"], *({"typed": ["2"], "prints": line} for line in ("2 is not an option.", "Bye.")), {"typed": ["3"], "prints": "3 is not an option."}]},
+                 ADD | {"title": "Ask twice", "checks": [{"typed": ["2", "1"], "prints": "3"}]}]
+        self.built(answer(menu), answer(larger), steps=steps)
+        self.do("decide", task=1, choice="accept")
+        report = self.project["tasks"][1]["report"]
+        self.assertEqual((self.states(), report["asks"], report["still"], self.project["people"]["upgrader"]), (["done", "stopped"], True, 1, "needs you"))
+        self.assertEqual(report["sides"], [
+            {"was": "Choose: <2>\n2 is not an option.\nBye.\nPress Enter.", "now": "Choose: <2>\nWhich one? "},
+            {"was": "add(2, 3) gives 5\nadd(0, 0) gives 0", "now": "add(2, 3) gives 6\nadd(0, 0) gives 1"},
+        ])
+        self.model.replies = [answer(larger)]
+        self.do("decide", task=2, choice="again")  # The agent goes on by itself.
+        self.assertEqual((self.states(), self.project["tasks"][1]["tries"], self.project["tasks"][1]["report"]["again"]), (["done", "stopped"], 2, True))
+        self.do("decide", task=2, choice="replace")
+        report = self.project["tasks"][1]["report"]
+        self.assertEqual((self.states(), [bool(check["replaced"]) for check in report["checks"]], report["still"], report["sides"]), (["done", "needs you"], [False, True, True, True, True], 1, []))
+        self.assertEqual({check["screen"] for check in report["checks"]}, {""})
+        self.do("decide", task=2, choice="accept")
+        self.team.engine.queue("calc", **ADD | {"checks": [{"call": "add(1, 1)", "gives": "3"}]})
+        self.do("work")
+        report = self.project["tasks"][2]["report"]
+        self.assertEqual(([check["name"] for check in report["checks"]], report["still"]), (["add(1, 1) gives 3"], 2))
+
     def test_only_real_choices_work(self) -> None:
         team = self.built(answer(GOOD))
         for action, body in (("decide", {"task": 1, "choice": "undo"}), ("run", {}), ("__init__", {}), ("status", {}), ("open", {"project": "other"}), ("change", {"step": 1, "text": "x"})):

@@ -23,6 +23,7 @@ from .project import Project, Refused
 PLAN = "## Goal\nAdd numbers.\n\n## Features\n- Adds\n- Prints\n- Asks\n\n## Done when\n- it adds\n- zero works\n- it prints"
 GOOD = "def add(a, b):\n    return a + b\n"
 BAD = "def add(a, b):\n    return a - b\n"
+MORE = "def add(a, b):\n    return a + b + 1\n"
 ADD = {"title": "Add two numbers", "agent": "builder", "files": ["calc.py"], "goal": "Write add(a, b).", "checks": [{"call": "add(2, 3)", "gives": "5"}, {"call": "add(0, 0)", "gives": "0"}]}
 MAIN = {"title": "Ask for two numbers", "agent": "upgrader", "files": ["calc.py"], "goal": "Add main().", "checks": [{"typed": ["2", "3"], "prints": "Total: 5"}]}
 PROGRAM = GOOD + "\n\nif __name__ == \"__main__\":\n    print(\"Total:\", add(int(input()), int(input())))\n"
@@ -631,15 +632,96 @@ class Building(EngineCase):
         self.assertEqual((engine.task(1)["state"], engine.task(1)["report"]["verdict"]), ("needs you", "passed"))
         self.assertTrue(engine.task(1)["goal"].endswith("First: <2>\nSecond: <3>\nTotal: 5"))
 
-    def test_the_player_can_retire_a_check_from_an_earlier_step(self) -> None:
+    def test_the_player_decides_when_a_step_changes_what_worked_before(self) -> None:
+        engine = self.ready(answer(GOOD), steps=[ADD, ADD | {"title": "Add one more", "checks": [{"call": "add(2, 3)", "gives": "6"}]}])
+        engine.accept(engine.work("calc")["id"])
+        self.model.replies = [answer(MORE)]
+        task = engine.work("calc")
+        self.assertEqual((task["state"], task["report"]["asks"], task["tries"], self.model.replies), ("stopped", True, 1, []))
+        self.assertEqual([(row["was"], row["now"]) for row in task["report"]["checks"]], [(None, None), ("add(2, 3) gives 5", "add(2, 3) gives 6"), ("add(0, 0) gives 0", "add(0, 0) gives 1")])
+        engine.replace(2)
+        task = engine.task(2)
+        self.assertEqual((task["state"], task["report"]["verdict"], [row["replaced"] for row in task["report"]["checks"]]), ("needs you", "passed", [None, 2, 2]))
+        self.assertEqual(self.heard[-1]["text"], "You said the new way is right. This step replaces: add(2, 3) gives 5; add(0, 0) gives 0")
+        with self.assertRaises(Refused):
+            engine.replace(2)
+        engine.accept(2)
+        self.assertEqual((engine.task(2)["state"], engine.code("calc").files()), ("done", {"calc.py": MORE}))
+
+    def test_a_replaced_check_counts_again_after_an_undo(self) -> None:
         engine = self.ready(answer(GOOD), steps=[ADD, ADD | {"checks": [{"call": "add(2, 3)", "gives": "6"}]}])
         engine.accept(engine.work("calc")["id"])
-        self.model.replies = [answer("def add(a, b):\n    return a + b + 1\n")] * 4
+        self.model.replies = [answer(MORE)]
         engine.work("calc")
-        self.assertEqual([(row["name"], bool(row["problem"])) for row in engine.task(2)["report"]["checks"]], [("add(2, 3) gives 6", False), ("add(2, 3) gives 5", True), ("add(0, 0) gives 0", True)])
+        engine.replace(2)
+        engine.accept(2)
+        later = ADD | {"checks": [{"call": "add(1, 1)", "gives": "3"}]}
+        engine.approve_steps("calc", [later])
+        self.assertEqual((engine.work("calc")["report"]["verdict"], [row["replaced"] for row in engine.task(3)["report"]["checks"]]), ("passed", [None, 2, 2, None]))
+        engine.skip(3)
+        engine.undo("calc")
+        self.model.replies = [answer(MORE)]
+        engine.approve_steps("calc", [later])
+        task = engine.work("calc")
+        self.assertEqual((task["report"]["asks"], [bool(row["problem"]) for row in task["report"]["checks"]]), (True, [False, True, True]))
+
+    def test_keeping_the_old_way_starts_over_from_the_old_code(self) -> None:
+        engine = self.ready(answer(GOOD), steps=[ADD, ADD | {"title": "Double it", "checks": [{"call": "double(2)", "gives": "4"}]}])
+        engine.accept(engine.work("calc")["id"])
+        double = "\n\ndef double(a):\n    return add(a, a)\n"
+        seven, eight, other = (answer(GOOD.replace("a + b", slip) + double) for slip in ("a + b or 7", "a + b or 8", "a + min(a, b)"))
+        self.model.replies = [seven, KeyboardInterrupt(), eight, other, answer(GOOD + double)]
+        self.assertFalse(engine.work("calc")["report"]["again"])
+        engine.again(2)
+        self.assertEqual(self.heard[-1]["text"], "You said the old way is right.")
+        with self.assertRaises(KeyboardInterrupt):
+            engine.work("calc")
+        # First the same thing is different again, then something else.
+        for changed, again in (("add(0, 0) gives 0", True), ("add(2, 3) gives 5", False)):
+            report, request = engine.work("calc")["report"], self.model.asked[-1]["messages"][-1]["content"]
+            self.assertIn("- double(2) gives 4\n- add(0, 0) gives 0\n", request)
+            self.assertIn(f"```python\n{GOOD}```", request)
+            self.assertEqual((report["asks"], report["again"], [row["name"] for row in report["checks"] if row["problem"]]), (True, again, [changed]))
+            engine.again(2)
+        self.assertEqual(engine.work("calc")["state"], "needs you")
+
+    def test_an_agent_is_not_told_that_a_change_is_a_mistake(self) -> None:
+        engine = self.ready(answer(GOOD), steps=[ADD, ADD | {"checks": [{"call": "add(2, 3)", "gives": "6"}]}])
+        engine.accept(engine.work("calc")["id"])
+        self.model.replies = [answer(MORE.replace("1", "2")), answer(MORE)]
+        task = engine.work("calc")
+        self.assertEqual((task["state"], task["tries"], task["report"]["asks"]), ("stopped", 2, True))
+        self.assertEqual(re.findall(r"add\(.*", self.model.asked[-1]["messages"][-1]["content"]), ["add(2, 3) gave 7, but it should give 6."])
+
+    def test_only_a_finished_answer_can_change_what_worked_before(self) -> None:
+        engine = self.ready(answer(GOOD))
+        engine.accept(engine.work("calc")["id"])
+        engine.queue("calc", **ADD | {"checks": []})
+        self.model.replies = [Reply(answer(MORE), cut_off=True), answer(MORE)]
+        task = engine.work("calc")
+        self.assertEqual((task["state"], task["tries"], task["report"]["asks"]), ("stopped", 2, True))
+        engine.replace(2)
+        report = engine.task(2)["report"]
+        self.assertEqual((engine.task(2)["state"], report["verdict"], report["untested"]), ("needs you", "not tested", ["calc.py: add"]))
+        engine.accept(2)
+        engine.queue("calc", **ADD | {"checks": [{"call": "add(1, 1)", "gives": "3"}]})
+        report = engine.work("calc")["report"]
+        self.assertEqual((engine.task(2)["state"], report["verdict"], [row["replaced"] for row in report["checks"]]), ("kept", "passed", [None, 2, 2]))
+
+    def test_the_player_can_retire_a_check_from_an_earlier_step(self) -> None:
+        engine = self.ready(answer(GOOD), steps=[ADD, ADD | {"checks": [{"call": "add(2, 3)", "gives": "6"}, {"call": "add(1, 1)", "gives": "9"}]}])
+        engine.accept(engine.work("calc")["id"])
+        self.model.replies = [answer(MORE)] * 4
+        report = engine.work("calc")["report"]
+        self.assertEqual(([(row["name"], bool(row["problem"])) for row in report["checks"]], report["asks"]),
+                         ([("add(2, 3) gives 6", False), ("add(1, 1) gives 9", True), ("add(2, 3) gives 5", True), ("add(0, 0) gives 0", True)], False))
+        with self.assertRaises(Refused):
+            engine.replace(2)
+        engine.drop_check(2, 2)
+        engine.drop_check(2, 3)
+        self.assertEqual((engine.task(2)["state"], [check["replaced_by"] for check in engine.task(1)["checks"]]), ("stopped", [2, 2]))
         engine.drop_check(2, 1)
-        engine.drop_check(2, 1)
-        self.assertEqual((engine.task(2)["state"], engine.task(1)["checks"]), ("needs you", []))
+        self.assertEqual(engine.task(2)["state"], "needs you")
         with self.assertRaises(Refused):
             engine.drop_check(2, 0)
         engine.accept(2)
@@ -682,10 +764,10 @@ class Building(EngineCase):
     def test_later_work_cannot_break_earlier_work(self) -> None:
         engine = self.ready(answer(GOOD), steps=[ADD, MAIN])
         engine.accept(engine.work("calc")["id"])
-        self.model.replies = [answer(PROGRAM.replace("a + b", "5")), answer(PROGRAM)]
+        self.model.replies = [answer(PROGRAM.replace("a + b", "a + b + 0 // a")), answer(PROGRAM)]
         task = engine.work("calc")
         self.assertEqual((task["report"]["verdict"], task["report"]["fixes"]), ("passed", 1))
-        self.assertIn("This worked before and is broken now. add(0, 0) gave 5", self.model.asked[2]["messages"][-1]["content"])
+        self.assertRegex(self.model.asked[2]["messages"][-1]["content"], r"(?s)This worked before and is broken now\. .*ZeroDivisionError")
 
     def test_nobody_is_blamed_for_a_check_that_failed_before(self) -> None:
         engine = self.ready(answer(GOOD), steps=[ADD, MAIN])
@@ -790,15 +872,15 @@ class Building(EngineCase):
 
     def test_an_agent_gets_the_line_that_imports_finished_parts(self) -> None:
         files = {"calc.py": GOOD + "\n\nclass Total:\n    pass\n", "main.py": PROGRAM, "notes.py": "x = 1\n", "odd.py": "def ("}
-        request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, files, [])[1]["content"]
+        request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, files, [], [])[1]["content"]
         self.assertIn("don't copy anything from them.\n\nImport what you need from them, like this:\nfrom calc import add, Total\n\nFILE: calc.py", request)
-        request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, {"main.py": PROGRAM}, [])[1]["content"]
+        request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, {"main.py": PROGRAM}, [], [])[1]["content"]
         self.assertIn("don't copy anything from them.\n\nFILE: main.py", request)
 
     def test_an_agent_is_told_how_the_computer_has_to_pick(self) -> None:
         check = {"typed": ["2", "3"], "prints": "Total: 5"}
         for checks, told in ((check, (False, False, False)), (check | {"picks": ["40"]}, (True, True, False)), (check | {"picks": [], "prints": ""}, (True, False, True))):
-            request = agent.task_messages(MAIN | {"note": "", "checks": [checks]}, {}, [])[1]["content"]
+            request = agent.task_messages(MAIN | {"note": "", "checks": [checks]}, {}, [], [])[1]["content"]
             self.assertEqual(("Pick numbers with random.randint" in request, "in the same order" in request, "is only an example" in request), told)
 
     def test_a_problem_the_player_finds_becomes_a_check(self) -> None:
@@ -1091,11 +1173,18 @@ class Checks(unittest.TestCase):
         checks = [{"files": ["calc.py"], "typed": ["Sam"], "prints": text} for text in ("Hi Sam", "Bye", "<Sam>", "See you")]
         results = review.run_checks({"calc.py": code}, checks)
         self.assertEqual([bool(result["problem"]) for result in results], [False, True, True, True])  # Typing something is not printing it.
-        self.assertEqual(results[0]["screen"], "")
         self.assertEqual(results[1]["screen"], "Name: <Sam>\nHi Sam\nAgain? \n(It asked for more here, but the check types nothing else.)")
         words = review.put_into_words([result | {"earlier": False} for result in results[1:]])
         self.assertEqual(len(words), 1)  # One picture for all three.
         self.assertIn("The program never printed 'Bye'.\nThe program never printed '<Sam>'.\nThe program never printed 'See you'.\n\n", words[0])
+
+    def test_another_answer_is_told_apart_from_a_mistake(self) -> None:
+        code = "def half(a):\n    return a / 2\n\n\ndef forever():\n    while True:\n        print('x')\n\n\nif __name__ == '__main__':\n    print(half(int(input())))\n"
+        calls = [("half(4)", "2"), ("half(4)", "3"), ("half('a')", "2"), ("third(3)", "1"), ("forever()", "None")]
+        checks = [{"call": call, "gives": gives} for call, gives in calls] + [{"typed": [typed], "prints": "3.0"} for typed in ("6", "8", "a")]
+        results = review.run_checks({"calc.py": code}, [check | {"files": ["calc.py"]} for check in checks])
+        self.assertEqual([bool(result["problem"]) for result in results], [False, True, True, True, True, False, True, True])
+        self.assertEqual([result["now"] for result in results], [None, "half(4) gives 2.0", None, None, None, None, "<8>\n4.0", None])
 
     def test_the_real_screen_of_a_program_is_never_cut(self) -> None:
         code = "if __name__ == '__main__':\n    input('First? ')\n    print('long ' * 400)\n    input('Last? ')\n"
@@ -1322,6 +1411,23 @@ class Terminal(EngineCase):
             terminal.decide(engine, stuck)
         task = engine.task(1)
         self.assertEqual((task["state"], task["note"], task["checks"], len(self.model.asked)), ("waiting", "add them", stuck["checks"], 4))
+
+    def test_the_player_is_asked_which_way_is_right(self) -> None:
+        engine = self.ready(answer(PROGRAM), steps=[MAIN, MAIN | {"title": "Say it nicely", "checks": [{"typed": ["2", "3"], "prints": "Sum: 5"}]}])
+        engine.accept(engine.work("calc")["id"])
+        self.model.replies = [answer(PROGRAM.replace("Total", "Sum"))]
+        with mock.patch("builtins.input", side_effect=["old"]), redirect_stdout(io.StringIO()) as screen:
+            terminal.decide(engine, engine.work("calc"))
+        self.assertIn("What it showed before this change.\n         <2>\n         <3>\n         Total: 5\n", screen.getvalue())
+        self.assertEqual(engine.task(2)["state"], "waiting")
+        self.model.replies = [answer(PROGRAM.replace("Total", "Sum"))]
+        with mock.patch("builtins.input", side_effect=["new", "yes"]), redirect_stdout(io.StringIO()) as screen:
+            terminal.decide(engine, engine.work("calc"))
+            self.assertIn("- Typing 2, 3 prints 'Sum: 5'\n- ... and prints 'Total: 5'\n", self.model.asked[-1]["messages"][1]["content"])
+            terminal.decide(engine, engine.task(2))
+        self.assertIn("  replaced: Typing 2, 3 prints 'Total: 5'  (from an earlier step)", screen.getvalue())
+        self.assertNotIn("more from earlier steps", screen.getvalue())
+        self.assertEqual(engine.task(2)["state"], "done")
 
     def test_a_whole_project_from_idea_to_undo(self) -> None:
         steps = {"steps": [

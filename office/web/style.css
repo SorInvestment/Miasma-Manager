@@ -149,9 +149,13 @@ button:disabled { opacity: .5; cursor: default; }
 .step .quiet { margin: 0 0 8px; }
 #build-main pre { margin: 10px 0; }
 #build-main .checks { margin: 8px 0; }
-.checks li { border-color: var(--line); }
+.checks li { grid-template-columns: 82px 1fr; border-color: var(--line); }
 .checks b { color: #235c2b; } .checks .failed b { color: #9a2d17; }
 .checks pre { padding: 8px 12px; }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 16px; margin-top: 14px; }
+.sides figure { display: grid; grid-template-rows: auto 1fr; min-width: 0; margin: 0; }
+.sides figcaption { font-weight: 700; }
+.sides mark { background: #5a4430; color: inherit; }
 #writing { height: min(52vh, 460px); }
 #sofar { margin-top: 0; font-variant-numeric: tabular-nums; }
 .warning { padding: 8px 14px; border-left: 4px solid #dba33c; background: #f5e3bd; }

@@ -18,6 +18,9 @@ export const send = (action, body = {}) => ask(`/api/team/${action}`, body);
 /** The first step that is not finished. It is the one in progress, or the one the player has to look at. */
 export const openTask = (project) => project.tasks.find((task) => ['waiting', 'needs you', 'stopped', ...BUSY].includes(task.state));
 
+/** Whether the player has to say if something from an earlier step should be different now. */
+const asks = (task) => task?.state === 'stopped' && task.report.asks;
+
 /** What is going on in the open project, and who has it now. Nothing if it is finished. */
 export function now(team) {
   const project = team?.open;
@@ -29,6 +32,7 @@ export function now(team) {
   const task = openTask(project), ask = (who, text) => ({ who, text, needs: true });
   if (task?.draft) return ask('manager', 'Read the new check');
   if (task?.state === 'needs you') return ask(task.agent, `Read the ${NAMES[task.agent]}'s change`);
+  if (asks(task)) return ask(task.agent, 'Decide whether the new way is right');
   if (task?.state === 'stopped') return ask(task.agent, `The ${NAMES[task.agent]} is stuck and needs your help`);
   if (task) return ask(task.agent, project.allowed ? `Start the next step: ${task.title}` : 'Decide whether the team may run code');
   if (project.draft) return ask('manager', 'Read the steps');
@@ -57,7 +61,7 @@ export function status(id, quest, team) {
 }
 
 export function verdict({ verdict: result, checks, still }) {
-  const failed = checks.filter((check) => check.problem).length, all = checks.length + still;
+  const failed = checks.filter((check) => check.problem).length, all = checks.filter((check) => !check.outdated && !check.replaced).length + still;
   if (result === 'not tested') return 'Not tested. This step has no checks.';
   if (failed) return `${failed} of ${all} ${all === 1 ? 'check' : 'checks'} failed.`;
   if (result === 'failed') return 'It did not pass.';
@@ -97,7 +101,8 @@ export function agentSays(id, team, open) {
     working: `I'm working on this step: ${mine.title}.`,
     fixing: `A check failed, so I'm fixing this step: ${mine.title}.`,
     'in review': `The Reviewer is testing my work on this step: ${mine.title}.`,
-    'needs you': mine.state === 'stopped' ? `I'm stuck on this step: ${mine.title}. See what failed, then tell me what to do.` : `I finished this step: ${mine.title}. Read my change, then decide.`,
+    'needs you': asks(mine) ? `I finished this step: ${mine.title}. But something from an earlier step is different now. Is that right?`
+      : mine.state === 'stopped' ? `I'm stuck on this step: ${mine.title}. See what failed, then tell me what to do.` : `I finished this step: ${mine.title}. Read my change, then decide.`,
   }[word];
   return { say, choices: [show, record] };
 }
@@ -107,5 +112,6 @@ export function reviewerSays(team, open) {
   const task = team?.open && openTask(team.open);
   if (task?.state === 'in review') return { say: `I'm testing the ${NAMES[task.agent]}'s work now.`, choices: [] };
   if (!['needs you', 'stopped'].includes(task?.state)) return null;
-  return { say: `I tested the ${NAMES[task.agent]}'s work. ${verdict(task.report)} Read the change yourself before you accept it.`, choices: [['Show me', () => open('build')]] };
+  const found = asks(task) ? 'Something from an earlier step is different now. Only you know whether that is right.' : `${verdict(task.report)} Read the change yourself before you accept it.`;
+  return { say: `I tested the ${NAMES[task.agent]}'s work. ${found}`, choices: [['Show me', () => open('build')]] };
 }

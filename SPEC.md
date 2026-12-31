@@ -129,6 +129,7 @@ Agents may share the same AI model with different instructions. The Secretary sa
 - [ ] Undo restores the previous checkpoint in one click
 - [ ] Runs tests after changes and stops after 3 failed fix attempts
 - [ ] On stopping, explains what failed and offers a smaller step
+- [ ] If a change passes its own tests but something that worked before is different, shows both and asks the user which is right, before any fix attempt
 
 **R5. Safety**
 - [ ] File tools reject paths outside the project folder, including through symlinks
@@ -305,6 +306,8 @@ The engine kept improving during the first one, and the converter's steps were a
 - **A change needs an example that shows it.** Asked to say "Very close!" for guesses within 5 of the number, the Manager kept the old guesses, 5 and 10, and claimed in 3 of 3 tries that they are close to 42. Told that it may change what the player types, it used 38 in 3 of 3 tries. Old lines that no longer fit then, such as the number of tries, are corrected by running the real program.
 - **An error message has to say what to do.** The ninth run, a hangman game, failed 4 times in a row with the same error from Python: a variable "is not associated with a value". With one plain sentence about the cause and the way out, 3 of 3 tries fixed it.
 - **A check must not depend on the clock or the day.** A correct countdown ran into the time limit, so checks now skip any waiting. A check that already failed before a change is left out, instead of being blamed on the agent.
+- **A new feature can make an old check wrong.** Asked to convert kilograms to pounds as option 3, the agent got it right on its first try. But an earlier check still wanted to see "3 is not an option," so the work was sent back twice, and the button to remove that check would only have appeared after 3 failed fixes. When a program works but shows something else, plain code can't tell a new feature from a mistake. The player can, so the app now asks right after the first try and shows both screens. For the same request, the agent then needed one try and 93 seconds.
+- **Leaving code alone is easier than restoring it.** In a test, a step added a goodbye message but also reworded an old line, and the player wanted the old line back. The agent first got its own changed code and was asked to restore that line. With four different wordings, its first reply was never right, and three times it deleted the goodbye message too. Now it starts over from the code before its change, with the old lines on its list of checks, and 3 of 3 first replies were right. That doesn't help when the request itself asks for the new way: the agent made the same change again. So the player is then asked again right away, and can say what to do instead.
 
 The office has since been opened and walked through on the target laptop. How long the team takes there is unknown, and the speed test in R12 is still open.
 

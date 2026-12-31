@@ -107,7 +107,7 @@ def run_checks(files: dict[str, str], checks: list[dict]) -> list[dict]:
         lines = saved.read_text(encoding="utf-8").split("\n")[:-1] if saved.exists() else []
     results = [json.loads(line) for line in lines]
     missing = [ending] + ["Not checked, because the check before it never finished."] * len(checks)
-    results += [{"problem": problem, "used": [], "screen": ""} for problem in missing[:len(checks) - len(results)]]
+    results += [{"problem": problem, "now": None, "used": [], "screen": ""} for problem in missing[:len(checks) - len(results)]]
     return [{**check, **result, "name": describe(check)} for check, result in zip(checks, results)]
 
 

@@ -31,6 +31,10 @@ class TooMuch(BaseException):
     pass
 
 
+class Different(Exception):
+    """The code works, but does something else now. That can be on purpose, while any other problem is a mistake."""
+
+
 class Screen(io.StringIO):
     """Holds what the program prints, and a picture of the screen that also shows what was typed."""
 
@@ -228,7 +232,7 @@ def try_call(check: dict) -> str | None:
     for _ in range(LOOKS if lucky else 1):
         value, expected = eval(compile(last, "check", "eval"), names), ast.literal_eval(check["gives"])
         if not matches(value, expected):
-            return f"{check['call']} gave {value!r}, but it should {'always ' if lucky else ''}give {expected!r}."
+            raise Different(f"{check['call']} gave {value!r}, but it should {'always ' if lucky else ''}give {expected!r}.", f"{check['call']} gives {value!r}")
         if time.process_time() > enough:
             break
         sys.stdout = io.StringIO()  # What it prints only counts once.
@@ -257,7 +261,7 @@ def try_run(check: dict, folder: Path, screen: Screen, luck: Luck | None) -> str
     problem = f"The program never printed {check['prints']!r}." + (f" It belongs right after <{check['after']}> is typed." if check.get("after") else "")
     if luck and luck.picks:
         problem += f" The computer has to pick {luck.picks[0]} in this check, but it never did. Pick numbers with random.randint(first, last), and anything else with random.choice(options)."
-    return problem
+    raise Different(problem, "the screen")
 
 
 def attempt(check: dict, folder: Path) -> dict:
@@ -272,9 +276,12 @@ def attempt(check: dict, folder: Path) -> dict:
     # A check gives the same result every time. Only someone who tries the program needs real luck, and brings a seed for it.
     luck = None if "seed" in check else Luck(check.get("picks", []), screen)
     random.seed(check.get("seed", 0))
+    now = None
     sys.setprofile(record)
     try:
         problem = try_call(check) if "call" in check else try_run(check, folder, screen, luck)
+    except Different as error:
+        problem, now = error.args
     except TooMuch:
         problem = "It printed too much. Look for a loop that never ends."
     except (Exception, SystemExit) as error:
@@ -289,7 +296,8 @@ def attempt(check: dict, folder: Path) -> dict:
         picture, longest = picture.strip("\n"), LONGEST_PICTURE if problem or check.get("prints") else LONGEST_READ
         if len(picture) > longest:
             picture = "...\n" + picture[-longest:].partition("\n")[2]
-    return {"problem": problem, "used": sorted(used), "screen": (picture or "(nothing)") if "prints" in check and (problem or check.get("look") or not check["prints"]) else ""}
+    shown = (picture or "(nothing)") if "prints" in check else ""
+    return {"problem": problem, "now": now and (shown or now), "used": sorted(used), "screen": shown}
 
 
 def main() -> None:
