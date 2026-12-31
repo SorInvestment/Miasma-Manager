@@ -1,4 +1,4 @@
-# Miasma Manager
+# Homegrown
 
 A 3D office where a small team of AI agents helps you build real Python programs. It is made for beginners, and the AI runs on your own computer: no account, no fees, and your code never leaves your machine.
 
@@ -39,8 +39,8 @@ In our own tests, the team has built a tip splitter, a to-do list, an expense tr
 You need [Python 3.10 or newer](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads), and a browser. There are no packages to install.
 
 ```bash
-git clone https://github.com/SorInvestment/Miasma-Manager.git
-cd Miasma-Manager
+git clone https://github.com/SorInvestment/Miasma-Manager.git homegrown
+cd homegrown
 python -m office
 ```
 
@@ -67,7 +67,7 @@ The [office guide](office/README.md) explains the controls and how to build some
 
 ## Where it stands
 
-This is an early preview, and the name is a working title.
+This is an early preview.
 
 - **No beginner has tested it yet.** That comes next.
 - **It is not a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long.

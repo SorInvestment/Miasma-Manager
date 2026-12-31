@@ -19,7 +19,7 @@ HERE = Path(__file__).parent
 TIME_LIMIT = 10
 OUTPUT_LIMIT = 20_000
 WAITING = 75
-APP = ("-c", "user.name=Miasma Manager", "-c", "user.email=office@localhost")
+APP = ("-c", "user.name=Homegrown", "-c", "user.email=office@localhost")
 PLAYER = ("-c", "user.name=Player", "-c", "user.email=player@localhost")
 
 
@@ -286,7 +286,7 @@ python {quest["file"]}
 
 ## What I did
 
-The starting code came from a Miasma Manager quest. {quest["did"]} It passed all {checks} checks.
+The starting code came from a Homegrown quest. {quest["did"]} It passed all {checks} checks.
 
 {problem}My change:
 

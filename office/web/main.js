@@ -207,7 +207,7 @@ function redraw() {
   if (!$('comp').hidden && selected() === 'build') noticed = need;
   news = need && need !== noticed ? going : null;
   showJob(project, going);
-  document.title = `${going?.busy ? 'Working: ' : news ? 'Needs you: ' : ''}AI office`;
+  document.title = `${going?.busy ? 'Working: ' : news ? 'Needs you: ' : ''}Homegrown`;
   $('next').firstChild.textContent = quest.started ? quest.title : 'New quest';
   $('next').lastChild.textContent = `${objective(quest).text}.`;
   drawWall(quest, project);

@@ -1,6 +1,6 @@
-# Product Spec: Local AI Office
+# Product Spec: Homegrown
 
-**Working title:** Miasma Manager (rename pending)
+**Name:** Homegrown software is software you build yourself instead of buying it. Here, the AI runs at home too.
 **Status:** Draft v0.2, adds the 3D office
 **Scope:** Version 1, beginner edition
 
