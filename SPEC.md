@@ -1,23 +1,29 @@
-# Product Spec: Local AI Coding Companion
+# Product Spec: Local AI Office
 
 **Working title:** Miasma Manager (rename pending)
-**Status:** Draft v0.1
+**Status:** Draft v0.2, adds the 3D office
 **Scope:** Version 1, beginner edition
 
 ## 1. Problem
 
-New programmers can run a capable AI model on their own computer for free, but the path there assumes knowledge they don't have: which model fits, what quantization means, how to connect it to a coding tool. When it does run, nothing tells them what the model can reliably do, so its failures look like their own. Existing local coding agents mostly target developers who already live in a terminal.
+New programmers can run a capable AI model on their own computer for free, but the path there assumes knowledge they don't have: which model fits, what quantization means, how to connect it to a coding tool. When it does run, they can't see what it is doing or tell whether its work is right, so its failures look like their own. Existing local coding agents mostly target developers who already live in a terminal.
+
+### Similar projects
+
+[Claw3D](https://github.com/iamlukethedev/Claw3D) is a 3D office for AI agents, and [Pixel Agents](https://github.com/pablodelucca/pixel-agents) shows coding agents as characters in a 2D office. Both show agents at work. This project is different in three ways: it is made for beginners, it checks every agent's claims against real tests, and the player does part of the work.
 
 ## 2. Objective
 
-Take a beginner from zero to **building real, working projects with an AI that runs on their own computer**, learning to code along the way.
+Take a beginner from zero to **building real, working projects with AI agents that run on their own computer**, learning to code along the way. The player runs a small 3D tech office where each character is a real part of the system.
 
 ### Principles
 
 1. **Honest about capability.** Claims come from tests, never from marketing or model reputation.
-2. **Rewards follow real results.** Nothing is earned for clicks, messages, or daily logins.
-3. **The user does part of the work.** Approving AI output is not learning.
-4. **One engine, many front ends.** The beginner app, developer mode, and later terminal version share the same core.
+2. **The office shows the truth.** A character only looks busy when real work is happening.
+3. **Rewards follow real results.** Nothing is earned for clicks, messages, or daily logins.
+4. **The player does part of the work.** Approving AI output is not learning.
+5. **Walking is optional.** Anything done in the office can also be done from the office computer.
+6. **One engine, many front ends.** The office, developer mode, and later terminal version share the same core.
 
 ## 3. Goals
 
@@ -26,10 +32,14 @@ Take a beginner from zero to **building real, working projects with an AI that r
 | Fast start | Install to first chat in under 20 minutes, excluding model download |
 | Real outcome | 4 of 5 beginner testers finish a working project unaided |
 | Honest claims | A task type labeled "Reliable" passes at least 80% of the time in the benchmark |
+| Clear office | 4 of 5 testers can say what each agent is doing by looking at the office |
 | Real learning | 4 of 5 testers can explain one function in their finished project |
 
 ## 4. Non-goals for version 1
 
+- **An open world.** One office, done well. A larger world adds months of art without testing the core idea.
+- **Agents working at the same time.** On a laptop with no GPU, agents share one model and one CPU, so splitting them would make each one crawl. They take turns.
+- **Multiplayer or character customization.** Neither helps a beginner finish a project.
 - **Terminal version.** Comes after the beginner app proves itself.
 - **Cloud models.** Local only, unless the benchmark fails its gate (section 9).
 - **Languages other than Python.** One language keeps tests and quests dependable.
@@ -45,6 +55,10 @@ Take a beginner from zero to **building real, working projects with an AI that r
 
 ### User stories
 
+- As a beginner, I want to see what each agent is doing at a glance so that AI work is not a mystery.
+- As a beginner, I want to ask a character about an agent so that I can learn what it is good and bad at.
+- As a beginner, I want to see bad work get caught so that I learn not to trust AI answers blindly.
+- As a returning player, I want to skip the walking so that the office never slows me down.
 - As a beginner, I want the app to choose a model that fits my computer so that I don't have to understand model specs.
 - As a beginner, I want to know when a task is likely to fail so that I don't blame myself for the model's limits.
 - As a beginner, I want to talk through a vague idea and get a clear plan so that I know what I'm building.
@@ -52,15 +66,40 @@ Take a beginner from zero to **building real, working projects with an AI that r
 - As a beginner, I want finished projects I can show people so that my progress means something.
 - As a developer, I want to see prompts, tool calls, and speed so that I can understand and tune the system.
 
-## 6. Core flow
+## 6. The office
 
-1. **Scan:** detect RAM, GPU, and free disk space, then recommend a model.
-2. **Choose:** pick a guided quest or brainstorm an idea.
-3. **Plan:** brainstorming ends in a short spec the user approves.
-4. **Build:** the AI proposes small changes as readable diffs. The user approves or rejects each one.
-5. **Contribute:** the user completes at least one step personally.
-6. **Verify:** tests run. Failures go back to the AI for a limited number of retries.
-7. **Earn:** a passing project awards XP and enters the portfolio.
+A bright, colorful, AI-themed tech office with two areas: the main floor and the player's own office.
+
+| Character | Job | What drives it |
+|---|---|---|
+| **Player** | Walks around, talks to characters, does hands-on work at their own computer | The user |
+| **Manager** | Turns a request into a plan and tasks for the user to approve | AI drafts the plan. Plain code assigns tasks and tracks progress |
+| **Secretary** | Answers questions about each agent, its history, and its test scores | Saved logs and the report card. Says so when there is no record |
+| **Reviewer** | Tests finished work, compares it with what the agent claimed, then approves it or sends it back | Plain code: real diffs and real test results |
+| **Agents** | Do the tasks. Each appears at a desk when hired | The local AI model |
+
+The floor has 7 agent desks. Version 1 fills 3 of them:
+
+| Agent | Work |
+|---|---|
+| **Builder** | Writes new functions and small scripts |
+| **Fixer** | Finds and fixes bugs |
+| **Upgrader** | Adds features to code that already works, including across two files |
+
+Each job matches a task type in the benchmark, so every agent has a real report card.
+
+Agents may share the same AI model with different instructions. The Secretary says so when asked.
+
+### Core flow
+
+1. **Set up:** the app checks RAM, GPU, and disk space, then recommends a model.
+2. **Ask:** the player picks a guided quest or tells the Manager an idea.
+3. **Plan:** the Manager returns a short plan. Nothing starts until the player approves it.
+4. **Build:** one agent works at a time. The others visibly wait their turn.
+5. **Contribute:** the player completes at least one step at their own computer.
+6. **Review:** the Reviewer runs the tests. Failed work goes back to the agent's desk, up to 3 times.
+7. **Approve:** the player reads the change and accepts or rejects it.
+8. **Earn:** a passing project awards XP and goes on display in the player's office.
 
 ## 7. Requirements
 
@@ -85,7 +124,7 @@ Take a beginner from zero to **building real, working projects with an AI that r
 - [ ] Nothing is built until the user approves the spec
 
 **R4. Code mode**
-- [ ] Shows every change as a diff before applying it
+- [ ] Works on a separate copy, and shows every change as a diff before applying it to the project
 - [ ] Creates a Git checkpoint before each applied change
 - [ ] Undo restores the previous checkpoint in one click
 - [ ] Runs tests after changes and stops after 3 failed fix attempts
@@ -93,14 +132,15 @@ Take a beginner from zero to **building real, working projects with an AI that r
 
 **R5. Safety**
 - [ ] File tools reject paths outside the project folder, including through symlinks
-- [ ] Generated code runs only after user approval, with a time limit
+- [ ] Generated code runs only after the user allows it for that project, always with a time limit
 - [ ] The app states plainly that approved code runs with the user's own permissions and is not fully sandboxed
 - [ ] The local server listens only on 127.0.0.1 and requires a per-session token
 - [ ] No prompts, code, or usage data leave the computer
 
 **R6. Quests and rewards**
-- [ ] Ships with 5 guided quests, each ending in a working project
+- [ ] Ships with 3 guided quests, each ending in a working project
 - [ ] Every quest has at least one user step: predict output, fix a planted bug, or explain a change
+- [ ] Quest tests cover empty and unusual cases. In the retry trial, one answer passed its practice tests but still had a bug when the list was empty
 - [ ] XP is awarded only when tests pass and the user step is complete
 - [ ] Repeating a completed quest gives no additional XP
 
@@ -119,14 +159,48 @@ Small models sometimes say they made a change they did not make. In the pilot be
 - [ ] If no tests cover a change, the app says "Not tested" instead of implying success
 - [ ] A step is marked done only when its tests pass, whatever the model says
 
+**R9. The office**
+- [ ] The player can walk through the main floor and their own office with the keyboard, and look around with the mouse
+- [ ] Walking up to a character or the computer shows a clear prompt to interact
+- [ ] A new agent appears at a free desk when hired
+- [ ] Finished projects appear as objects in the player's office
+- [ ] A reduced motion setting turns off camera sway and decorative animation
+
+**R10. Honest characters**
+- [ ] Every agent shows one state: idle, waiting, working, in review, fixing, or needs you
+- [ ] States come only from engine events. No state is faked or put on a timer
+- [ ] At most one agent shows as working at a time
+- [ ] The Manager's plan is checked by code: every task needs an agent, a goal, and a way to test it
+- [ ] The Secretary answers only from saved records, shows the source, and says "I don't have a record of that" otherwise
+- [ ] The Reviewer's decision comes from the diff and tests (R8), never from an AI opinion
+- [ ] When work is rejected, the Reviewer shows what the agent claimed next to what really happened
+
+**R11. The office computer**
+- [ ] Opens each agent directly to see its task, output, and history, and to give it instructions
+- [ ] Shows the roadmap, current progress, diffs, tests, portfolio, and settings
+- [ ] Opens from anywhere with one key
+- [ ] Every action in the office can also be done here, with no 3D required
+- [ ] The app can start straight to the computer on machines that cannot run the 3D office
+
+**R12. Performance**
+- [ ] The office runs at 30 frames per second or better on the target laptop when no agent is working
+- [ ] While an agent works, the office lowers its detail and frame rate so the AI loses no more than 10% of its speed
+- [ ] The office pauses drawing when its window is hidden or the computer screen is open
+
 ### P1: should have
 
 - **Developer mode:** a toggle that reveals context usage, tokens per second, quantization, prompts, tool logs, and model selection. It never bypasses R5 or R8.
 - Skill map covering topics such as loops, functions, files, and debugging
 - Export a project for publishing to GitHub
 
+- Agents for the other 4 desks
+- Two more quests
+- Sound and music, with a mute button
+
 ### P2: later
 
+- Several agents working at once, on computers strong enough or with cloud models
+- More rooms, office upgrades, and character customization
 - Terminal front end
 - More languages
 - Optional cloud models using the user's own key
@@ -135,25 +209,29 @@ Small models sometimes say they made a change they did not make. In the pilot be
 ## 8. Architecture
 
 ```text
-Beginner web UI | Developer mode | Terminal (later)
-                      |
-                 Local API
-                      |
-                   Engine
-   agent loop, tools, tests, checkpoints, progress
-          |                       |
-       Ollama                SQLite + Git
+3D office | Office computer | Terminal (later)
+                   |
+       Local API and live event feed
+                   |
+                 Engine
+  task queue, agent loop, tools, tests, checkpoints
+         |                       |
+      Ollama                SQLite + Git
 ```
 
 | Part | Choice | Reason |
 |---|---|---|
 | Engine | Python | Matches the language users learn |
 | Models | Ollama | Handles downloads, quantization, and hardware support |
-| Interface | Local web UI | Friendlier than a terminal, simpler than a native app |
+| Office computer | Local web UI | Works alone if the 3D office is off or not finished |
+| 3D office | Three.js with React Three Fiber | Runs in the browser and shares code with the computer screens |
+| Characters and furniture | Free low-poly models with licenses that allow reuse | Fast to draw and no custom art needed |
 | Progress data | SQLite | One local file, no server |
 | Undo and history | Git | Reliable, and teaches a real tool |
 
-The engine never imports UI code. Before writing an agent loop from scratch, evaluate reusing an existing open source one with a compatible license.
+- The engine never imports UI code. It sends events, such as "Builder started task 4", and the office only displays them.
+- One task queue decides which agent works. This keeps memory use to one loaded model and stops agents from editing the same files at once.
+- Before writing an agent loop or office from scratch, evaluate reusing an open source one with a compatible license.
 
 ## 9. Benchmark
 
@@ -180,23 +258,31 @@ These thresholds are starting assumptions, not industry standards.
 
 | Phase | Deliverable | Exit condition |
 |---|---|---|
-| 1. Benchmark | Tasks, runner, results table | Decision made using section 9 |
-| 2. Engine | R3, R4, R5, R8, driven by a simple script | One small project finished end to end |
-| 3. Beginner app | R1, R2, R6, R7 | Beginner test in section 11 passes |
-| 4. Expand | Developer mode, then terminal | Testers return in week two |
+| 1. Benchmark | Tasks, runner, results table, and a speed test of a simple 3D scene next to a working model | Decisions made using section 9 and R12 |
+| 2. Engine | Task queue, events, R3, R4, R5, R8, driven by a simple script | One small project finished end to end |
+| 3. Office computer | R1, R2, R6, R7, R11 | One quest finished using only the computer screens |
+| 4. The office | R9, R10, R12 | Beginner test in section 11 passes |
+| 5. Expand | Developer mode, more agents and quests, then terminal | Testers return in week two |
 
-**The portfolio release is the end of phase 3**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
+**The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
-If time runs short, cut from 5 quests to 3 before cutting anything in R2, R5, or R8.
+**Phase 3 is the safety net.** It is a complete, usable app without any 3D, so the project can still ship if the office runs late.
+
+If time runs short, cut in this order: decorations, then the Upgrader, then quests from 3 to 2. Never cut R2, R5, R8, or R10.
 
 ## 11. Beginner test
 
-Five people with little or no coding experience each install the app on their own computer and finish one quest without help. Record completion, time to first chat, where they got stuck, and whether they can explain one function in their project.
+Five people with little or no coding experience each install the app on their own computer and finish one quest without help. Record completion, time to first chat, where they got stuck, whether they could tell what each agent was doing, and whether they can explain one function in their project.
 
 ## 12. Risks
 
 | Risk | Response |
 |---|---|
+| The 3D office takes over the project | Build the engine and computer screens first, use one room and ready-made models |
+| 3D graphics slow down the AI | Speed test in phase 1, before any art, with limits in R12 |
+| Walking around gets old | One key opens the computer from anywhere (R11) |
+| The office looks like existing projects | Lead with the Reviewer, honest states, and learning |
+| Managing agents replaces learning to code | Required hands-on step at the player's own computer |
 | Local models are too weak | Benchmark gate before any UI work |
 | The model claims work it did not do | Build summaries from the diff and test results, and flag claims that do not match (R8) |
 | Users approve everything without learning | Required user step in every quest |
@@ -205,6 +291,9 @@ Five people with little or no coding experience each install the app on their ow
 | Generated code causes damage | Approval, folder limits, time limits, checkpoints, and a clear warning |
 
 ## 13. Open questions
+
+**Blocking phase 2**
+- Is there an open source agent loop or office worth building on, such as Claw3D?
 
 **Blocking phase 3**
 - Is 16 GB RAM without a GPU a workable minimum?
