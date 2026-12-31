@@ -29,8 +29,12 @@ NAMED = re.compile(
 def describe(check: dict) -> str:
     if "call" in check:
         return f"{check['call']} gives {check['gives']}"
-    typed = f"Typing {', '.join(part or '(just Enter)' for part in check['typed'])} prints" if check["typed"] else "Running it prints"
-    return f"{typed} {check['prints']!r}"
+    typed = f"Typing {', '.join(part or '(just Enter)' for part in check['typed'])}" if check["typed"] else "Running it"
+    if not check["prints"]:
+        return f"{typed} causes no error"
+    if picks := check.get("picks"):
+        typed = f"When the computer picks {', '.join(picks)}, {typed[0].lower()}{typed[1:]}"
+    return f"{typed} prints {check['prints']!r}"
 
 
 def shorten(names: list[str]) -> list[str]:

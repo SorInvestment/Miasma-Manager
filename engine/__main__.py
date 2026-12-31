@@ -9,6 +9,7 @@ from pathlib import Path
 from . import ollama
 from .agent import NAMES
 from .core import PERMISSION, Engine, claim
+from .manager import open_ended
 from .project import Refused
 from .review import describe, shorten
 
@@ -43,7 +44,9 @@ def show_steps(steps: list[dict]) -> None:
     for number, step in enumerate(steps, start=1):
         goal = step["goal"].replace("\n", "\n  ")
         print(f"\nStep {number}: {step['title']}  ({NAMES[step['agent']]}, {', '.join(step['files'])})\n  {goal}")
-        if any("prints" in check for check in step["checks"]):
+        if open_ended(step):
+            print("  Done when the real program runs without an error. It is different every time, so this screen is only an example.")
+        elif any("prints" in check for check in step["checks"]):
             print("  Done when the real program shows the same lines.")
         else:
             print("  Done when:")
@@ -60,6 +63,8 @@ def show_report(task: dict) -> None:
     print("\nChecks:" if report["checks"] else "\nNot tested. This task has no checks.")
     screens = [check["screen"] for check in report["checks"]]
     for number, (check, name) in enumerate(zip(report["checks"], shorten([check["name"] for check in report["checks"]])), start=1):
+        if check.get("outdated"):
+            print(f"  left out: {check['name']}  (from an earlier step, and it failed before this change too)")
         if check["earlier"] and not check["problem"]:
             continue
         print(f"  {'FAIL' if check['problem'] else 'pass'} {number}. {check['name'] + '  (from an earlier step)' if check['earlier'] else name}")
@@ -67,7 +72,7 @@ def show_report(task: dict) -> None:
             print("       " + check["problem"].replace("\n", "\n       "))
         if check["screen"] and check["screen"] not in screens[number:]:
             print("\n       What the screen showed. What was typed is between < and >.\n         " + check["screen"].replace("\n", "\n         ") + "\n")
-    if still := sum(check["earlier"] and not check["problem"] for check in report["checks"]):
+    if still := sum(check["earlier"] and not check["problem"] and not check.get("outdated") for check in report["checks"]):
         print(f"  pass {still} more from earlier steps")
     if report["untested"]:
         print(f"Not tested by any check: {', '.join(report['untested'])}")

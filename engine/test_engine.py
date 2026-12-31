@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -237,6 +238,84 @@ class Planning(EngineCase):
         manager.with_checks(model.ask, MAIN | {"checks": []}, [part], {}, 1)
         self.assertTrue(model.asked[0]["messages"][1]["content"].startswith("These parts are finished:"))
 
+    def test_a_program_that_is_different_every_time_only_has_to_work(self) -> None:
+        guess = ["Guess: <40>", "Right!"]
+        for goal in ("Write main(). It picks a random number and asks for a guess.", "Write main(). It asks for a birthday and shows how many days it is from today."):
+            model = FakeModel(written_screen("[computer picks 40]", *guess))
+            step = manager.with_checks(model.ask, MAIN | {"goal": goal, "checks": []}, [], {}, 1)
+            self.assertEqual((step["checks"], manager.open_ended(step), manager.step_problems([step])), ([{"typed": ["40"], "prints": "", "picks": ["40"]}], True, []))
+            self.assertIn(f"{manager.SCREEN}\n(The computer picks 40.)\nGuess: <40>", step["goal"])
+            self.assertEqual("(The computer picks 2.)" in model.asked[0]["messages"][0]["content"], "random" in goal)
+        # The player can correct the example, and it stays one.
+        step = manager.rewrite_step([step], 1, "Guess: <7>\nWrong!")[0]
+        self.assertEqual(step["checks"], [{"typed": ["7"], "prints": "", "picks": []}])
+        model = FakeModel(written_screen(*SHOWS))
+        self.assertFalse(manager.open_ended(manager.with_checks(model.ask, MAIN | {"checks": []}, [], {}, 1)))
+
+    def test_a_new_question_is_in_the_sample(self) -> None:
+        now, greeted, asked, again = ["Bill: <50>", "Total: 60"], ["Bill: <50>", "Total: 60, Sam"], ["Name: <Sam>", "Bill: <50>", "Total: 60, Sam"], ["Bill: <x>", "Not a number.", "Bill: <50>", "Total: 60"]
+        for change, screen, missing in (
+            ("Ask for my name first.", greeted, True), ("Ask for my name first.", asked, False), ("If the bill has letters, ask again.", again, False),
+            ("When it asks for the bill, allow a dollar sign.", ["Bill: <$50>", "Total: 60"], False), ("When I ask for the total, add my name.", greeted, False), ("Do not ask for the bill.", ["Total: 60"], False),
+        ):
+            with self.subTest(change):
+                self.assertEqual(bool(manager.not_asked(screen, now, change)), missing)
+        self.assertEqual(manager.not_asked([], [], "Ask for my name first."), [])  # A step that is tested with calls has no screen.
+        model = FakeModel(written_screen(*greeted), written_screen(*asked))
+        step = manager.with_checks(model.ask, MAIN | {"checks": []}, [], {"calc.py": "x"}, 1, {"screen": now}, "Ask for my name first.")
+        self.assertEqual(step["checks"][0]["typed"], ["Sam", "50"])
+        self.assertIn("Show the new question", model.asked[1]["messages"][-1]["content"])
+
+    def test_somebody_plays_the_example_game(self) -> None:
+        game, picks = MAIN | {"goal": "Write main(). It picks a random number and asks for a guess.", "checks": []}, "(The computer picks 40.)"
+        model = FakeModel(written_screen(picks, "Guess: <>", "Too low!", "Guess: <40>", "Right!"), written_screen(picks, "Guess: <7>", "Too low!", "Guess: <40>", "Right!", "Press Enter to close: <>"))
+        self.assertEqual(manager.with_checks(model.ask, game, [], {}, 1)["checks"][0]["typed"], ["7", "40", ""])
+        self.assertIn("Show a real answer every time", model.asked[1]["messages"][-1]["content"])
+
+    def test_a_change_to_a_game_says_what_the_computer_picks(self) -> None:
+        change = MAIN | {"goal": "Change main(). It asks for a guess.", "checks": []}
+        model = FakeModel(written_screen("Guess: <40>", "Right!"), written_screen("(The computer picks 40.)", "Guess: <40>", "Right!"))
+        step = manager.with_checks(model.ask, change, [], {"calc.py": "import random\n"}, 1)
+        self.assertIn("Say what it picks this time", model.asked[1]["messages"][-1]["content"])
+        self.assertEqual(step["checks"], [{"typed": ["40"], "prints": "Right!", "after": "40", "picks": ["40"]}])
+        for code, other_guess in (("import random\n", True), ("import json\n", False)):
+            model = FakeModel(written_screen("(The computer picks 40.)", "Guess: <40>", "Right!"))
+            manager.with_checks(model.ask, change, [], {"calc.py": code}, 1, {"screen": SHOWS}, "say Close!")
+            self.assertEqual("change what they type" in model.asked[0]["messages"][-1]["content"], other_guess)
+
+    def test_what_only_the_program_can_show_is_part_of_it(self) -> None:
+        goals = ["Write add(a, b).", "Write get_number(). It asks for a number.", "Write main().", "Change main(). It says goodbye."]
+        steps = json.dumps({"steps": [{"title": goal, "kind": "new", "files": ["calc.py"], "goal": goal} for goal in goals]})
+
+        def drafted(plan: str, *replies: str) -> list[str]:
+            found, problems = manager.draft_steps(FakeModel(steps, *replies).ask, plan, {})
+            self.assertEqual((problems, found[0]["agent"]), ([], "builder"))
+            return [step["goal"].partition("\n")[0] for step in found]
+        calls, screen = written_calls(("add(2, 3)", "5")), written_screen(*SHOWS)
+        self.assertEqual(drafted("A calculator", calls, screen, screen), [goals[0], f"{goals[1]} {goals[2]}", goals[3]])
+        # A step that gets no usable checks goes the same way. If the program is different every time, nobody could check half of it.
+        self.assertEqual(drafted("A calculator", *[written_calls(("add", "1"))] * 3, screen, screen), [" ".join(goals[:3]), goals[3]])
+        self.assertEqual(drafted("It shows the date of today", calls, screen), [goals[0], " ".join(goals[1:])])
+
+    def test_a_game_of_chance_is_one_step(self) -> None:
+        plan = "The approved plan:\n\nGuess a random number. Run it with `python random.py`."
+        model = FakeModel(written_screen("(The computer picks 5.)", *SHOWS))
+        [step], problems = manager.draft_steps(model.ask, plan, {})
+        self.assertEqual((step["files"], step["checks"], problems), (["my_random.py"], [{"typed": ["2", "3"], "prints": "", "picks": ["5"]}], []))
+        self.assertEqual(model.asked[0]["messages"][1]["content"], f"Write main() and everything it needs, so that this whole plan works.\n\n{plan}")
+        self.assertTrue(step["goal"].startswith(model.asked[0]["messages"][1]["content"]))
+        model = FakeModel(written_screen(*SHOWS))
+        manager.change_step(model.ask, [step], 1, "say Bye", {}, plan=plan)
+        self.assertEqual(model.asked[0]["messages"][1]["content"].count(plan), 1)
+
+    def test_a_random_answer_is_only_tested_for_what_is_always_true(self) -> None:
+        model = FakeModel(written_calls(("import random; code = make_code(); print(code); make_code()", "'abc'")), written_calls(("len(make_code(3))", "3"), ("1 <= roll() <= 6", "True")))
+        step = manager.with_checks(model.ask, ADD | {"goal": "Write make_code(length) and roll(). Both are random.", "checks": []}, [], {}, 1)
+        self.assertEqual([check["call"] for check in step["checks"]], ["len(make_code(3))", "1 <= roll() <= 6"])
+        self.assertIn("test only what is always true", model.asked[0]["messages"][0]["content"])
+        checks = [{"call": call, "gives": gives} for call, gives in (("roll(2)", "[3, 5]"), ("roll(0)", "[]"), ("len(roll(2))", "2"), ("total([3, 5])", "8"))]
+        self.assertEqual([check["call"] for check, _ in manager.by_luck(checks, "Write roll(n). It returns n random numbers with random.randint(1, 6). Write total(rolls).")], ["roll(2)"])
+
     def test_the_players_own_words_can_be_in_the_answer(self) -> None:
         calls = {"call": "advice('abc')", "gives": "['Add a number']"}
         model = FakeModel(written_calls(("advice('abc')", "['Add a number', 'Add a symbol']")))
@@ -266,9 +345,19 @@ class Planning(EngineCase):
 
     def test_a_change_to_a_function_still_gets_calls(self) -> None:
         screens = {"app.py": ["Name: <Sam>"]}
-        for goal, files, expected in (("Write greet(name).", ["app.py"], False), ("Make it ask again.", ["app.py"], True), ("Make it ask again.", ["other.py"], False)):
+        code = {"app.py": "def greet(name):\n    return 'Hi ' + name\n\n\ndef ask():\n    return input('Name: ')\n\n\ndef play():\n    return greet(ask())\n", "bad.py": "def"}
+        for goal, files, expected in (
+            ("Write bye(name).", ["app.py"], False), ("Change greet(name).", ["app.py"], False), ("Make it ask again.", ["app.py"], True), ("Make it ask again.", ["other.py"], False),
+            ("In play(), say Hello.", ["app.py"], True), ("Say Hello if len(name) > 3.", ["app.py"], True),
+        ):
             with self.subTest(goal):
-                self.assertEqual(manager.changes_program({"goal": goal, "files": files}, screens), expected)
+                self.assertEqual(manager.changes_program({"goal": goal, "files": files}, screens, code), expected)
+
+    def test_a_check_has_to_use_the_project(self) -> None:
+        for call in ("import random; guess = 95; abs(guess - 97) <= 5 and random.randint(1, 2) < 3", "sorted([2, 1])", "[2, 1].index(1)"):
+            self.assertIn("never uses this project", manager.check_problem({"call": call, "gives": "True"}))
+        for call in ("import pay; pay.total([8])", "abs(change(3))", "len(Deck().cards) == 52", "import random; random.seed(1); 1 <= roll() <= 6"):
+            self.assertIsNone(manager.check_problem({"call": call, "gives": "True"}))
 
     def test_numbers_from_the_plan_reach_the_steps(self) -> None:
         plan = "# Features\n1. Asks for a word\n- Short is under 6 letters.\n- Repeats 3 times"
@@ -372,6 +461,8 @@ class Planning(EngineCase):
         steps, _ = engine.rewrite_step("calc", 2, "First: <>\nType a number.\nFirst: <2>\nSecond: <3>\n\nTotal: 5")
         self.assertEqual(steps[1]["goal"], f"Add main().\n\n{manager.SCREEN}\nFirst: <>\nType a number.\nFirst: <2>\nSecond: <3>\nTotal: 5")
         self.assertEqual([(check["typed"], check["prints"], check["after"]) for check in steps[1]["checks"]], [(["", "2", "3"], "Type a number.", ""), (["", "2", "3"], "Total: 5", "3")])
+        steps, _ = engine.rewrite_step("calc", 2, "[the computer picks: 3]\nYour guess: <3>\nRight!")
+        self.assertEqual((steps[1]["goal"].splitlines()[3], steps[1]["checks"][0]["picks"]), ("(The computer picks 3.)", ["3"]))
         for number, text, problem in ((1, "add(2, 3) = 5", "such as: add(2, 3) gives 5"), (1, "", "no checks"), (1, "add(2, 3) gives five", "not a Python value"), (2, "First: <2>", "no checks"), (3, "add(2, 3) gives 5", "no such step")):
             with self.subTest(text), self.assertRaisesRegex(Refused, re.escape(problem)):
                 engine.rewrite_step("calc", number, text)
@@ -479,6 +570,23 @@ class Building(EngineCase):
         engine = self.ready("No code here.", *[answer(PROGRAM.replace("Total", word)) for word in ("Sum", "Total sum", "Answer")], steps=[ADD | {"checks": [*ADD["checks"], *MAIN["checks"]]}])
         self.assertEqual(engine.work("calc")["report"]["suspects"], [3])
 
+    def test_a_game_only_has_to_work_until_the_player_wants_a_change(self) -> None:
+        code = "import random\nsecret = random.randint(1, 9)\nprint('Right!' if int(input('Guess: ')) == secret else 'Wrong!')\n"
+        play = MAIN | {"agent": "builder", "goal": f"Write main().\n\n{manager.SCREEN}\n(The computer picks 4.)\nGuess: <4>\nWrong!", "checks": [{"typed": ["4"], "prints": "", "picks": ["4"]}]}
+        engine = self.ready(answer(code), written_screen("(The computer picks 4.)", "Guess: <4>", "Right! It was 4."), steps=[play])
+        report = engine.work("calc")["report"]
+        self.assertEqual((report["verdict"], report["checks"][0]["screen"]), ("passed", "(The computer picks 4.)\nGuess: <4>\nRight!"))
+        # The Manager starts from what the real program shows, and that shows what the computer picks.
+        checks = engine.checks_for(1, "It should say the number")
+        self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"])["screen"], ["(The computer picks 4.)", "Guess: <4>", "Right!"])
+        self.assertEqual([(check["prints"], check["picks"]) for check in checks], [("Right! It was 4.", ["4"])])
+
+    def test_a_game_that_crashes_is_not_the_mistake_of_its_check(self) -> None:
+        engine = self.ready(*[answer(f"print({number} / 0)\n") for number in range(4)], steps=[MAIN | {"agent": "builder", "checks": [{"typed": [], "prints": "", "picks": []}]}])
+        task = engine.work("calc")
+        self.assertEqual((task["state"], task["report"]["suspects"]), ("stopped", []))
+        self.assertIn("ZeroDivisionError", task["report"]["problems"][0])
+
     def test_agents_see_the_code_they_import_from(self) -> None:
         engine = self.ready(answer(GOOD), steps=[ADD, MAIN | {"files": ["app.py"]}])
         engine.accept(engine.work("calc")["id"])
@@ -579,6 +687,20 @@ class Building(EngineCase):
         self.assertEqual((task["report"]["verdict"], task["report"]["fixes"]), ("passed", 1))
         self.assertIn("This worked before and is broken now. add(0, 0) gave 5", self.model.asked[2]["messages"][-1]["content"])
 
+    def test_nobody_is_blamed_for_a_check_that_failed_before(self) -> None:
+        engine = self.ready(answer(GOOD), steps=[ADD, MAIN])
+        engine.accept(engine.work("calc")["id"])
+        by_hand = GOOD.replace("a + b", "a + b or 7")
+        (engine.code("calc").root / "calc.py").write_text(by_hand, encoding="utf-8", newline="\n")
+        self.model.replies = [answer(PROGRAM.replace(GOOD, by_hand))]
+        report = engine.work("calc")["report"]
+        self.assertEqual((report["verdict"], report["fixes"]), ("passed", 0))
+        self.assertEqual([(row["name"], row["problem"], row["outdated"]) for row in report["checks"][1:]], [("add(2, 3) gives 5", None, False), ("add(0, 0) gives 0", None, True)])
+        with redirect_stdout(io.StringIO()) as screen:
+            terminal.show_report(engine.task(2))
+        self.assertIn("left out: add(0, 0) gives 0  (from an earlier step, and it failed before this change too)", screen.getvalue())
+        self.assertIn("pass 1 more from earlier steps", screen.getvalue())
+
     def test_parts_an_agent_leaves_out_are_kept(self) -> None:
         engine = self.ready(answer(GOOD), answer("def double(a):\n    return add(a, a)\n"), steps=[ADD, ADD | {"checks": [{"call": "double(2)", "gives": "4"}]}])
         engine.accept(engine.work("calc")["id"])
@@ -673,6 +795,12 @@ class Building(EngineCase):
         request = agent.task_messages(ADD | {"files": ["new.py"], "note": ""}, {"main.py": PROGRAM}, [])[1]["content"]
         self.assertIn("don't copy anything from them.\n\nFILE: main.py", request)
 
+    def test_an_agent_is_told_how_the_computer_has_to_pick(self) -> None:
+        check = {"typed": ["2", "3"], "prints": "Total: 5"}
+        for checks, told in ((check, (False, False, False)), (check | {"picks": ["40"]}, (True, True, False)), (check | {"picks": [], "prints": ""}, (True, False, True))):
+            request = agent.task_messages(MAIN | {"note": "", "checks": [checks]}, {}, [])[1]["content"]
+            self.assertEqual(("Pick numbers with random.randint" in request, "in the same order" in request, "is only an example" in request), told)
+
     def test_a_problem_the_player_finds_becomes_a_check(self) -> None:
         engine = self.ready(answer(GOOD))
         engine.work("calc")
@@ -736,6 +864,18 @@ class Building(EngineCase):
                 steps, problems = engine.draft("calc", "thank me")
                 self.assertEqual((steps[0]["checks"][-1]["prints"], problems), ("Thanks!", []))
                 self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": SHOWS})
+
+    def test_the_real_program_corrects_lines_that_no_longer_fit(self) -> None:
+        engine = self.ready(answer(PROGRAM), steps=[MAIN])
+        engine.accept(engine.work("calc")["id"])
+        right = ["<2>", "<7>", "Total: 9", "Lucky!"]
+        self.model.replies = [written_steps(goal="Say Lucky! in main() if a number is 7."), written_screen("<2>", "<7>", "Total: 5", "Lucky!"), written_screen(*right)]
+        steps, problems = engine.draft("calc", "say Lucky! for a 7")
+        self.assertEqual(([check["prints"] for check in steps[0]["checks"]], problems), (["Total: 9", "Lucky!"], []))
+        self.assertEqual(json.loads(self.model.asked[-1]["messages"][2]["content"]), {"screen": ["<2>", "<7>", "Total: 9"]})
+        # Nothing has to run again if every old line still fits, or if a new question moves the answers.
+        for screen in (right, ["Name: <Sam>", *SHOWS, "Lucky!"]):
+            self.assertEqual(manager.corrected(screen, ["<2>", "<7>", "Total: 9"], lambda: ["<2>", "<7>", "Total: 9"]), [])
 
     def test_planning_a_change_runs_no_code_without_permission(self) -> None:
         engine = self.ready(answer(PROGRAM), steps=[MAIN])
@@ -908,6 +1048,16 @@ class Checks(unittest.TestCase):
         self.assertIn("still running", results[0]["problem"])
         self.assertIn("Not checked", results[1]["problem"])
 
+    def test_a_timer_is_checked_without_waiting(self) -> None:
+        count = "import time\nfor left in range(90, 0, -1):\n    print(left)\n    time.sleep(1)\nprint('Time is up!')\n"
+        clock = "import time\nend = time.time() + 90\nwhile time.time() < end:\n    time.sleep(0.5)\nprint('Time is up!')\n"
+        begin = time.monotonic()
+        for code in (count, clock):
+            self.assertIsNone(self.run_one(code, typed=[], prints="Time is up!"))
+        self.assertLess(time.monotonic() - begin, 10)
+        for wrong, problem in (("-1", "ValueError: sleep length must be non-negative"), ("'1'", "TypeError: 'str' object")):
+            self.assertIn(problem, self.run_one(f"import time\nprint('Hi')\ntime.sleep({wrong})\n", typed=[], prints="Hi"))
+
     def test_a_program_that_never_ends_stops_even_if_the_app_is_closed(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             source, work = Path(folder, "project"), Path(folder, "work")
@@ -973,6 +1123,82 @@ class Checks(unittest.TestCase):
         code = "seen = []\n\n\ndef count(a):\n    seen.append(a)\n    open('saved.txt', 'a').write('x')\n    return len(seen) + len(open('saved.txt').read())\n"
         results = review.run_checks({"calc.py": code}, [{"files": ["calc.py"], "call": "count(1)", "gives": "2"}] * 2)
         self.assertEqual([result["problem"] for result in results], [None, None])
+
+    def test_the_computer_picks_what_the_sample_says(self) -> None:
+        programs = {
+            "from random import randint\nprint('It was', randint(1, 100))": (["40"], "It was 40"),
+            "import random\nprint('It was', random.randrange(10**12))": (["40"], "It was 40"),
+            "import random\nprint(random.choice(['Rock', 'Paper']), random.choices('abc', k=2))": (["paper", "c", "a"], "Paper ['c', 'a']"),
+            "import random\nitems = [('Two?', 2), ('One?', 1), ('Six?', 6)]\nrandom.shuffle(items)\nprint(items)": (["one?", "Six?", "Two?"], "[('One?', 1), ('Six?', 6), ('Two?', 2)]"),
+            "import random\nprint(random.sample(range(9), 2), random.choice([{'word': 'cat'}, {'word': 'dog'}]))": (["7", "3", "dog"], "[7, 3] {'word': 'dog'}"),
+            "import random\npassword = [random.choice('abcABC123') for _ in range(4)]\nprint(*password, random.randint(1, 9))": (["b", "A", "3", "b", "7"], "b A 3 b 7"),
+            "import secrets\nprint(*[secrets.choice('abcABC123') for _ in range(4)])": (["b", "A", "3", "b"], "b A 3 b"),
+        }
+        for code, (picks, shows) in programs.items():
+            result = review.run_checks({"calc.py": code}, [{"files": ["calc.py"], "typed": [], "prints": shows, "picks": picks}])[0]
+            self.assertIsNone(result["problem"], result)
+        code = "import random\n\nif input('Guess: ') != str(random.randint(1, 9)):\n    print('Wrong')\n"
+        check = {"files": ["calc.py"], "typed": ["3"], "prints": "Wrong", "picks": ["4"]}
+        self.assertEqual(review.look({"calc.py": code}, check), ["Guess: <3>", "(The computer picks 4.)", "Wrong"])
+        self.assertEqual(review.describe(check), "When the computer picks 4, typing 3 prints 'Wrong'")
+        # Someone who tries the program gets real luck, and never sees what the computer picks.
+        roll = {"files": ["calc.py"], "typed": [], "prints": "", "look": True}
+        decided, tried = review.run_checks({"calc.py": "import random\nprint(random.randint(1, 10**9))\n"}, [roll | {"picks": ["7"]}, roll | {"seed": 1}])
+        self.assertEqual(decided["screen"], "(The computer picks 7.)\n7\n")
+        self.assertRegex(tried["screen"], r"^\d{5,}\n$")
+
+    def test_a_program_that_is_different_every_time_shows_its_screen(self) -> None:
+        check = {"files": ["calc.py"], "typed": ["3"], "prints": "", "picks": []}
+        self.assertEqual(review.describe(check), "Typing 3 causes no error")
+        code = "import random\nguess = input('Guess: ')\nprint(*random.choices('abc', k=3), random.choice([('Two?', 2)])[1], guess)\n"
+        first, second = (review.run_checks({"calc.py": code}, [check])[0] for _ in range(2))
+        self.assertRegex(first["screen"], r"^Guess: <3>\n\(The computer picks [abc], [abc], [abc], Two\? 2\.\)\n[abc] [abc] [abc] 2 3$")
+        self.assertEqual((first["problem"], first["screen"]), (None, second["screen"]))
+        for code, problem in (("print('Hello')\n", "never asked for anything"), ("import random\n\n\ndef main():\n    input('Guess: ')\n", "never asked"), ("print(1 / int(input()) / 0)\n", "ZeroDivisionError")):
+            self.assertIn(problem, self.run_one(code, **check))
+        self.assertIn("showed nothing", self.run_one("import random\n", **check | {"typed": []}))
+        # Only the player can judge it, so nothing is cut from a screen of normal length.
+        long = review.run_checks({"calc.py": "for line in range(200):\n    print('This is line', line)\n"}, [check | {"typed": []}, check | {"typed": [], "prints": "nothing"}])
+        self.assertEqual([len(result["screen"].split("\n")) > 199 for result in long], [True, False])
+
+    def test_a_change_can_be_checked_line_by_line(self) -> None:
+        """A change starts from the real screen. So the same program has to pass the checks that come from it."""
+        programs = {
+            "deck = [rank + suit for suit in 'HS' for rank in 'A234']\nrandom.shuffle(deck)\nprint('Your cards:', *deck)": "Your cards: ",
+            "deck = [(rank, suit) for suit in 'HS' for rank in 'A234']\nprint('Your card:', *random.choice(deck))": "(The computer picks ",
+            "print(random.sample(population=[1, 2, 3], k=2), random.choices(population='ab', k=2))": "(The computer picks ",
+            "print('Average:', sum(random.randint(1, 6) for _ in range(20_000)) / 20_000)": ", ...)\nAverage: 3.",
+            "print('Password:', ''.join(random.choice(',.?!\\'\\\"') for _ in range(9)))": "Password: ",
+            "for _ in range(3):\n    print(random.choice(['Knock, knock. Who is there?', 'Why, oh why?\\nBecause.', 'No comma.']))": "(The computer picks Knock knock. Who is there?.)\nKnock, knock.",
+            "secret = random.randint(1, 100)\nwhile True:\n    try:\n        print(int(input('Guess: ')) == secret)\n    except Exception:\n        print('Type a number.')": "Guess: \n(It asked for more here, but the check types nothing else.)",
+        }
+        for code, shows in programs.items():
+            files, check = {"calc.py": f"import random\n{code}\n"}, {"files": ["calc.py"], "typed": ["5"] if "input" in code else [], "prints": "", "picks": []}
+            result = review.run_checks(files, [check])[0]
+            self.assertIsNone(result["problem"], result)
+            self.assertIn(shows, result["screen"])
+            checks = manager.screen_checks(manager.tidy_screen(review.look(files, check)))
+            self.assertEqual([again["problem"] for again in review.run_checks(files, [each | {"files": ["calc.py"]} for each in checks])], [None] * len(checks), checks)
+            self.assertNotIn("Your cards: AH 2H 3H", result["screen"])
+
+    def test_a_value_from_outside_a_function_is_explained(self) -> None:
+        outside = "LIVES = 6\n\n\ndef play():\n    print(LIVES)\n    LIVES -= 1\n\n\nplay()\n"
+        self.assertTrue(self.run_one(outside, typed=[], prints="6").endswith("LIVES gets its value outside this function, but the function changes it. Copy it into a new variable at the start of the function, and use only that one from then on."))
+        inside = "def play():\n    if input():\n        lives = 6\n    print(lives)\n\n\nplay()\n"
+        self.assertNotIn("outside", self.run_one(inside, typed=[""], prints="6"))
+
+    def test_a_program_that_never_picks_is_told_how(self) -> None:
+        check = {"typed": [], "prints": "It was 40", "picks": ["40"]}
+        self.assertIn("The computer has to pick 40 in this check, but it never did.", self.run_one("import random\nprint('It was', int(random.random() * 100))\n", **check))
+        self.assertNotIn("has to pick", self.run_one("import random\nprint('It is', random.randint(1, 100))\n", **check))
+        self.assertIn("TypeError", self.run_one("import random\nprint(random.choices('abc', 3))\n", **check))
+
+    def test_a_random_answer_has_to_be_right_every_time(self) -> None:
+        code = "import random\n\n\ndef roll():\n    return random.randint(0, 6)\n"
+        self.assertIn("should always give True", self.run_one(code, call="1 <= roll() <= 6", gives="True"))
+        self.assertIsNone(self.run_one(code, call="0 <= roll() <= 6", gives="True"))
+        slow = "import random, time\n\n\ndef roll():\n    print('Rolling the dice for you. ' * 40)\n    time.sleep(0.05)\n    return random.randint(1, 6)\n"
+        self.assertIsNone(self.run_one(slow, call="1 <= roll() <= 6", gives="True"))
 
     def test_small_rounding_errors_are_forgiven_everywhere(self) -> None:
         code = "def totals():\n    return {'Food': [0.1 + 0.2]}\n"

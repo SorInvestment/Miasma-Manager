@@ -69,10 +69,15 @@ function askFor(question, action, job, className = 'plain', text = null) {
   return form;
 }
 
-/** A program's screen. What a person types is marked with < and >, so color it instead. */
+const PICKS = /^\(The computer picks .+\)$/im;
+
+/** A program's screen. What a person types is marked with < and >, so color it instead. What the computer picks is only there to read. */
 function screen(text) {
   const box = el('pre', '', { className: 'dark' });
-  box.append(...text.split(/(<[^<>\n]*>)/).map((part) => (/^<.*>$/.test(part) ? el('span', part.slice(1, -1) || '(just Enter)', { className: 'typed' }) : part)));
+  box.append(...text.split(/(<[^<>\n]*>|^\(The computer picks .+\)$)/im).map((part) => {
+    if (/^<.*>$/.test(part)) return el('span', part.slice(1, -1) || '(just Enter)', { className: 'typed' });
+    return PICKS.test(part) ? el('span', part, { className: 'aside' }) : part;
+  }));
   return box;
 }
 
@@ -103,7 +108,11 @@ function difference(diff) {
 /** What a step is about, with the sample screen or the checks that decide whether it is done. */
 function about(step) {
   const parts = [el('p', step.goal, { className: 'goal' })];
-  if (step.screen) parts.push(el('p', 'It is done when the real program shows these lines. What you type is yellow.'), screen(step.screen));
+  const done = step.differs
+    ? 'This program is different every time, so this screen is only an example. The step is done when the program runs without an error. Then you decide whether it is right.'
+    : 'It is done when the real program shows these lines.';
+  const luck = PICKS.test(step.screen) ? ' The line in parentheses only tells you what the computer picks.' : '';
+  if (step.screen) parts.push(el('p', `${done} What you type is yellow.${luck}`), screen(step.screen));
   else if (step.checks.length) parts.push(el('p', 'It is done when:'), list(step.checks));
   return parts;
 }
@@ -132,7 +141,7 @@ function trying() {
     box.append(el('p', 'The program ended.'), button('Try it again', start, 'plain'));
   };
   box.append(button(`Try ${project().program}`, start, 'plain'));
-  return [el('h4', 'Try it yourself'), el('p', 'This is the real program. It starts with nothing saved each time.'), box];
+  return [el('h4', 'Try it yourself'), el('p', 'This is the real program. It starts with nothing saved each time, and it skips any waiting.'), box];
 }
 
 /* ---------- a review ---------- */
@@ -140,8 +149,10 @@ function trying() {
 function review(task, wrong) {
   const { report } = task, who = NAMES[task.agent], parts = [el('h4', `Reviewer: ${verdict(report)}`)];
   const rows = report.checks.map((check, i) => {
-    const item = group('li', check.problem ? 'failed' : 'passed', el('b', check.problem ? 'Failed' : 'Passed'), el('span', check.earlier ? `${check.name} (from an earlier step)` : check.name));
+    const from = check.outdated ? ' (from an earlier step). It failed before this change too.' : check.earlier ? ' (from an earlier step)' : '';
+    const item = group('li', check.outdated ? '' : check.problem ? 'failed' : 'passed', el('b', check.outdated ? 'Left out' : check.problem ? 'Failed' : 'Passed'), el('span', `${check.name}${from}`));
     if (check.problem) item.append(el('pre', check.problem));
+    if (check.screen && !check.problem) item.append(el('p', 'This is what it showed. It is different every time, so only you can say whether it is right.'));
     // Checks of one screen share the picture, so show it once.
     if (check.screen && !report.checks.slice(i + 1).some((next) => next.screen === check.screen)) item.append(screen(check.screen));
     if (check.problem && wrong) item.append(row(button('This check is wrong. Remove it', () => tell('wrong', { task: task.id, check: check.number }), 'plain')));

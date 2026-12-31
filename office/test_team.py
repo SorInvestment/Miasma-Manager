@@ -9,11 +9,12 @@ from pathlib import Path
 from unittest import mock
 
 from engine import ollama
+from engine.manager import SCREEN
 from engine.ollama import ModelError
 from engine.project import Refused
 from engine.test_engine import ADD, BAD, GOOD, PLAN, PROGRAM, FakeModel, answer, written_calls, written_screen
 
-from .team import ANYTIME, IN_TURN, Team
+from .team import ANYTIME, IN_TURN, Team, readable
 
 STEPS = json.dumps({"steps": [
     {"title": "Add two numbers", "kind": "new", "files": ["calc.py"], "goal": "Write add(a, b)."},
@@ -153,6 +154,14 @@ class Flow(TeamCase):
         self.assertEqual((self.project["tasks"][0]["draft"]["checks"], len(self.model.asked)), (["add('a', 1) gives 'a1'"], 4))
         self.do("send", task=1, proof=False)
         self.assertEqual((self.project["tasks"][0]["note"], len(self.model.asked)), ("make it nicer", 5))
+
+    def test_the_player_reads_what_a_game_really_shows(self) -> None:
+        play = {"title": "Play", "agent": "builder", "files": ["calc.py"], "goal": f"Write main().\n\n{SCREEN}\nGuess: <4>\nRight!", "checks": [{"typed": ["4"], "prints": "", "picks": []}]}
+        self.built(answer("import random\nprint('Right!' if int(input('Guess: ')) == random.randint(1, 1) else 'Wrong!', input('Again? '))\n"), steps=[play])
+        step = readable(play | {"goal": f"Write main().\n\nThe approved plan:\n\n{PLAN}\n\n{SCREEN}\nGuess: <4>\nRight!"}, PLAN)
+        self.assertEqual((step["goal"], step["differs"], step["screen"], step["checks"]), ("Write main().", True, "Guess: <4>\nRight!", ["Typing 4 causes no error"]))
+        [task] = self.project["tasks"]
+        self.assertEqual((task["state"], task["screen"]), ("needs you", "Guess: <4>\n(The computer picks 1.)\nAgain?"))
 
     def test_a_stuck_agent_can_be_helped(self) -> None:
         wrong = ADD | {"checks": [*ADD["checks"], {"call": "add(1, 1)", "gives": "3"}]}

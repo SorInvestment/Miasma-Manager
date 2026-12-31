@@ -117,8 +117,13 @@ def measure_speed(model: str) -> dict:
     return {"tokens": response["eval_count"], "tokens_per_second": response["eval_count"] / response["eval_duration"] * 1e9}
 
 
-def make_server(port: int, token: str, folder: Path = PLAYER_FOLDER, chat: Callable = ollama.chat) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, token=token, game=Game(folder), team=Team(folder, chat)))
+class Server(ThreadingHTTPServer):
+    # On Windows, this would let two programs share the port, and the page could reach the wrong one.
+    allow_reuse_address = sys.platform != "win32"
+
+
+def make_server(port: int, token: str, folder: Path = PLAYER_FOLDER, chat: Callable = ollama.chat) -> Server:
+    return Server(("127.0.0.1", port), partial(Handler, token=token, game=Game(folder), team=Team(folder, chat)))
 
 
 def main() -> None:

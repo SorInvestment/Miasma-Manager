@@ -8,9 +8,10 @@ from pathlib import Path
 
 from engine import ollama
 from engine.core import PERMISSION, Engine
-from engine.manager import SCREEN, plan_problems
+from engine.manager import SCREEN, open_ended, plan_problems
 from engine.project import Refused
 from engine.review import describe, shorten
+from engine.runner import NOTHING_LEFT
 
 ANYTIME = ("look", "agent", "stop")
 IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out")
@@ -208,9 +209,9 @@ class Team:
         return {
             **{key: project[key] for key in ("name", "title", "plan")}, "allowed": bool(project["allowed"]), "approved": bool(project["approved"]),
             "problems": plan_problems(plan) if plan else [],
-            "draft": {"problems": draft["problems"], "steps": list(map(readable, draft["steps"]))} if draft else None,
+            "draft": {"problems": draft["problems"], "steps": [readable(step, plan) for step in draft["steps"]]} if draft else None,
             "tasks": [
-                {**{key: task[key] for key in ("id", "state", "note", "tries")}, **readable(task), "report": task["report"] and read_report(task["report"]),
+                {**{key: task[key] for key in ("id", "state", "note", "tries")}, **readable(task, plan), "report": task["report"] and read_report(task["report"]),
                  "draft": task["draft"] and {"why": task["draft"]["why"], "checks": in_words(task["draft"]["checks"])}}
                 for task in tasks
             ],
@@ -228,10 +229,13 @@ def in_words(checks: list[dict]) -> list[str]:
     return shorten(list(map(describe, checks)))
 
 
-def readable(step: dict) -> dict:
+def readable(step: dict, plan: str) -> dict:
     """A step the way the player reads it: the goal, then a sample screen or a list of checks."""
-    goal, _, screen = step["goal"].partition(f"\n\n{SCREEN}\n")
-    return {"title": step["title"], "agent": step["agent"], "files": step["files"], "goal": goal, "screen": screen, "checks": in_words(step["checks"])}
+    goal, _, screen = step["goal"].replace(f"\n\nThe approved plan:\n\n{plan}", "").partition(f"\n\n{SCREEN}\n")
+    differs = open_ended(step)
+    if differs and step.get("report"):  # What the real program showed is better than an example.
+        screen = next((check["screen"] for check in step["report"]["checks"] if check["screen"] and not check["problem"]), screen).replace(NOTHING_LEFT, "").strip()
+    return {"title": step["title"], "agent": step["agent"], "files": step["files"], "goal": goal, "screen": screen, "differs": differs, "checks": in_words(step["checks"])}
 
 
 def read_report(report: dict) -> dict:
@@ -241,4 +245,5 @@ def read_report(report: dict) -> dict:
         {**check, "number": number, "name": check["name"] if check["earlier"] else names[number], "suspect": number + 1 in report.get("suspects", [])}
         for number, check in enumerate(report["checks"])
     ]
-    return {**report, "checks": [check for check in checks if check["problem"] or not check["earlier"]], "still": sum(check["earlier"] and not check["problem"] for check in checks)}
+    shown = [check for check in checks if check["problem"] or not check["earlier"] or check.get("outdated")]
+    return {**report, "checks": shown, "still": len(checks) - len(shown)}

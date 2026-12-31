@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import ollama
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .manager import PLAN_RULES, assign, change_step, draft_checks, draft_steps, plan_problems, read_checks, rewrite_step, step_problems
+from .manager import PLAN_RULES, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import Project, Refused, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
 
@@ -211,7 +211,8 @@ class Engine:
             about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
         with self.planning(name, "Splitting the work into steps.") as seed:
             fails = self.fails(files) if files and project["allowed"] else None
-            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files), fails, lambda text: self.tell("Manager", text, name, state="working"))
+            shows = (lambda names, check: look(files, check | {"files": names})) if fails else None
+            steps, problems = draft_steps(self.chat, about, files, seed, request, self.screens(name, files), fails, shows, lambda text: self.tell("Manager", text, name, state="working"))
         for file in sorted({file for step in steps for file in step["files"]} - files.keys()):
             plain = file.removeprefix("my_")
             if plain != file and safe_name(plain) == file:
@@ -329,8 +330,8 @@ class Engine:
             self.move(task, "needs you", "Every check for this step already passes, so I changed nothing.", "Reviewer", result={}, report=now)
             return
         first = messages = task_messages(task, start, now["problems"])
-        # In the benchmark, no good answer was longer than 600 tokens, and a whole menu needs about twice that. Anything longer is rambling.
-        longest = min(ollama.LONGEST_REPLY, 1200 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
+        # In the benchmark, no good answer was longer than 600 tokens, and a whole menu needs about twice that. Anything longer is rambling, unless it is a whole program.
+        longest = ollama.LONGEST_REPLY if open_ended(task) else min(ollama.LONGEST_REPLY, 1200 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
         always, best = None, None
         work, changed, repeated, tries = dict(start), {}, False, task["tries"]
         for fixes in range(MOST_FIXES + 1):
@@ -373,7 +374,8 @@ class Engine:
         # A wrong check can talk an agent into breaking good code, so keep the first of its best versions.
         changed, report = best or (changed, report)
         # A check that fails every time can be the mistake itself. Only the player can tell.
-        report["suspects"] = [number for number, row in enumerate(report["checks"], start=1) if row["name"] in (always or ()) and not row["earlier"]]
+        own = zip(report["checks"], task["checks"])
+        report["suspects"] = [number for number, (row, check) in enumerate(own, start=1) if row["name"] in (always or ()) and check.get("prints") != ""]
         self.move(task, "stopped", f"Stopped after {MOST_FIXES} fixes. {self.briefly(report)}", "Reviewer", result=changed, report=report)
 
     @staticmethod
@@ -388,13 +390,18 @@ class Engine:
         earlier = [{**check, "step": row["id"]} for row in self.finished(task["project"]) for check in row["checks"]]
         results = run_checks(after, own + earlier)
         for number, result in enumerate(results):
-            result["earlier"] = number >= len(own)
+            result |= {"earlier": number >= len(own), "outdated": False}
+        if any(result["problem"] for result in results[len(own):]):
+            for result, old in zip(results[len(own):], run_checks(before, earlier)):
+                # A new day or the player's own edits can break a check before anyone starts. That is not the agent's mistake.
+                if result["problem"] and old["problem"]:
+                    result |= {"problem": None, "screen": "", "outdated": True}
         failed = [result for result in results if result["problem"]]
         changes = compare(before, after)
         return {
             "verdict": "failed" if failed else "passed" if own else "not tested",
             "problems": put_into_words(failed),
-            "checks": [{key: result[key] for key in ("name", "problem", "earlier", "screen")} for result in results],
+            "checks": [{key: result[key] for key in ("name", "problem", "earlier", "outdated", "screen")} for result in results],
             "changes": {key: changes[key] for key in ("added", "changed", "removed", "other")},
             "untested": untested(changes, results),
             "difference": difference(before, after),
@@ -457,9 +464,9 @@ class Engine:
             raise Refused("Allow this project to run code first.")
         files = self.code(project["name"]).files() | (task["result"] or {})
         with self.planning(project["name"], "Turning that into a check.") as seed:
-            program = any("__main__" in files.get(name, "") for name in task["files"])
             used = [check for check in task["checks"] if "typed" in check]
-            screen = look(files, used[-1]) if program and used else []
+            program = bool(used) or any("__main__" in files.get(name, "") for name in task["files"])
+            screen = look(files, used[-1]) if used else []
             for turn in (seed, seed + 1):
                 drafted = draft_checks(self.chat, problem, files, program, turn, screen)
                 failing = self.failing(task, files, drafted)

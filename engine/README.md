@@ -27,6 +27,8 @@ Close it whenever you like. Your work is saved, and the same command continues i
 5. **You decide.** You see the exact change and the test results first, and the agent's own words last. Accept it, reject it, or say what is wrong. A problem you find becomes a new check, which has to fail before the agent starts fixing it.
 6. **You can undo.** Every accepted change is a Git checkpoint. Undo takes the last one back out and keeps your own edits.
 
+**Programs that are different every time**, such as a dice game, work differently, because nobody can know what they will print. The whole program is built in one step. Its sample is only an example, and the check is that it runs without an error. You see what the real program showed, with the computer's picks in parentheses, and decide whether it is right. Later changes start from that screen and are checked line by line again. Checks always get the same luck, so their results never change, and they skip any waiting, so a timer doesn't slow them down.
+
 If an agent is still stuck after 3 fixes, it stops, keeps its best version, and shows what failed. It also points out checks that failed every time, because the check may be the mistake. You can split the task into smaller ones, remove a check that is wrong or out of date, or leave the task out.
 
 ## What it promises

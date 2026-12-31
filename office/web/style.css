@@ -109,6 +109,7 @@ button:disabled { opacity: .5; cursor: default; }
 .dark form { display: inline; }
 .dark input { width: min(260px, 60%); padding: 0; border: 0; border-bottom: 2px solid #dba33c; outline: 0; background: none; color: #ffd58a; }
 .typed { color: #ffd58a; }
+.aside { color: #b8a48c; font-style: italic; }
 #comp #out h4 { margin: 0 0 8px; }
 #comp #out ul { margin: 10px 0; }
 #out li, .checks li { display: grid; grid-template-columns: 70px 1fr; padding: 5px 0; border-top: 1px solid #493628; }

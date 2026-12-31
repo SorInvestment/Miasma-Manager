@@ -36,6 +36,10 @@ class Server(unittest.TestCase):
     def test_only_this_computer_can_connect(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
 
+    def test_a_busy_port_is_noticed(self):
+        with self.assertRaises(OSError):
+            office.make_server(self.server.server_port, "secret", Path(self.folder.name))
+
     def test_files_have_the_right_type(self):
         for name, kind in (("", "text/html"), ("main.js", "text/javascript"), ("style.css", "text/css"), ("vendor/fonts/jost.woff2", "font/woff2")):
             with urllib.request.urlopen(f"{self.address}/{name}") as response:

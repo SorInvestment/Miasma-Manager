@@ -301,8 +301,12 @@ The engine kept improving during the first one, and the converter's steps were a
 - **The Manager copies its own instructions.** A question from the example in its rules turned up in a real sample, and some samples stopped halfway. Plain code now recognizes both and asks again.
 - **Show the code instead of describing it.** Told to import finished functions instead of copying them, the agent still copied them in 2 of 3 tries. With the exact import line in its instructions, it did so in 0 of 3.
 - **The player can write the proof.** When the Manager can't turn a problem into a check that fails, the player types what the screen should show. The engine makes sure it fails before the fix.
+- **Nobody can know what a game of chance will show.** "Guess the number" ended in a dead end. The Manager could not write a single right check for it, and the games it made up broke their own rules. Such a program is now built in one step, and the check is that it runs without an error. The player reads what it really showed, with every pick of the computer, and decides. In 9 runs with 5 such programs, 8 gave a program without errors on the first try, 1 to 3 minutes after the plan was approved. One of those added up the wrong dice, and only the real screen gave it away.
+- **A change needs an example that shows it.** Asked to say "Very close!" for guesses within 5 of the number, the Manager kept the old guesses, 5 and 10, and claimed in 3 of 3 tries that they are close to 42. Told that it may change what the player types, it used 38 in 3 of 3 tries. Old lines that no longer fit then, such as the number of tries, are corrected by running the real program.
+- **An error message has to say what to do.** The ninth run, a hangman game, failed 4 times in a row with the same error from Python: a variable "is not associated with a value". With one plain sentence about the cause and the way out, 3 of 3 tries fixed it.
+- **A check must not depend on the clock or the day.** A correct countdown ran into the time limit, so checks now skip any waiting. A check that already failed before a change is left out, instead of being blamed on the agent.
 
-Neither the engine nor the connected office has run on Windows or on the target laptop yet, so the times there are unknown, and the speed test in R12 is still open.
+Both also pass their tests with Python for Windows, but only in an emulation. Neither has run on a real Windows computer or on the target laptop yet, so the times there are unknown, and the speed test in R12 is still open.
 
 **All three quests were built early**, during phase 1, because they need no AI. They test the game loop: get a job, change code, pass a review, earn a reward.
 
