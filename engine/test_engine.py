@@ -245,6 +245,17 @@ class Planning(EngineCase):
         self.assertEqual(manager.without_made_up(screen, "Print the budget left."), ["Category: <Food>", "Totals:", "Food: $50.00", "Budget left: $0.00", "Pets: $5.00"])
         self.assertEqual(manager.without_made_up(["Category: <Food>", "Food: $0.00"], "Print totals."), ["Category: <Food>", "Food: $0.00"])
 
+    def test_an_answer_that_is_not_marked_as_typed_is_sent_back(self) -> None:
+        goal = "Write main(). Ask for the name, the bill, and number of people. Then print the bill and the tip."
+        bad = "Name: <Sam>", "Bill: $50.00", "Number of people: 4", "Tip: $5.00"
+        good = "Name: <Sam>", "The bill: <50>", "How many? <4>", "Bill: $50.00", "Tip: $5.00"
+        self.assertEqual([problem.split('"')[3] for problem in manager.not_typed(bad, goal)], ["Bill: <50.00>", "Number of people: <4>"])
+        self.assertEqual(manager.not_typed(good, goal), [])
+        self.assertEqual(manager.not_typed(["Name: <Sam>", "Hi Sam", "Bill: $50.00"], goal), [])
+        model = FakeModel(written_steps(goal=goal), written_screen(*bad), written_screen(*good))
+        steps, problems = manager.draft_steps(model.ask, "x", {})
+        self.assertEqual((steps[0]["checks"][0]["typed"], problems), (["Sam", "50", "4"], []))
+
     def test_changing_one_step_leaves_the_others_alone(self) -> None:
         steps = json.dumps({"steps": [{"title": "Add", "kind": "new", "files": ["calc.py"], "goal": "Write add."}, {"title": "Menu", "kind": "new", "files": ["menu.py"], "goal": "Write main()."}]})
         engine = self.open(PLAN, steps, written_calls(("add(2, 3)", "5")), written_screen("First: <2>", "Total: 5"), written_screen("Name: <Sam>", "Hi Sam", "First: <2>", "Total: 5"))
@@ -825,7 +836,7 @@ class Terminal(EngineCase):
         with mock.patch("builtins.input", side_effect=typed), redirect_stdout(io.StringIO()) as screen:
             terminal.play(engine)
         shown = screen.getvalue()
-        for words in ("not in a sandbox", "WARNING: it says it worked on subtract", "pass 1. Typing 2, 3 prints 'Total: 5'", "(from an earlier step)", "pass 2. add(None, 1) gives 1", "Undone: Ask for two numbers"):
+        for words in ("not in a sandbox", "WARNING: it says it worked on subtract", "pass 1. Typing 2, 3 prints 'Total: 5'", "pass 2 more from earlier steps", "pass 2. add(None, 1) gives 1", "Undone: Ask for two numbers"):
             self.assertIn(words, shown)
         self.assertLess(shown.index("+def add"), shown.index("not verified"))
         self.assertEqual(engine.code("calc").files(), {"calc.py": fixed})

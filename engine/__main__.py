@@ -60,11 +60,15 @@ def show_report(task: dict) -> None:
     print("\nChecks:" if report["checks"] else "\nNot tested. This task has no checks.")
     screens = [check["screen"] for check in report["checks"]]
     for number, (check, name) in enumerate(zip(report["checks"], shorten([check["name"] for check in report["checks"]])), start=1):
-        print(f"  {'FAIL' if check['problem'] else 'pass'} {number}. {name}{'  (from an earlier step)' if check['earlier'] else ''}")
+        if check["earlier"] and not check["problem"]:
+            continue
+        print(f"  {'FAIL' if check['problem'] else 'pass'} {number}. {check['name'] + '  (from an earlier step)' if check['earlier'] else name}")
         if check["problem"]:
             print("       " + check["problem"].replace("\n", "\n       "))
         if check["screen"] and check["screen"] not in screens[number:]:
             print("\n       What the screen showed. What was typed is between < and >.\n         " + check["screen"].replace("\n", "\n         ") + "\n")
+    if still := sum(check["earlier"] and not check["problem"] for check in report["checks"]):
+        print(f"  pass {still} more from earlier steps")
     if report["untested"]:
         print(f"Not tested by any check: {', '.join(report['untested'])}")
     if report.get("kept"):

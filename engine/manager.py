@@ -9,6 +9,7 @@ from .project import file_problem, safe_name
 MOST_STEPS = 5
 LONGEST_SCREEN = 40
 ASKS = re.compile(r"\bmain\(|\binput\(|\basks?\b", re.IGNORECASE)  # Only a program asks a person questions. Functions get values.
+ASKED_FOR = re.compile(r"\basks? (?:\w+ ){0,2}for ([^.]+)", re.IGNORECASE)
 TYPED = re.compile(r"<([^<>]*)>")
 ZERO = re.compile(r"\W*(\w[\w ]*): \$?0+(?:\.0+)?")
 SCREEN = "This is how it looks on the screen. What a person types is between < and >."
@@ -47,7 +48,7 @@ EXAMPLE = {"steps": [
 ]}
 EXAMPLE_CALLS = {"calls": [{"call": "total_pay([8, 2], 10)", "gives": "100"}, {"call": "save_hours('test.txt', [8, 2]); load_hours('test.txt')", "gives": "[8, 2]"}, {"call": "load_hours('missing.txt')", "gives": "[]"}]}
 EXAMPLE_SCREEN = {"screen": ["Dollars per hour: <10>", "add, show, or quit? <add>", "Hours: <8>", "Saved 8 hours.", "add, show, or quit? <show>", "You earned $80.00",
-                             "add, show, or quit? <add>", "Hours: <two>", "That is not a number. Try again.", "Hours: <2>", "Saved 2 hours.", "add, show, or quit? <show>", "You earned $100.00", "add, show, or quit? <quit>"]}
+                             "add, show, or quit? <add>", "Hours: <2>", "Saved 2 hours.", "add, show, or quit? <show>", "You earned $100.00", "add, show, or quit? <quit>"]}
 STEP_RULES = f"""You split a small Python project into steps for a coding assistant. Reply with JSON only.
 
 Rules:
@@ -77,7 +78,6 @@ Rules:
 - Put what the person types between < and >, right after the question it answers. Every other line is something the program prints.
 - The program opens for the first time, with no saved files and nothing added yet.
 - Show one full use, from opening it to closing it. Use every choice the program has, in an order that makes sense: add things before showing them, and show them again after every change. If it can give a warning, make that happen too.
-- Once, let the person type a word where a number belongs. The program says what is wrong and asks again.
 - Use small round numbers, such as 100 and 10, and work out every answer from the lines above it. Write money with 2 decimals, such as $12.50. Never show data that nobody typed, anything random, or anything that depends on the date.
 
 Example, for a program that asks for a rate, and then for add, show, or quit:
@@ -159,6 +159,20 @@ def without_made_up(screen: list[str], about: str) -> list[str]:
     """Take out lines such as "Travel: $0.00" when nobody typed or asked for travel. Small models add them to fill a list."""
     known = " ".join([about, *(part for line in screen for part in TYPED.findall(line))]).lower()
     return [line for line in screen if not (zero := ZERO.fullmatch(line)) or zero[1].lower() in known]
+
+
+def not_typed(screen: list[str], goal: str) -> list[str]:
+    """Find answers shown as if the program prints them, such as "Bill: $50" right after "Name: <Sam>". No program could pass that."""
+    asked = {re.sub(r"^((the|a|an|their|your) )+", "", item.strip().lower()) for part in ASKED_FOR.findall(goal) for item in re.split(r",? and |,", part)}
+    typed = "\n".join(line.lower() for line in screen if TYPED.search(line))
+    found, asking = [], True
+    for line in screen:
+        label, _, answer = (part.strip() for part in line.partition(":"))
+        if asking and answer and not TYPED.search(line) and label.lower() in asked and label.lower() not in typed:
+            found.append(f'The person types the answer to "{label}", so show it as "{label}: <{answer.strip("$%")}>".')
+        else:
+            asking = bool(TYPED.search(line))
+    return found
 
 
 def screen_checks(screen: list[str]) -> list[dict]:
@@ -338,7 +352,7 @@ def with_checks(ask: Callable, step: dict, before: list[dict], files: dict[str, 
         screen = without_made_up(tidy_screen(json.loads(reply.text)["screen"]), about) if program else []
         checks = screen_checks(screen) if program else tidy_calls(json.loads(reply.text)["calls"])
         found = made_up(checks, about)
-        problems = check_problems(checks) + [f"{check['call']} can't give {word!r}, because nothing before it says {word!r}. Save it first, in the same call." for check, word in found]
+        problems = check_problems(checks) + not_typed(screen, step["goal"]) + [f"{check['call']} can't give {word!r}, because nothing before it says {word!r}. Save it first, in the same call." for check, word in found]
         good = usable([check for check in checks if check not in [wrong for wrong, _ in found]])
         new = bool(good) and (not fails or fails(step["files"], good))
         if good and not new:

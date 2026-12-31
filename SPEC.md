@@ -269,11 +269,22 @@ These thresholds are starting assumptions, not industry standards.
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
-**The engine works**, as of December 2026: `python -m engine` takes a project from an idea to a finished program. With `qwen3.5:4b`, it built a tip splitter and a to-do list that saves to a file. The tip splitter needed little help. The to-do list needed the player to spot a bug, correct a check, and retire an old one. Four lessons went into the design:
+**The engine works**, as of December 2026: `python -m engine` takes a project from an idea to a finished program. With `qwen3.5:4b`, it has built three:
+
+| Project | What the player had to do |
+|---|---|
+| Tip splitter | Very little |
+| To-do list that saves to a file | Spot a bug, correct a check, and retire an old one |
+| Expense tracker in three files | Correct the steps 4 times, give a stuck agent one hint, leave out one pointless step, and report 2 problems after trying the program |
+
+The expense tracker needed two attempts. The first got stuck on its second step, and the engine kept improving during the second. Each project changed the design:
 
 - **Agents drop code.** The model often returned only its new function, which would have deleted the rest of the file. The engine now puts the missing parts back and says so.
 - **The Manager's checks can be wrong.** It sometimes gets an answer wrong or writes a check that proves nothing. Plain code rejects the ones it can recognize, the player reads the rest, and a stuck task points out checks that may be the mistake.
-- **Passing checks is not the same as working.** The to-do list passed every check while marking the wrong task as done, and the agent then claimed a fix it hadn't made. A problem the player reports now becomes a check that must fail first and pass after.
+- **Wrong checks break good code.** The first version of the expense file was right, but bad checks failed it, and the agent then made it worse. A step's checks now share saved files, and a stuck task keeps its best version.
+- **A sample screen beats a list of checks.** The Manager now writes what the finished program looks like in use, and the real program must show the same lines. It gets this right more often, and a beginner can read it.
+- **Change one thing, with the last answer in view.** Asked to correct one line, the model started over and lost the parts that were right. It now edits its last answer. For a program that exists, it edits the real screen.
+- **Passing checks is not the same as working.** The to-do list passed every check while marking the wrong task as done, and the agent then claimed a fix it hadn't made. Every follow-up now needs a check that fails first and passes after.
 - **Agents need the whole picture.** Planning a change from a list of function names gave wrong checks. Reading the real code gave the right one.
 
 **All three quests were built early**, during phase 1, because they need no AI. They test the game loop (get a job, change code, pass a review, earn a reward) before the engine exists. The agents will use the same checks and Reviewer.
