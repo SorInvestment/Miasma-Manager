@@ -267,6 +267,8 @@ These thresholds are starting assumptions, not industry standards.
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
+**The first quest was built early**, during phase 1, because it needs no AI. It tests the game loop (get a job, change code, pass a review, earn a reward) before the engine exists. The agents will use the same checks and Reviewer.
+
 **Phase 3 is the safety net.** It is a complete, usable app without any 3D, so the project can still ship if the office runs late.
 
 If time runs short, cut in this order: decorations, then the Upgrader, then quests from 3 to 2. Never cut R2, R5, R8, or R10.

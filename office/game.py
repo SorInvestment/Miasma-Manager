@@ -1,0 +1,228 @@
+"""Quests: the player's code, the checks it has to pass, and saved progress."""
+import contextlib
+import difflib
+import json
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+from collections.abc import Iterator
+from datetime import date
+from pathlib import Path
+
+HERE = Path(__file__).parent
+TIME_LIMIT = 10
+OUTPUT_LIMIT = 20_000
+WAITING = 75
+APP = ("-c", "user.name=Miasma Manager", "-c", "user.email=office@localhost")
+PLAYER = ("-c", "user.name=Player", "-c", "user.email=player@localhost")
+QUESTS = {
+    path.parent.name: json.loads(path.read_text(encoding="utf-8")) | {
+        "id": path.parent.name,
+        "start": path.with_name("start.py").read_text(encoding="utf-8"),
+    }
+    for path in sorted((HERE / "quests").glob("*/quest.json"))
+}
+
+
+class Refused(Exception):
+    """Something the player asked for can't be done. The message is written for them."""
+
+
+class Game:
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.reviewing = threading.Lock()
+
+    @contextlib.contextmanager
+    def database(self) -> Iterator[sqlite3.Connection]:
+        self.folder.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(self.folder / "progress.db")) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS progress (
+                    quest TEXT PRIMARY KEY, code TEXT NOT NULL, allowed INTEGER DEFAULT 0, played INTEGER DEFAULT 0,
+                    reviews INTEGER DEFAULT 0, review TEXT, approved TEXT, finished TEXT, shown INTEGER DEFAULT 0
+                )""")
+            yield db
+
+    def saved(self, quest: str) -> sqlite3.Row:
+        with self.database() as db:
+            row = db.execute("SELECT * FROM progress WHERE quest = ?", (quest,)).fetchone()
+        if not row:
+            raise Refused("Take the quest first.")
+        return row
+
+    def change(self, quest: str, assignments: str, *values) -> None:
+        with self.database() as db:
+            db.execute(f"UPDATE progress SET {assignments} WHERE quest = ?", (*values, quest))
+
+    def status(self) -> dict:
+        with self.database() as db:
+            rows = {row["quest"]: row for row in db.execute("SELECT * FROM progress")}
+        quests = [self.describe(quest, rows.get(name)) for name, quest in QUESTS.items()]
+        return {"xp": sum(quest["xp"] for quest in quests if quest["finished"]), "quests": quests}
+
+    def describe(self, quest: dict, row: sqlite3.Row | None) -> dict:
+        started = row is not None
+        row = dict(row) if row else dict.fromkeys(("code", "allowed", "played", "reviews", "review", "approved", "finished", "shown"))
+        done = [started, bool(row["played"]), bool(row["finished"]), bool(row["shown"])]
+        coming = done.index(False) if False in done else len(done)
+        if row["finished"]:
+            coming = max(coming, 3)
+        states = ["Done" if finished else "Skipped" if n < coming else "Next" if n == coming else "Later" for n, finished in enumerate(done)]
+        return {
+            **{key: quest[key] for key in ("id", "title", "file", "xp", "offer", "goal", "try", "hints", "start")},
+            "started": started, "code": row["code"], "allowed": bool(row["allowed"]), "played": bool(row["played"]),
+            "reviews": row["reviews"] or 0, "review": json.loads(row["review"]) if row["review"] else None,
+            "finished": row["finished"], "shown": bool(row["shown"]),
+            "steps": list(zip(quest["steps"], states)),
+            "folder": str(self.project(quest)), "change": difference(quest, row["approved"]) if row["approved"] else "",
+        }
+
+    def project(self, quest: dict) -> Path:
+        return self.folder / "projects" / quest["title"].lower().replace(" ", "-")
+
+    def start(self, quest: str) -> None:
+        with self.database() as db:
+            db.execute("INSERT OR IGNORE INTO progress (quest, code) VALUES (?, ?)", (quest, QUESTS[quest]["start"]))
+
+    def save(self, quest: str, code: str | None) -> sqlite3.Row:
+        """Keep the player's latest code. An old review says nothing about new code, so drop it."""
+        if code is not None and code != self.saved(quest)["code"]:
+            self.change(quest, "code = ?, review = NULL", code)
+        return self.saved(quest)
+
+    def permitted(self, quest: str, code: str | None) -> sqlite3.Row:
+        row = self.save(quest, code)
+        if not row["allowed"]:
+            raise Refused("Allow this project to run code first.")
+        return row
+
+    def run(self, quest: str, code: str | None, typed: list[str]) -> dict:
+        row = self.permitted(quest, code)
+        output, ended = execute(QUESTS[quest], row["code"], "run", typed)
+        if typed:
+            self.change(quest, "played = 1")
+        return {"output": output, "waiting": ended == WAITING, "stopped": ended if isinstance(ended, str) else None}
+
+    def review(self, quest: str, code: str | None) -> dict:
+        with self.reviewing:
+            row = self.permitted(quest, code)
+            review = grade(QUESTS[quest], row["code"])
+            review["approved"] = bool(review["checks"]) and not any(check["problem"] for check in review["checks"])
+            review["earned"] = 0
+            if review["approved"]:
+                if row["code"] != row["approved"]:
+                    review["history"] = save_project(self.project(QUESTS[quest]), QUESTS[quest], row["code"], len(review["checks"]))
+                review["earned"] = 0 if row["finished"] else QUESTS[quest]["xp"]
+                self.change(quest, "approved = ?, finished = COALESCE(finished, ?)", row["code"], date.today().isoformat())
+            # The code may have changed while the checks ran. Then this review is already out of date.
+            self.change(quest, "reviews = reviews + 1, review = CASE WHEN code = ? THEN ? END", row["code"], json.dumps(review))
+        return {"review": review}
+
+    def show(self, quest: str) -> None:
+        self.change(quest, "shown = (finished IS NOT NULL)")
+
+
+def execute(quest: dict, code: str, mode: str, typed: list[str]) -> tuple[str, int | str]:
+    """Run code in its own process and a temporary folder. Returns the output, and the exit code or why it was stopped."""
+    stopped = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        write(Path(folder, quest["file"]), code)
+        write(Path(folder, "typed.json"), json.dumps(typed))
+        checks = HERE / "quests" / quest["id"] / "checks.py"
+        process = subprocess.Popen(
+            [sys.executable, "-I", "-B", "-X", "utf8", str(HERE / "runner.py"), mode, quest["file"], str(checks)],
+            cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+
+        def stop(reason: str) -> None:
+            stopped.append(reason)
+            process.kill()
+
+        timer = threading.Timer(TIME_LIMIT, stop, ["time"])
+        timer.start()
+        with process:
+            # Reading only this much keeps a loop that prints forever from filling the computer's memory.
+            output = process.stdout.read(OUTPUT_LIMIT + 1)
+            if len(output) > OUTPUT_LIMIT:
+                stop("output")
+        timer.cancel()
+    text = output[:OUTPUT_LIMIT].decode("utf-8", "replace").replace("\r\n", "\n")
+    return text, stopped[0] if stopped else process.returncode
+
+
+def grade(quest: dict, code: str) -> dict:
+    output, ended = execute(quest, code, "check", [])
+    if ended == "time":
+        return {"error": f"The code was still running after {TIME_LIMIT} seconds, so it was stopped. Look for a loop that never ends.", "checks": []}
+    try:
+        return json.loads(output)
+    except json.JSONDecodeError:
+        return {"error": "The code stopped before the checks finished.", "checks": []}
+
+
+def difference(quest: dict, code: str) -> str:
+    before, after = quest["start"].splitlines(), code.splitlines()
+    return "\n".join(list(difflib.unified_diff(before, after, lineterm="", n=1))[2:])
+
+
+def write(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def save_project(folder: Path, quest: dict, code: str, checks: int) -> bool:
+    """Save approved code as a normal project folder. Returns False if it has no Git history."""
+    program, readme = folder / quest["file"], folder / "README.md"
+    earlier = program.exists()
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def git(*args: str, check: bool = True) -> str:
+        command = ["git", "-C", str(folder), "-c", "commit.gpgsign=false", *args]
+        return subprocess.run(command, check=check, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8").stdout
+
+    def commit(message: str, who: tuple[str, ...]) -> None:
+        git("add", "-A")
+        if git("status", "--porcelain"):
+            git(*who, "commit", "-q", "-m", message)
+
+    try:
+        if not (folder / ".git").exists():
+            git("init", "-q", "-b", "main")
+            if not earlier:
+                write(program, quest["start"])
+                commit("Add the starting code from the quest", APP)
+        player = () if git("config", "user.email", check=False).strip() else PLAYER
+        commit("Save changes made outside the office", player)
+        history = True
+    except (OSError, subprocess.CalledProcessError):
+        history = False
+    # Without Git there is no undo, so never write over a copy the player may have changed.
+    if history or not earlier:
+        write(program, code)
+        if not readme.exists():
+            write(readme, f"""# {quest["title"]}
+
+{quest["about"]}
+
+## Play it
+
+```bash
+python {quest["file"]}
+```
+
+## What I did
+
+The starting code came from a Miasma Manager quest. It had a bug: {quest["bug"]}. I fixed it, and it passed all {checks} checks.
+
+My change:
+
+```diff
+{difference(quest, code)}
+```
+""")
+    if history:
+        commit(quest["commit"] if not earlier else f"Update {quest['file']}", player)
+    return history

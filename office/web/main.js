@@ -1,14 +1,20 @@
 // Input, the two camera views, conversations, and the office computer.
 import * as T from 'three';
 import { golden } from './golden.js';
-import { AGENTS, PLANTS, ROADMAP, SOLID, V, buildOffice } from './kit.js';
+import { closeComputer, el, openComputer, refresh, setLeave } from './computer.js';
+import { AGENTS, PLANTS, SOLID, V, buildOffice } from './kit.js';
 import { Post, film } from './post.js';
+import { ask, current, objective, reviewer, secretary, state, status } from './quest.js';
 import { runSpeedTest } from './speedtest.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('view');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const DESK = { x: 7.6, z: -5.95 }; // the chair at the player's own computer
+// Things in the player's own office. The marker floats at height y.
+const THINGS = {
+  desk: { x: 7.6, z: -5.95, y: 1.75, use: 'Use your computer' },
+  shelf: { x: 9.3, z: -5, y: 2.05, use: 'Look at your projects' },
+};
 const ALWAYS_HERE = 6;
 const EYE = 1.6;
 const { clamp } = T.MathUtils;
@@ -47,7 +53,7 @@ let face = Math.PI;
 let stride = 0;
 let speed = 0;
 let goal = null;
-let near = null; // an agent's number, 'desk', or null
+let near = null; // an agent's number, 'desk', 'shelf', or null
 let talk = null;
 let team = ALWAYS_HERE;
 let testing = false;
@@ -56,26 +62,16 @@ let time = 0;
 
 /* ---------- panels ---------- */
 
-function el(tag, text, props = {}) {
-  return Object.assign(document.createElement(tag), { textContent: text, ...props });
-}
-
 const tags = AGENTS.map((agent, i) => {
   const tag = el('button', '', { className: 'tag', tabIndex: -1, onclick: () => open(i) });
-  tag.append(el('span', agent.name), el('small', 'Not connected'));
+  tag.append(el('span', agent.name), el('small', ''));
   $('tags').append(tag);
   return tag;
 });
-$('road').append(...ROADMAP.map(([name, state]) => {
-  const row = el('li', '');
-  row.append(el('span', name), el('span', state));
-  return row;
-}));
-
 function showTeam() {
   $('team').replaceChildren(...AGENTS.slice(0, team).map((agent, i) => {
     const row = el('li', '');
-    row.append(el('button', agent.name, { onclick: () => open(i) }), el('span', 'Not connected'));
+    row.append(el('button', agent.name, { onclick: () => open(i) }), el('span', status(agent.id, current())));
     return row;
   }));
   const seats = AGENTS.length - ALWAYS_HERE + 3;
@@ -92,7 +88,30 @@ function setTeam(count) {
 
 function closeAll() {
   talk = null;
-  $('say').hidden = $('comp').hidden = true;
+  $('say').hidden = true;
+  if (!$('comp').hidden) {
+    closeComputer();
+    canvas.focus();
+  }
+}
+
+/** Show what someone says and the replies to choose from. */
+function converse({ say, choices }) {
+  const speaker = talk;
+  const pick = async (then) => {
+    if (typeof then === 'string') return ($('line').textContent = then);
+    const buttons = $('ask').querySelectorAll('button');
+    buttons.forEach((button) => (button.disabled = true));
+    try {
+      const next = await then();
+      if (next && talk === speaker) return converse(next);
+    } catch (error) {
+      if (talk === speaker) $('line').textContent = error.message;
+    }
+    buttons.forEach((button) => (button.disabled = false));
+  };
+  $('line').textContent = say;
+  $('ask').replaceChildren(...choices.map(([label, then]) => el('button', label, { onclick: () => pick(then) })), el('button', 'Goodbye', { onclick: closeAll }));
 }
 
 function open(i) {
@@ -105,27 +124,19 @@ function open(i) {
   const agent = AGENTS[i];
   $('say').hidden = false;
   $('who').textContent = agent.name;
-  $('line').textContent = agent.say;
-  $('ask').replaceChildren(
-    ...agent.q.map(([question, answer]) => el('button', question, { onclick: () => ($('line').textContent = answer) })),
-    el('button', 'Goodbye', { onclick: closeAll }),
-  );
+  const quest = current();
+  if (quest && agent.id === 'secretary') converse(secretary(quest, state.xp, sitDown));
+  else if (quest && agent.id === 'reviewer') converse(reviewer(quest, sitDown));
+  else converse({ say: agent.say ?? 'I can\'t reach your saved progress. Try again in a moment.', choices: [] });
 }
 
-async function ask(path, body = {}) {
-  const response = await fetch(path, { method: 'POST', headers: { 'X-Token': location.hash.slice(1) }, body: JSON.stringify(body) });
-  const answer = await response.json();
-  if (!response.ok) throw new Error(answer.error);
-  return answer;
-}
-
-async function openComputer() {
+async function sitDown(tab) {
   if (testing) return;
   closeAll();
   document.exitPointerLock();
   keys.clear();
   showTeam();
-  $('comp').hidden = false;
+  openComputer(tab);
   const menu = $('model');
   try {
     const { models } = await ask('/api/models');
@@ -138,8 +149,27 @@ async function openComputer() {
   $('start').disabled = !menu.value;
 }
 
-const toggleComputer = () => ($('comp').hidden ? openComputer() : closeAll());
-const use = () => (near === 'desk' ? openComputer() : near !== null && open(near));
+/** Redraw everything that depends on saved progress. */
+state.changed = () => {
+  const quest = current();
+  refresh();
+  showTeam();
+  tags.forEach((tag, i) => (tag.querySelector('small').textContent = status(AGENTS[i].id, quest)));
+  $('next').lastChild.textContent = `${objective(quest).text}.`;
+  if (kit.shown === JSON.stringify(quest.steps)) return;
+  kit.shown = JSON.stringify(quest.steps);
+  kit.drawBoard(quest.started ? quest.title : 'New quest', quest.steps);
+  kit.trophies.quiz.visible = Boolean(quest.finished);
+  renderer.shadowMap.needsUpdate = true;
+};
+
+const toggleComputer = () => ($('comp').hidden ? sitDown() : closeAll());
+const project = () => (current()?.started ? 'project' : 'quests');
+const use = () => {
+  if (near === 'desk') sitDown(project());
+  else if (near === 'shelf') sitDown('portfolio');
+  else if (near !== null) open(near);
+};
 
 function setView(first) {
   if (first === firstPerson) return;
@@ -186,11 +216,12 @@ function resize() {
 /* ---------- input ---------- */
 
 addEventListener('keydown', (event) => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest('select')) return;
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest('select, input, textarea')) return;
   const { code } = event;
-  if (/^Arrow/.test(code) && !$('comp').contains(event.target)) event.preventDefault();
-  keys.add(code);
-  if (event.repeat) return;
+  const away = !$('comp').hidden;
+  if (!away && /^Arrow/.test(code)) event.preventDefault();
+  if (!away) keys.add(code);
+  if (event.repeat || (away && code !== 'KeyC')) return;
   if (code === 'KeyE') talk !== null ? closeAll() : use();
   else if (code === 'KeyC') toggleComputer();
   else if (code === 'KeyV') setView(!firstPerson);
@@ -245,6 +276,7 @@ canvas.addEventListener('wheel', (event) => {
 $('b-view').onclick = () => setView(!firstPerson);
 $('b-comp').onclick = toggleComputer;
 $('shut').onclick = closeAll;
+setLeave(closeAll);
 $('prompt').onclick = use;
 $('hire').onclick = () => setTeam(team + 1);
 $('quality').onchange = () => setQuality($('quality').value);
@@ -258,7 +290,7 @@ $('start').onclick = async () => {
   await runSpeedTest({
     model, drawing, ask,
     setDetail: (light) => (drawing.light = light),
-    setWorking: (on) => (tags[0].querySelector('small').textContent = on ? 'Working' : 'Not connected'),
+    setWorking: (on) => (tags[0].querySelector('small').textContent = on ? 'Working' : status(AGENTS[0].id)),
     size: () => `${canvas.width} x ${canvas.height}, ${graphics.light ? 'light' : 'full'} effects, ${firstPerson ? 'first' : 'third'} person`,
     graphics: graphicsName(),
   });
@@ -340,7 +372,7 @@ function animate(dt, running) {
 
 function findNear() {
   const spots = AGENTS.slice(0, team).map(({ x, z }, i) => ({ id: i, x, z }));
-  spots.push({ id: 'desk', ...DESK });
+  for (const id in THINGS) spots.push({ id, ...THINGS[id] });
   near = null;
   let best = 2.7;
   for (const { id, x, z } of spots) {
@@ -415,11 +447,25 @@ function overlay() {
     tag.style.zIndex = 1000 - Math.round(gap);
     tag.classList.toggle('near', near === i);
   });
+  placeMarker(w, h, free);
   const prompt = $('prompt');
   prompt.hidden = near === null || !free || testing;
   if (prompt.hidden) return;
-  const text = near === 'desk' ? 'Use your computer' : `Talk to ${near < ALWAYS_HERE ? 'the ' : ''}${AGENTS[near].name}`;
+  const text = THINGS[near] ? THINGS[near].use : `Talk to ${near < ALWAYS_HERE ? 'the ' : ''}${AGENTS[near].name}`;
   if (prompt.lastChild.textContent !== text) prompt.lastChild.textContent = text;
+}
+
+/** Point at the next step. When it is off screen, the marker waits at the edge on that side. */
+function placeMarker(w, h, free) {
+  const marker = $('marker'), at = current() && objective(current()).at, person = AGENTS.find((agent) => agent.id === at);
+  marker.hidden = !at || !free || testing;
+  if (marker.hidden) return;
+  const { x, y, z } = person ? { ...person, y: 2.15 } : THINGS[at];
+  tmp.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
+  const behind = tmp.z > -0.1, side = Math.sign(tmp.x) || 1;
+  tmp.applyMatrix4(cam.projectionMatrix);
+  const px = behind ? (side > 0 ? w : 0) : ((tmp.x + 1) / 2) * w, py = behind ? h / 2 : ((1 - tmp.y) / 2) * h;
+  marker.style.transform = `translate(${clamp(px, 34, w - 34) - 11}px,${clamp(py, 150, h - 120) - 11}px)`;
 }
 
 /* ---------- loop ---------- */
@@ -428,7 +474,7 @@ let last = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const gap = (now - last) / 1000;
-  if (drawing.paused) { last = now; return; }
+  if (drawing.paused || !$('comp').hidden) { last = now; return; }
   if (drawing.light && gap < 0.048) return;
   last = now;
   adjust(gap);
@@ -452,7 +498,8 @@ function draw(dt) {
 
 let counted = 0;
 setInterval(() => {
-  $('fps').textContent = `Now: ${drawing.frames - counted} frames per second, ${graphics.light ? 'light' : 'full'} effects`;
+  if (!$('comp').hidden) return (counted = drawing.frames);
+  $('fps').textContent = `${drawing.frames - counted} frames per second in the office, ${graphics.light ? 'light' : 'full'} effects`;
   counted = drawing.frames;
 }, 1000);
 
@@ -462,6 +509,8 @@ kit = buildOffice(golden, renderer, scene);
 scene.add(kit.root);
 setTeam(ALWAYS_HERE);
 setQuality(localStorage.getItem('quality') ?? 'auto');
+kit.trophies.quiz.visible = false;
+await ask('/api/progress').catch((error) => ($('next').lastChild.textContent = error.message));
 $('load').remove();
 requestAnimationFrame((now) => { last = now; frame(now); });
 

@@ -437,23 +437,17 @@ export const golden = {
   },
   board(k) {
     k.box(4.3, 2.05, 0.06, k.mats.brass, 0, 1.55, 0.08, 0.01);
+    const [map, draw] = boardTex({
+      bg: '#26201b',
+      ink: '#f3e8d6',
+      font: 'Jost, sans-serif',
+      bars: { Done: '#6fa394', Next: '#dba33c', Later: '#5a4d42' },
+    });
+    k.drawBoard = draw;
     const m = k.mat(
       'board',
-      () =>
-        new T.MeshStandardMaterial({
-          map: boardTex({
-            bg: '#26201b',
-            ink: '#f3e8d6',
-            font: 'Jost, sans-serif',
-            bars: ['#dba33c', '#5a4d42', '#5a4d42', '#6fa394'],
-            thick: 12,
-          }),
-          roughness: 0.8,
-          emissive: '#ffffff',
-          emissiveIntensity: 0.35,
-        }),
+      () => new T.MeshStandardMaterial({ map, emissiveMap: map, roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.35 }),
     );
-    m.emissiveMap = m.map;
     k.add(new T.PlaneGeometry(4.2, 1.95), m, 0, 2.57, 0.125);
   },
   glass(k) {
@@ -521,6 +515,7 @@ export const golden = {
     [-1.1, 1.1].forEach((x) => [-0.14, 0.14].forEach((z) => k.box(0.03, 2.3, 0.03, st, x, 0, z)));
     [0.15, 0.75, 1.35, 1.95].forEach((y, n) => {
       k.box(2.3, 0.035, 0.36, o, 0, y, 0, 0.008);
+      if (n === 2) return; // kept free for finished projects
       let x = -1;
       while (x < 0.85) {
         if (r() < 0.2) {
@@ -535,6 +530,26 @@ export const golden = {
         }
       }
     });
+    [-0.72, 0, 0.72].forEach((x) => k.cyl(0.15, 0.15, 0.02, k.mats.brass, x, 1.385, 0, 32));
+    k.trophies = { quiz: k.group(0, 1.405, 0, 0, () => this.quizGame(k), true) };
+  },
+  // The reward for the first quest: a little quiz machine with a buzzer on top.
+  quizGame(k) {
+    const face = canvasTex(256, 192, (c) => {
+      c.fillStyle = '#1f4f4a';
+      c.fillRect(0, 0, 256, 192);
+      c.fillStyle = '#f7e7c4';
+      c.textAlign = 'center';
+      c.font = '700 118px Jost, sans-serif';
+      c.fillText('?', 128, 116);
+      c.font = '700 38px Jost, sans-serif';
+      c.fillText('Quiz game', 128, 168);
+    });
+    const screen = new T.MeshStandardMaterial({ map: face, emissiveMap: face, emissive: '#ffffff', emissiveIntensity: 0.6, roughness: 0.4 });
+    k.box(0.4, 0.3, 0.2, k.mats.pot0, 0, 0, 0, 0.03);
+    k.add(new T.PlaneGeometry(0.31, 0.2325), screen, 0, 0.15, 0.102);
+    k.cyl(0.075, 0.085, 0.025, k.mats.brass, 0, 0.3, 0, 28);
+    k.ball(0.06, k.mats.marble, 0, 0.325, 0, 1, 0.7, 1, 24);
   },
   person(k, p) {
     const c = this.accents[p.i],

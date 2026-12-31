@@ -9,7 +9,10 @@ from pathlib import Path
 
 from benchmark.__main__ import call
 
+from .game import QUESTS, Game, Refused
+
 WEB = Path(__file__).parent / "web"
+PLAYER_FOLDER = Path(__file__).parent.parent / "my_office"
 PORT = 8765
 SPEED_PROMPT = "Write a long text adventure game in Python with at least ten rooms. Reply with code only."
 SPEED_TOKENS = 120
@@ -22,8 +25,9 @@ class Handler(SimpleHTTPRequestHandler):
         ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", "": "application/octet-stream",
     }
 
-    def __init__(self, *args, token: str, **kwargs) -> None:
+    def __init__(self, *args, token: str, game: Game, **kwargs) -> None:
         self.token = token
+        self.game = game
         super().__init__(*args, directory=str(WEB), **kwargs)
 
     def log_message(self, *args) -> None:
@@ -51,12 +55,39 @@ class Handler(SimpleHTTPRequestHandler):
                 self.reply(200, {"models": sorted(item["name"] for item in call("/api/tags")["models"])})
             elif self.path == "/api/speed":
                 self.reply(200, measure_speed(body["model"]))
+            elif self.path == "/api/progress":
+                self.reply(200, {"progress": self.game.status()})
+            elif self.path.startswith("/api/quest/"):
+                answer = self.play(self.path.removeprefix("/api/quest/"), body)
+                self.reply(200, {**(answer or {}), "progress": self.game.status()})
             else:
                 self.reply(404, {"error": "Not found"})
+        except Refused as error:
+            self.reply(409, {"error": str(error)})
         except urllib.error.HTTPError as error:
             self.reply(502, {"error": f"Ollama could not run that model ({error.code})."})
         except (urllib.error.URLError, TimeoutError):
             self.reply(502, {"error": "Ollama is not answering. Open the Ollama app, then try again."})
+        except OSError as error:
+            self.reply(500, {"error": f"Your work could not be saved: {error}"})
+
+    def play(self, action: str, body: dict) -> dict | None:
+        quest, code = body.get("quest"), body.get("code")
+        if quest not in QUESTS:
+            raise Refused("There is no quest with that name.")
+        if action == "start":
+            return self.game.start(quest)
+        self.game.save(quest, code)
+        if action == "allow":
+            return self.game.change(quest, "allowed = 1")
+        if action == "run":
+            return self.game.run(quest, code, body["typed"])
+        if action == "review":
+            return self.game.review(quest, code)
+        if action == "show":
+            return self.game.show(quest)
+        if action != "save":
+            raise Refused("There is nothing by that name.")
 
 
 def measure_speed(model: str) -> dict:
@@ -69,8 +100,8 @@ def measure_speed(model: str) -> dict:
     return {"tokens": response["eval_count"], "tokens_per_second": response["eval_count"] / response["eval_duration"] * 1e9}
 
 
-def make_server(port: int, token: str) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, token=token))
+def make_server(port: int, token: str, folder: Path = PLAYER_FOLDER) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(("127.0.0.1", port), partial(Handler, token=token, game=Game(folder)))
 
 
 def main() -> None:

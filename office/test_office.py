@@ -1,7 +1,10 @@
+import json
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 from unittest.mock import patch
 
 from . import __main__ as office
@@ -10,7 +13,8 @@ from . import __main__ as office
 class Server(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.server = office.make_server(0, "secret")
+        cls.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        cls.server = office.make_server(0, "secret", Path(cls.folder.name))
         cls.address = f"http://127.0.0.1:{cls.server.server_port}"
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
 
@@ -18,6 +22,7 @@ class Server(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+        cls.folder.cleanup()
 
     def post(self, path, token="secret", body=b"{}"):
         request = urllib.request.Request(self.address + path, body, {"X-Token": token})
@@ -45,6 +50,22 @@ class Server(unittest.TestCase):
             self.assertEqual(self.post("/api/models", token="wrong")[0], 403)
             self.assertEqual(self.post("/api/speed", token="")[0], 403)
             call.assert_not_called()
+
+    def test_quest_over_the_network(self):
+        def play(action, **body):
+            status, reply = self.post(f"/api/quest/{action}", body=json.dumps({"quest": "quiz", **body}).encode())
+            return status, json.loads(reply)
+
+        self.assertEqual(self.post("/api/quest/start", token="wrong", body=b'{"quest": "quiz"}')[0], 403)
+        self.assertFalse(json.loads(self.post("/api/progress")[1])["progress"]["quests"][0]["started"])
+        self.assertEqual(play("review")[0], 409)
+        self.assertEqual(play("start", quest="../quiz")[0], 409)
+        self.assertTrue(play("start")[1]["progress"]["quests"][0]["started"])
+        self.assertEqual(play("run", typed=[])[0], 409)
+        play("allow")
+        self.assertTrue(play("run", typed=[])[1]["waiting"])
+        self.assertFalse(play("review")[1]["review"]["approved"])
+        self.assertEqual(play("erase")[0], 409)
 
     def test_models_and_speed(self):
         with patch.object(office, "call", return_value={"models": [{"name": "b"}, {"name": "a"}]}):

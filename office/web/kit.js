@@ -99,36 +99,31 @@ export function noiseTex(base, specks, seed = 2, n = 5000, size = 2) {
   );
 }
 
-export const ROADMAP = [
-  ['Benchmark', 'In progress'],
-  ['Engine', 'Later'],
-  ['Office computer', 'Later'],
-  ['3D office', 'Early preview'],
-];
+/** The wall board. Returns the texture and a function that redraws it for a new set of steps. */
 export function boardTex(o) {
-  // bg, ink, font, bars[4], dim
-  return canvasTex(1344, 640, (c, w, h) => {
+  const texture = canvasTex(1344, 640, () => {}),
+    c = texture.image.getContext('2d');
+  const draw = (title, steps) => {
     c.fillStyle = o.bg;
-    c.fillRect(0, 0, w, h);
-    if (o.under) o.under(c, w, h);
+    c.fillRect(0, 0, 1344, 640);
     c.fillStyle = o.ink;
     c.font = `700 92px ${o.font}`;
-    c.fillText('Roadmap', 64, 142);
-    ROADMAP.forEach(([a, b], i) => {
-      const x = 64 + i * 308,
-        bw = 280;
-      c.fillStyle = o.bars[i];
-      c.fillRect(x, 226, bw, o.thick || 22);
+    c.fillText(title, 64, 142);
+    steps.forEach(([name, state], i) => {
+      const x = 64 + i * 308;
+      c.fillStyle = o.bars[state] ?? o.bars.Later;
+      c.fillRect(x, 226, 280, 12);
       c.fillStyle = o.ink;
-      c.font = `600 36px ${o.font}`;
-      c.fillText(a, x, 316);
+      c.font = `600 42px ${o.font}`;
+      c.fillText(name, x, 320, 290);
       c.globalAlpha = 0.75;
-      c.font = `400 31px ${o.font}`;
-      c.fillText(b, x, 362);
+      c.font = `400 36px ${o.font}`;
+      c.fillText(state, x, 372);
       c.globalAlpha = 1;
     });
-    if (o.over) o.over(c, w, h);
-  });
+    texture.needsUpdate = true;
+  };
+  return [texture, draw];
 }
 export function screenTex(bg, fg, seed) {
   return canvasTex(256, 160, (c, w, h) => {
@@ -307,14 +302,7 @@ export const AGENTS = [
     skin: '#f0bd97',
     hair: '#231a22',
     hs: 'cap',
-    say: 'I turn specs into working code. Give me one clear task and I will bring back something you can run.',
-    q: [
-      [
-        'What would you build first?',
-        'The task queue. Once I can pick up a job, report on it and hand it over, every other desk in here gets useful.',
-      ],
-      ['How do you hand off work?', 'I finish, write three lines on what changed, then walk it over to the Reviewer.'],
-    ],
+    say: "I'll write new functions and small scripts. I'm not connected to AI yet, so I can't take work.",
   },
   {
     id: 'fixer',
@@ -325,11 +313,7 @@ export const AGENTS = [
     skin: '#7d4a30',
     hair: '#b4431d',
     hs: 'curly',
-    say: 'Something broken? Show me the error and what you did right before it.',
-    q: [
-      ['Walk me through a bug hunt', 'Reproduce it, shrink it, then fix the cause. If I cannot reproduce it, I say so.'],
-      ['What do you need from me?', 'The error text and the last thing that worked.'],
-    ],
+    say: "I'll find and fix bugs in your projects. I'm not connected to AI yet, so for now that job is yours.",
   },
   {
     id: 'upgrader',
@@ -340,11 +324,7 @@ export const AGENTS = [
     skin: '#c98d63',
     hair: '#3b2440',
     hs: 'bun',
-    say: 'I take things that already work and make them faster or simpler.',
-    q: [
-      ['Where would you start?', 'I measure first. The slow part is rarely the part people complain about.'],
-      ['When do you stop?', 'When the next improvement costs more than it saves you.'],
-    ],
+    say: "I'll add features to code that already works. I'm not connected to AI yet, so I can't take work.",
   },
   {
     id: 'manager',
@@ -355,14 +335,7 @@ export const AGENTS = [
     skin: '#e8b48c',
     hair: '#1c1512',
     hs: 'short',
-    say: 'I split the work and keep the roadmap behind me honest.',
-    q: [
-      [
-        'What is on the roadmap?',
-        'Benchmark is in progress. The 3D office is in early preview. Engine and office computer come later.',
-      ],
-      ['Who is free right now?', 'Nobody is connected yet, so everybody.'],
-    ],
+    say: "I'll turn your ideas into plans for the agents. I'm not connected to AI yet. The Secretary has your first quest, and the board behind me shows your progress.",
   },
   {
     id: 'secretary',
@@ -373,11 +346,6 @@ export const AGENTS = [
     skin: '#8a5636',
     hair: '#2a1712',
     hs: 'long',
-    say: 'Welcome in. Tell me what you need and I will point you to the right desk.',
-    q: [
-      ['Who should I talk to?', 'New work goes to the Builder, broken things to the Fixer, and anything unclear to the Manager.'],
-      ['Any messages for me?', 'None. Your inbox starts when the agents are connected.'],
-    ],
   },
   {
     id: 'reviewer',
@@ -388,11 +356,6 @@ export const AGENTS = [
     skin: '#eab58e',
     hair: '#d9a441',
     hs: 'short',
-    say: 'Nothing leaves this office until I have read it.',
-    q: [
-      ['What do you check?', 'Does it do what was asked, does it break anything else, and can someone understand it next month.'],
-      ['Do you ever approve first time?', 'Yes. It is a good day when it happens.'],
-    ],
   },
   ...[
     [-7.85, -1.95, Math.PI - 0.3, '#d99b6c', '#1b1b22', 'long', 1],
@@ -404,7 +367,6 @@ export const AGENTS = [
     name: `Agent ${n + 4}`,
     ...{ x, z, rot, skin, hair, hs, look },
     say: 'I have a desk, but no job yet. Version 1 uses three agents: the Builder, the Fixer, and the Upgrader.',
-    q: [],
   })),
 ];
 export const PLANTS = [
@@ -505,7 +467,7 @@ export function buildOffice(S, renderer, scene) {
   );
   h.g = g;
   k.player = h;
-  [...k.agents, k.player].forEach((h) => k.fuse(h.g));
+  [...k.agents.map((a) => a.g), k.player.g, ...Object.values(k.trophies)].forEach((g) => k.fuse(g));
   k.merge();
   k.norefl = k.root.children.filter((m) => m.userData.norefl);
   k.plants = k.root.children.filter((m) => m.userData.pid !== undefined);
