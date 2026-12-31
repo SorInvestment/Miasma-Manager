@@ -38,7 +38,7 @@ export async function review(code, id) {
 /** The one thing to do next, and where in the office to do it. */
 export function objective(quest) {
   if (!quest.started) return { text: 'Talk to the Secretary', at: 'secretary' };
-  if (quest.finished) return quest.shown ? { text: 'All done. The next quest is not built yet' } : { text: `See your ${thing(quest)} on the shelf in your office`, at: 'shelf' };
+  if (quest.finished) return quest.shown ? { text: 'You have finished every quest' } : { text: `See your ${thing(quest)} on the shelf in your office`, at: 'shelf' };
   if (!quest.played) return { text: quest.next.try, at: 'desk' };
   if (quest.review?.approved === false) return { text: 'The Reviewer sent it back. Try another fix', at: 'desk' };
   return { text: quest.next.fix, at: 'desk' };
@@ -73,7 +73,7 @@ function offer(quest, open) {
 
 export function secretary(quests, xp, open) {
   const quest = pick(quests), finished = quests.filter((found) => found.finished);
-  const list = finished.map((found) => `the ${thing(found)} on ${day(found.finished)}`).join(' and ');
+  const list = new Intl.ListFormat('en-US').format(finished.map((found) => `the ${thing(found)} on ${day(found.finished)}`));
   const record = ({ reviews }) => (reviews ? `You have sent it to the Reviewer ${reviews === 1 ? 'once' : `${reviews} times`}.` : "I don't have a record of any reviews yet.");
   const history = ['What have I finished?', `You finished ${list}. You have ${xp} XP.`];
   if (!quest.started) {
@@ -89,7 +89,7 @@ export function secretary(quests, xp, open) {
   }
   const coming = quests.find((found) => !found.started);
   return {
-    say: `You finished ${list}. You have ${xp} XP. ${coming ? 'I have another job when you are ready.' : 'The next quest is not built yet.'}`,
+    say: `You finished ${list}. You have ${xp} XP. ${coming ? 'I have another job when you are ready.' : 'That was the last quest for now.'}`,
     choices: [...(coming ? [['What is the job?', () => offer(coming, open)]] : []), ['Show me what I built', () => open('portfolio')], ['How did it go?', record(quest)], TEAM],
   };
 }
@@ -105,7 +105,7 @@ export function reviewer(quest, open) {
     };
   };
   if (!quest.started) return { say: 'Nothing to review right now. The Secretary has a quest for you.', choices: [] };
-  if (quest.predict && !quest.prediction) return { say: 'Make your prediction first. Then I can check your work.', choices: [['Open my computer', () => open('project')]] };
+  if (!quest.ready) return { say: `${quest.next.try} first. Then I can check your work.`, choices: [['Open my computer', () => open('project')]] };
   const allow = () => ({ say: `I need to run your code to check it. ${PERMISSION}`, choices: [['Allow and check', async () => (await act('allow'), check())]] });
   return {
     say: quest.review ? `Here is my last review. ${verdict(quest.review)}` : 'I run your code and test it. I go by what it does, not by what anyone says it does.',

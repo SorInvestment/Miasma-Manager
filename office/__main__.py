@@ -82,6 +82,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.game.change(quest, "allowed = 1")
         if action == "predict":
             return self.game.predict(quest, body["guess"])
+        if action == "prove":
+            return self.game.prove(quest, body["typed"])
+        if action == "explain":
+            return self.game.explain(quest, body["why"])
         if action == "run":
             return self.game.run(quest, code, body["typed"])
         if action == "review":

@@ -3,6 +3,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -19,6 +20,9 @@ LUNCH_FIXED = game.QUESTS["lunch"]["start"].replace("    return [share] * people
         shares[i] += 1
     return shares
 """).replace("    # Money is", "    if people == 0:\n        return []\n    # Money is", 1)
+
+CLASH = "    return starts_inside or ends_inside\n"
+ROOMS_FIXED = game.QUESTS["rooms"]["start"].replace(CLASH, "    return start < booked_end and booked_start < end\n")
 
 
 class QuizQuest(unittest.TestCase):
@@ -174,7 +178,7 @@ class LunchQuest(unittest.TestCase):
         return review["error"] or [check["name"] for check in review["checks"] if check["problem"]]
 
     def test_quests_open_in_order(self):
-        self.assertEqual([quest["locked"] for quest in self.game.status()["quests"]], [False, True])
+        self.assertEqual([quest["locked"] for quest in self.game.status()["quests"]], [False, True, True])
         self.assertRaises(game.Refused, self.game.start, "lunch")
         self.game.start("quiz")
         self.assertRaises(game.Refused, self.game.start, "lunch")
@@ -262,6 +266,130 @@ class LunchQuest(unittest.TestCase):
         self.game.start("lunch")
         self.game.change("lunch", "allowed = 1")
         self.assertTrue(self.game.predict("lunch", "9.99")["prediction"]["right"])
+
+
+class RoomsQuest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.game = game.Game(Path(folder.name, "office"))
+
+    def take(self):
+        for earlier in ("quiz", "lunch"):
+            self.game.start(earlier)
+            self.game.change(earlier, "finished = '2026-12-31', shown = 1")
+        self.game.start("rooms")
+        self.game.change("rooms", "allowed = 1")
+
+    def quest(self):
+        return self.game.status()["quests"][2]
+
+    def failed(self, code):
+        review = game.grade(game.QUESTS["rooms"], code)
+        return review["error"] or [check["name"] for check in review["checks"] if check["problem"]]
+
+    def with_clash(self, line):
+        self.assertIn(CLASH, game.QUESTS["rooms"]["start"])
+        return game.QUESTS["rooms"]["start"].replace(CLASH, line)
+
+    def test_only_a_real_fix_passes(self):
+        wrong = ["A meeting that covers another one is refused", "Thousands of other meetings are right", "The app lists the right meetings"]
+        self.assertEqual(self.failed(game.QUESTS["rooms"]["start"]), wrong)
+        undone = ["Back-to-back meetings are allowed", *wrong[1:]]
+        self.assertEqual(self.failed(game.QUESTS["rooms"]["before"]), undone)
+        for line in (
+            "    return start < booked_end and booked_start < end\n",
+            "    return starts_inside or ends_inside or (start <= booked_start and end >= booked_end)\n",
+            "    return starts_inside or booked_start <= start < booked_end or start <= booked_start < end\n",
+            "    return bool(set(range(start, end)) & set(range(booked_start, booked_end)))\n",
+        ):
+            with self.subTest(line):
+                self.assertEqual(self.failed(self.with_clash(line)), [])
+
+    def test_wrong_answers_are_caught(self):
+        for line in (
+            "    return True\n", "    return False\n", "    pass\n", "    return starts_inside and ends_inside\n",
+            "    return start <= booked_start and end >= booked_end\n",
+            "    return starts_inside or ends_inside or (start == 9 and end == 13)\n",
+        ):
+            with self.subTest(line):
+                self.assertTrue(self.failed(self.with_clash(line)))
+        self.assertEqual(self.failed(ROOMS_FIXED.replace("    if not 0 <= start < end <= 24:\n        return False\n", "")), ["Impossible times are refused"])
+
+    def test_a_proof_is_a_meeting_the_app_really_books_twice(self):
+        code, checks, app = game.QUESTS["rooms"]["start"], {}, {}
+        exec((game.HERE / "quests" / "rooms" / "checks.py").read_text(encoding="utf-8"), checks)
+        exec(code, app)
+        proofs = set()
+        for start in range(-1, 26):
+            for end in range(-1, 26):
+                typed, printed = iter([str(start), str(end)]), []
+                app |= {"input": lambda prompt="": next(typed), "print": lambda line: printed.append(line)}
+                app["main"]()
+                twice = "Booked." in printed and bool({*range(start, end)} & {10, 11, 14})
+                proved, message = checks["proof"](types.SimpleNamespace(can_book=app["can_book"]), [str(start), str(end)])
+                self.assertEqual(proved, twice, (start, end))
+                self.assertEqual("right to book" in message, "Booked." in printed and not twice, (start, end))
+                if proved:
+                    proofs.add((start, end))
+        self.assertTrue({(9, 13), (13, 16), (0, 24)} <= proofs)
+        self.assertFalse({(10, 12), (10, 13), (9, 12), (12, 14)} & proofs)
+
+    def test_break_the_change_then_explain_it_then_fix_it(self):
+        self.take()
+        self.assertEqual((self.quest()["ready"], self.quest()["steps"][1]), (False, ("Break the change", "Next")))
+        for action in (
+            lambda: self.game.run("rooms", None, []), lambda: self.game.review("rooms", ROOMS_FIXED),
+            lambda: self.game.explain("rooms", "It is wrong"), lambda: self.game.predict("rooms", "1"), lambda: self.game.prove("quiz", ["1"]),
+        ):
+            self.assertRaises(game.Refused, action)
+        for typed in (["12", "14"], ["10", "11"], ["13", "9"], ["nine", "13"], ["9"], []):
+            self.assertFalse(self.game.prove("rooms", typed)["proved"], typed)
+        self.assertIsNone(self.quest()["proof"])
+        answer = self.game.prove("rooms", ["9", "13"])
+        self.assertTrue(answer["proved"])
+        self.assertIn("Booked.\nMeetings today:\n  9:00 to 13:00\n  10:00 to 12:00\n", answer["output"])
+        self.assertEqual((self.quest()["proof"], self.quest()["ready"]), (["9", "13"], False))
+        self.assertRaises(game.Refused, self.game.review, "rooms", ROOMS_FIXED)
+        self.assertRaises(game.Refused, self.game.explain, "rooms", " \n ")
+        self.game.explain("rooms", "Neither end is inside,\nso it slips through.")
+        self.assertEqual((self.quest()["ready"], self.quest()["steps"][2][1]), (True, "Next"))
+        self.assertRaises(game.Refused, self.game.explain, "rooms", "Again")
+        review = self.game.review("rooms", ROOMS_FIXED)["review"]
+        self.assertEqual((review["approved"], review["earned"], self.game.status()["xp"]), (True, 200, 450))
+        self.assertEqual(self.game.review("rooms", ROOMS_FIXED)["review"]["earned"], 0)
+
+        project = self.game.folder / "projects" / "room-booker"
+        readme = (project / "README.md").read_text(encoding="utf-8")
+        self.assertIn("in my own words:\n\n> Neither end is inside, so it slips through.\n\nMy change:", readme)
+        history = subprocess.run(["git", "log", "--reverse", "--format=%an: %s"], cwd=project, capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertEqual(history[:2], ["Miasma Manager: Add the starting code from the quest", "Miasma Manager: Allow back-to-back meetings"])
+        self.assertTrue(history[2].endswith(": Refuse a meeting that covers another one"))
+        self.assertEqual(len(history), 3)
+        first = subprocess.run(["git", "show", "HEAD~2:rooms.py"], cwd=project, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(first, game.QUESTS["rooms"]["before"])
+        result = subprocess.run([sys.executable, "rooms.py"], cwd=project, input="9\n13\n", capture_output=True, text=True, check=True)
+        self.assertIn("Not booked.", result.stdout)
+
+    def test_testing_the_change_needs_permission(self):
+        self.take()
+        self.game.change("rooms", "allowed = 0")
+        with patch.object(game, "execute") as execute:
+            self.assertRaises(game.Refused, self.game.prove, "rooms", ["9", "13"])
+            execute.assert_not_called()
+
+    def test_progress_from_the_second_version_is_kept(self):
+        self.game.folder.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(self.game.folder / "progress.db")) as db, db:
+            db.execute("""CREATE TABLE progress (
+                quest TEXT PRIMARY KEY, code TEXT NOT NULL, allowed INTEGER DEFAULT 0, played INTEGER DEFAULT 0,
+                reviews INTEGER DEFAULT 0, review TEXT, approved TEXT, finished TEXT, shown INTEGER DEFAULT 0, prediction TEXT)""")
+            for name in ("quiz", "lunch"):
+                db.execute("INSERT INTO progress VALUES (?, 'x = 1', 1, 1, 1, NULL, 'x = 1', '2026-12-31', 1, NULL)", (name,))
+        self.assertEqual((self.game.status()["xp"], self.quest()["locked"]), (250, False))
+        self.game.start("rooms")
+        self.game.change("rooms", "allowed = 1")
+        self.assertTrue(self.game.prove("rooms", ["13", "16"])["proved"])
 
 
 if __name__ == "__main__":

@@ -43,6 +43,8 @@ export function makeEditor(box, changed) {
     get value() { return text.value; },
     load(code) {
       text.value = code;
+      text.setSelectionRange(0, 0);
+      box.scrollTo(0, 0);
       draw();
     },
     lock(locked) {

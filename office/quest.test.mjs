@@ -4,7 +4,7 @@ import test from "node:test";
 import { color, indent } from "./web/editor.js";
 import { objective, pick, reviewer, secretary, status, verdict } from "./web/quest.js";
 
-const NEW = { title: "Quiz game", task: "Fix it.", next: { try: "Play it", fix: "Find the bug" }, predict: null, prediction: null, offer: "Can you fix it?", xp: 100, started: false, played: false, reviews: 0, review: null, finished: null, shown: false };
+const NEW = { title: "Quiz game", task: "Fix it.", next: { try: "Play it", fix: "Find the bug" }, ready: true, offer: "Can you fix it?", xp: 100, started: false, played: false, reviews: 0, review: null, finished: null, shown: false };
 const quest = (changes) => ({ ...NEW, ...changes });
 const FAILED = { approved: false, earned: 0, error: null, checks: [{ name: "a", problem: null }, { name: "b", problem: "It broke." }] };
 const PASSED = { approved: true, earned: 100, error: null, checks: [{ name: "a", problem: null }, { name: "b", problem: null }] };
@@ -43,10 +43,16 @@ test("the Secretary offers the next job and remembers the last one", async () =>
   assert.match(next.choices.find(([label]) => label === "What have I finished?")[1], /quiz game on January 2, 2027. You have 100 XP/);
 });
 
-test("the Reviewer waits for a prediction", () => {
-  const found = quest({ started: true, predict: { question: "?" } });
-  assert.match(reviewer(found).say, /prediction first/);
-  assert.equal(reviewer({ ...found, prediction: { guess: "1" } }).choices[0][0], "Check my work");
+test("the Reviewer waits until the editor is unlocked", () => {
+  const found = quest({ started: true, ready: false });
+  assert.equal(reviewer(found).say, "Play it first. Then I can check your work.");
+  assert.equal(reviewer({ ...found, ready: true }).choices[0][0], "Check my work");
+});
+
+test("three finished quests read as a list", () => {
+  const quests = ["Quiz game", "Lunch splitter", "Room booker"].map((title) => quest({ title, started: true, finished: "2027-01-02", shown: true }));
+  assert.match(secretary(quests, 450).say, /the quiz game on January 2, 2027, the lunch splitter on January 2, 2027, and the room booker on/);
+  assert.match(objective(pick(quests)).text, /finished every quest/);
 });
 
 test("verdicts come from the checks", () => {
@@ -60,7 +66,7 @@ test("the Secretary answers only from records", () => {
   const reply = (found, question) => secretary([found], 100).choices.find(([label]) => label === question)[1];
   assert.match(reply(quest({ started: true }), "How is it going?"), /don't have a record/);
   assert.match(reply(quest({ started: true, reviews: 2, review: FAILED }), "How is it going?"), /2 times.*1 of 2/);
-  assert.match(secretary([quest({ started: true, finished: "2027-01-02", reviews: 1 })], 100).say, /January 2, 2027.*100 XP.*not built yet/);
+  assert.match(secretary([quest({ started: true, finished: "2027-01-02", reviews: 1 })], 100).say, /January 2, 2027.*100 XP.*last quest for now/);
 });
 
 test("the Reviewer needs a project and permission first", () => {

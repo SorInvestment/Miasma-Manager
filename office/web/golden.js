@@ -534,6 +534,7 @@ export const golden = {
     k.trophies = {
       quiz: k.group(0, 1.405, 0, 0, () => this.quizGame(k), true),
       lunch: k.group(0.72, 1.405, 0, 0, () => this.lostCent(k), true),
+      rooms: k.group(-0.72, 1.405, 0, 0, () => this.roomClock(k), true),
     };
   },
   // The reward for the first quest: a little quiz machine with a buzzer on top.
@@ -553,6 +554,39 @@ export const golden = {
     k.add(new T.PlaneGeometry(0.31, 0.2325), screen, 0, 0.15, 0.102);
     k.cyl(0.075, 0.085, 0.025, k.mats.brass, 0, 0.3, 0, 28);
     k.ball(0.06, k.mats.marble, 0, 0.325, 0, 1, 0.7, 1, 24);
+  },
+  // The reward for the third quest: a clock showing two meetings back to back.
+  roomClock(k) {
+    const face = canvasTex(256, 256, (c) => {
+      c.fillStyle = '#f7e7c4';
+      c.fillRect(0, 0, 256, 256);
+      [['#1f4f4a', 10], ['#b8482a', 12]].forEach(([shade, hour]) => {
+        const from = ((hour - 3) * Math.PI) / 6;
+        c.fillStyle = shade;
+        c.beginPath();
+        c.moveTo(128, 128);
+        c.arc(128, 128, 92, from, from + Math.PI / 3);
+        c.fill();
+      });
+      c.fillStyle = '#2b1c14';
+      for (let i = 0; i < 12; i++) {
+        c.save();
+        c.translate(128, 128);
+        c.rotate((i * Math.PI) / 6);
+        c.fillRect(-3, -118, 6, i % 3 ? 12 : 20);
+        c.restore();
+      }
+      c.textAlign = 'center';
+      c.font = '700 34px Jost, sans-serif';
+      c.fillText('Room', 128, 188);
+      c.beginPath();
+      c.arc(128, 128, 9, 0, 7);
+      c.fill();
+    });
+    k.box(0.2, 0.05, 0.13, k.mats.walnut, 0, 0, 0, 0.01);
+    k.add(new T.CylinderGeometry(0.17, 0.17, 0.06, 56), k.mats.brass, 0, 0.21, 0, Math.PI / 2);
+    k.add(new T.CircleGeometry(0.155, 56), new T.MeshStandardMaterial({ map: face, roughness: 0.5 }), 0, 0.21, 0.031);
+    k.ring(0.162, 0.009, k.mats.brass, 0, 0.21, 0.03);
   },
   // The reward for the second quest: the cent that went missing.
   lostCent(k) {

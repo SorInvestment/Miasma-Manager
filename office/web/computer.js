@@ -18,7 +18,6 @@ let busy = false;
 let hints = 0;
 
 const project = () => state.quests.find((quest) => quest.id === opened);
-const unpredicted = () => Boolean(project().predict && !project().prediction);
 const send = (action, body) => act(action, body, opened);
 
 const editor = makeEditor($('code'), () => {
@@ -94,15 +93,53 @@ function output(...parts) {
 /** What the panel shows before anything has run. */
 function welcome() {
   const quest = project();
-  if (!unpredicted()) return output(el('p', `${quest.run} to see it here.`));
-  const form = el('form', '', { className: 'row' }), input = el('input', '', { autocomplete: 'off', required: true });
-  input.setAttribute('aria-label', 'Your prediction');
-  form.append(input, el('button', 'Lock it in'));
-  form.onsubmit = (event) => {
+  if (quest.ready) output(el('p', `${quest.run} to see it here.`));
+  else if (quest.predict) output(el('h4', 'Make your prediction'), el('p', quest.predict.question), form([['Your prediction']], 'Lock it in', ([guess]) => predict(guess)));
+  else if (quest.proof) output(el('h4', `You broke it with a meeting from ${quest.proof.join(':00 to ')}:00`), ...why());
+  else output(el('h4', 'Try to break the change'), el('p', quest.proposal.question), attempt());
+}
+
+/** A row of short answers. With one answer, the question above it is its label. */
+function form(fields, action, job) {
+  const row = el('form', '', { className: 'row' });
+  const inputs = fields.map(([name, props]) => Object.assign(el('input', '', { autocomplete: 'off', required: true, ariaLabel: name }), props));
+  inputs.forEach((input, i) => row.append(...(inputs.length > 1 ? [el('span', fields[i][0])] : []), input));
+  row.append(el('button', action));
+  row.onsubmit = (event) => {
     event.preventDefault();
-    withPermission(() => predict(input.value));
+    withPermission(() => job(inputs.map((input) => input.value)));
   };
-  output(el('h4', 'Make your prediction'), el('p', quest.predict.question), form);
+  return row;
+}
+const attempt = () => form(project().proposal.fields.map((name) => [name, { type: 'number', min: 0, max: 24 }]), 'Try it', prove);
+
+async function prove(typed) {
+  const id = opened, { output: text, proved, message } = await send('prove', { typed });
+  if (opened !== id) return;
+  output(el('pre', text), el('h4', message), ...(proved ? why() : [attempt()]));
+  $('out').querySelector('input, textarea').focus();
+}
+
+/** Ask the player to explain the problem before the editor unlocks. */
+function why() {
+  const box = el('textarea', '', { rows: 2, maxLength: 600, required: true }), row = el('form', ''), trouble = el('p', '');
+  box.setAttribute('aria-label', 'Your explanation');
+  row.append(box, el('button', 'Save and unlock the editor'), trouble);
+  row.onsubmit = async (event) => {
+    event.preventDefault();
+    const id = opened;
+    try {
+      await send('explain', { why: box.value });
+      if (opened !== id) return;
+      hints = 0;
+      refresh();
+      output(el('h4', 'Now fix it'), el('p', project().proposal.after));
+      $('editor').focus();
+    } catch (error) {
+      trouble.textContent = error.message;
+    }
+  };
+  return [el('p', project().proposal.ask), row];
 }
 
 async function predict(guess) {
@@ -134,7 +171,7 @@ async function withPermission(job) {
     if (unsaved === null) $('saved').textContent = 'Saved';
   } catch (error) {
     if (opened !== id) return;
-    if (unpredicted()) {
+    if (!project().ready) {
       welcome();
       $('out').append(el('p', error.message));
     } else {
@@ -221,14 +258,15 @@ function card(quest, i) {
   return box;
 }
 
+const marked = (diff) => diff.split('\n').map((line) => el('span', `${line.replace(/^@@ -(\d+).*/, 'Line $1')}\n`, { className: { '+': 'added', '-': 'removed' }[line[0]] ?? '' }));
+
 function built(quest) {
   const box = el('section', ''), change = el('pre', '');
-  for (const line of quest.change.split('\n')) {
-    change.append(el('span', `${line.replace(/^@@ -(\d+).*/, 'Line $1')}\n`, { className: { '+': 'added', '-': 'removed' }[line[0]] ?? '' }));
-  }
+  change.append(...marked(quest.change));
   box.append(
     el('h3', quest.title), el('p', 'A real project with its own folder. It runs without this app.'),
-    el('h4', 'Where it is'), el('pre', quest.folder), el('h4', 'What you changed'), change,
+    el('h4', 'Where it is'), el('pre', quest.folder), ...(quest.why ? [el('h4', 'The problem, in your words'), el('p', quest.why)] : []),
+    el('h4', 'What you changed'), change,
     el('p', 'The rest of the code came with the quest.', { className: 'quiet' }),
   );
   return box;
@@ -243,18 +281,23 @@ export function refresh() {
   $('no-project').hidden = Boolean(quest);
   $('project').hidden = !quest;
   if (!quest) return;
-  const locked = unpredicted();
+  const locked = !quest.ready, reading = locked && quest.proposal, tips = reading ? quest.proposal.hints : quest.hints;
   editor.lock(locked);
+  $('code').hidden = Boolean(reading);
+  $('diff').hidden = !reading;
+  $('diff').parentElement.classList.toggle('reading', Boolean(reading));
+  if (reading) $('diff').replaceChildren(...marked(quest.proposal.diff).slice(1));
   $('play').hidden = $('review').hidden = $('again').hidden = locked;
   $('locked').hidden = !locked;
+  $('locked').textContent = `The editor unlocks after your ${reading ? 'explanation' : 'prediction'}.`;
   $('play').textContent = quest.run;
   $('title').textContent = quest.title;
   $('goal').textContent = quest.goal;
   $('goal-text').textContent = quest.played ? `Next: ${objective(quest).text}.` : quest.try;
   $('steps').replaceChildren(steps(quest));
-  $('file').textContent = quest.file;
-  $('hints').replaceChildren(...quest.hints.slice(0, hints).map((text) => el('li', text)));
-  $('hint-more').hidden = locked || hints >= quest.hints.length;
+  $('file').textContent = reading ? `${quest.file}: ${quest.proposal.title}` : quest.file;
+  $('hints').replaceChildren(...tips.slice(0, hints).map((text) => el('li', text)));
+  $('hint-more').hidden = Boolean(locked && !reading) || hints >= tips.length || Boolean(reading && quest.proof);
   $('hint-more').textContent = hints ? 'Another hint' : 'Show a hint';
 }
 

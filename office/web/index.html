@@ -53,7 +53,6 @@
 
   <div class="page" role="tabpanel" id="p-quests" aria-labelledby="t-quests" hidden>
     <div id="quests"></div>
-    <p class="quiet">One more quest is planned.</p>
   </div>
 
   <div role="tabpanel" id="p-project" aria-labelledby="t-project" hidden>
@@ -73,8 +72,9 @@
       </div>
       <div class="work">
         <div class="tools"><b id="file"></b><span id="saved" aria-live="polite"></span><button id="again" class="plain">Start over</button></div>
+        <pre id="diff" tabindex="0" aria-label="The change. Lines starting with a plus were added, and lines starting with a minus were removed." hidden></pre>
         <div id="code"><pre class="numbers" aria-hidden="true"></pre><div><pre aria-hidden="true"><code></code></pre><textarea id="editor" aria-label="Python code. Press Esc to leave the editor." wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
-        <div class="tools"><span id="locked">The editor unlocks after your prediction.</span><button id="play"></button><button id="review">Send to the Reviewer</button></div>
+        <div class="tools"><span id="locked"></span><button id="play"></button><button id="review">Send to the Reviewer</button></div>
         <div id="out" aria-live="polite"></div>
       </div>
     </div>

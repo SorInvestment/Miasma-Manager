@@ -64,8 +64,16 @@ def check(program: str, checks: str) -> None:
     print(json.dumps(report), file=answer)
 
 
+def prove(program: str, checks: str) -> None:
+    typed = json.loads(Path("typed.json").read_text(encoding="utf-8"))
+    proved, message = runpy.run_path(checks)["proof"](load(program, "player"), typed)
+    print(json.dumps({"proved": proved, "message": message}))
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "run":
         run(sys.argv[2])
+    elif sys.argv[1] == "prove":
+        prove(sys.argv[2], sys.argv[3])
     else:
         check(sys.argv[2], sys.argv[3])

@@ -19,13 +19,14 @@ OUTPUT_LIMIT = 20_000
 WAITING = 75
 APP = ("-c", "user.name=Miasma Manager", "-c", "user.email=office@localhost")
 PLAYER = ("-c", "user.name=Player", "-c", "user.email=player@localhost")
-QUESTS = {quest["id"]: quest for quest in sorted((
-    json.loads(path.read_text(encoding="utf-8")) | {
-        "id": path.parent.name,
-        "start": path.with_name("start.py").read_text(encoding="utf-8"),
-    }
-    for path in (HERE / "quests").glob("*/quest.json")
-), key=lambda quest: quest["number"])}
+
+
+def load(file: Path) -> dict:
+    code = {name: path.read_text(encoding="utf-8") for name in ("start", "before") if (path := file.with_name(f"{name}.py")).exists()}
+    return json.loads(file.read_text(encoding="utf-8")) | code | {"id": file.parent.name}
+
+
+QUESTS = {quest["id"]: quest for quest in sorted(map(load, (HERE / "quests").glob("*/quest.json")), key=lambda quest: quest["number"])}
 
 
 class Refused(Exception):
@@ -46,11 +47,13 @@ class Game:
                 CREATE TABLE IF NOT EXISTS progress (
                     quest TEXT PRIMARY KEY, code TEXT NOT NULL, allowed INTEGER DEFAULT 0, played INTEGER DEFAULT 0,
                     reviews INTEGER DEFAULT 0, review TEXT, approved TEXT, finished TEXT, shown INTEGER DEFAULT 0,
-                    prediction TEXT
+                    prediction TEXT, proof TEXT, why TEXT
                 )""")
-            # Progress saved before the second quest existed has no place for predictions.
-            if "prediction" not in {column["name"] for column in db.execute("PRAGMA table_info(progress)")}:
-                db.execute("ALTER TABLE progress ADD COLUMN prediction TEXT")
+            # Progress saved by an earlier version has fewer columns.
+            known = {column["name"] for column in db.execute("PRAGMA table_info(progress)")}
+            for column in ("prediction", "proof", "why"):
+                if column not in known:
+                    db.execute(f"ALTER TABLE progress ADD COLUMN {column} TEXT")
             yield db
 
     def saved(self, quest: str) -> sqlite3.Row:
@@ -74,7 +77,7 @@ class Game:
 
     def describe(self, quest: dict, row: sqlite3.Row | None) -> dict:
         started = row is not None
-        row = dict(row) if row else dict.fromkeys(("code", "allowed", "played", "reviews", "review", "approved", "finished", "shown", "prediction"))
+        row = dict(row) if row else dict.fromkeys(("code", "allowed", "played", "reviews", "review", "approved", "finished", "shown", "prediction", "proof", "why"))
         done = [started, bool(row["played"]), bool(row["finished"]), bool(row["shown"])]
         coming = done.index(False) if False in done else len(done)
         if row["finished"]:
@@ -84,11 +87,13 @@ class Game:
             **{key: quest[key] for key in ("id", "title", "file", "xp", "offer", "task", "goal", "try", "run", "next", "hints", "start")},
             "predict": {key: quest["predict"][key] for key in ("question", "after")} if "predict" in quest else None,
             "prediction": json.loads(row["prediction"]) if row["prediction"] else None,
+            "proposal": quest["proposal"] | {"diff": difference(quest["before"], quest["start"], 999)} if "proposal" in quest else None,
+            "proof": json.loads(row["proof"]) if row["proof"] else None, "why": row["why"], "ready": ready(quest, row),
             "started": started, "code": row["code"], "allowed": bool(row["allowed"]), "played": bool(row["played"]),
             "reviews": row["reviews"] or 0, "review": json.loads(row["review"]) if row["review"] else None,
             "finished": row["finished"], "shown": bool(row["shown"]),
             "steps": list(zip(quest["steps"], states)),
-            "folder": str(self.project(quest)), "change": difference(quest, row["approved"]) if row["approved"] else "",
+            "folder": str(self.project(quest)), "change": difference(quest["start"], row["approved"]) if row["approved"] else "",
         }
 
     def project(self, quest: dict) -> Path:
@@ -127,14 +132,33 @@ class Game:
         self.change(quest, "prediction = ?, played = 1", json.dumps(prediction))
         return {"output": output, "prediction": prediction}
 
-    def predicted(self, quest: str, code: str | None) -> sqlite3.Row:
+    def prove(self, quest: str, typed: list[str]) -> dict:
+        """Try to break the proposed change. Tries are free, and the first one that breaks it is kept."""
+        row, project = self.permitted(quest, None), QUESTS[quest]
+        if "proposal" not in project or row["proof"]:
+            raise Refused("There is no change to test here.")
+        output, _ = execute(project, project["start"], "run", typed)
+        result = json.loads(execute(project, project["start"], "prove", typed)[0])
+        if result["proved"]:
+            self.change(quest, "proof = ?", json.dumps(typed))
+        return {"output": output, **result}
+
+    def explain(self, quest: str, why: str) -> None:
+        row, why = self.saved(quest), " ".join(why.split())
+        if not row["proof"] or row["why"]:
+            raise Refused("There is nothing to explain here.")
+        if not why:
+            raise Refused("Write your explanation first.")
+        self.change(quest, "why = ?, played = 1", why)
+
+    def unlocked(self, quest: str, code: str | None) -> sqlite3.Row:
         row = self.permitted(quest, code)
-        if "predict" in QUESTS[quest] and not row["prediction"]:
-            raise Refused("Make your prediction first.")
+        if not ready(QUESTS[quest], row):
+            raise Refused(f"{QUESTS[quest]['next']['try']} first.")
         return row
 
     def run(self, quest: str, code: str | None, typed: list[str]) -> dict:
-        row = self.predicted(quest, code)
+        row = self.unlocked(quest, code)
         output, ended = execute(QUESTS[quest], row["code"], "run", typed)
         if typed:
             self.change(quest, "played = 1")
@@ -142,13 +166,13 @@ class Game:
 
     def review(self, quest: str, code: str | None) -> dict:
         with self.reviewing:
-            row = self.predicted(quest, code)
+            row = self.unlocked(quest, code)
             review = grade(QUESTS[quest], row["code"])
             review["approved"] = bool(review["checks"]) and not any(check["problem"] for check in review["checks"])
             review["earned"] = 0
             if review["approved"]:
                 if row["code"] != row["approved"]:
-                    review["history"] = save_project(self.project(QUESTS[quest]), QUESTS[quest], row["code"], len(review["checks"]))
+                    review["history"] = save_project(self.project(QUESTS[quest]), QUESTS[quest], row["code"], len(review["checks"]), row["why"])
                 review["earned"] = 0 if row["finished"] else QUESTS[quest]["xp"]
                 self.change(quest, "approved = ?, finished = COALESCE(finished, ?)", row["code"], date.today().isoformat())
             # The code may have changed while the checks ran. Then this review is already out of date.
@@ -157,6 +181,11 @@ class Game:
 
     def show(self, quest: str) -> None:
         self.change(quest, "shown = (finished IS NOT NULL)")
+
+
+def ready(quest: dict, row: sqlite3.Row | dict) -> bool:
+    """Some quests ask for something before the editor unlocks: a prediction, or what is wrong with a change."""
+    return bool(("predict" not in quest or row["prediction"]) and ("proposal" not in quest or row["why"]))
 
 
 def execute(quest: dict, code: str, mode: str, typed: list[str]) -> tuple[str, int | str]:
@@ -205,16 +234,15 @@ def same(guess: str, actual: str) -> bool:
         return guess.casefold() == actual.casefold()
 
 
-def difference(quest: dict, code: str) -> str:
-    before, after = quest["start"].splitlines(), code.splitlines()
-    return "\n".join(list(difflib.unified_diff(before, after, lineterm="", n=1))[2:])
+def difference(before: str, after: str, around: int = 1) -> str:
+    return "\n".join(list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=around))[2:])
 
 
 def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
-def save_project(folder: Path, quest: dict, code: str, checks: int) -> bool:
+def save_project(folder: Path, quest: dict, code: str, checks: int, why: str | None) -> bool:
     """Save approved code as a normal project folder. Returns False if it has no Git history."""
     program, readme = folder / quest["file"], folder / "README.md"
     earlier = program.exists()
@@ -233,8 +261,11 @@ def save_project(folder: Path, quest: dict, code: str, checks: int) -> bool:
         if not (folder / ".git").exists():
             git("init", "-q", "-b", "main")
             if not earlier:
-                write(program, quest["start"])
+                write(program, quest.get("before", quest["start"]))
                 commit("Add the starting code from the quest", APP)
+                write(program, quest["start"])
+                if "before" in quest:
+                    commit(quest["proposal"]["title"], APP)
         player = () if git("config", "user.email", check=False).strip() else PLAYER
         commit("Save changes made outside the office", player)
         history = True
@@ -244,6 +275,7 @@ def save_project(folder: Path, quest: dict, code: str, checks: int) -> bool:
     if history or not earlier:
         write(program, code)
         if not readme.exists():
+            problem = f"The problem, in my own words:\n\n> {why}\n\n" if why else ""
             write(readme, f"""# {quest["title"]}
 
 {quest["about"]}
@@ -258,10 +290,10 @@ python {quest["file"]}
 
 The starting code came from a Miasma Manager quest. {quest["did"]} It passed all {checks} checks.
 
-My change:
+{problem}My change:
 
 ```diff
-{difference(quest, code)}
+{difference(quest["start"], code)}
 ```
 """)
     if history:

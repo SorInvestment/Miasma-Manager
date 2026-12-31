@@ -1,0 +1,45 @@
+{
+  "number": 3,
+  "title": "Room booker",
+  "file": "rooms.py",
+  "xp": 200,
+  "offer": "This job is a little different. Someone changed our room booking app so that meetings can be back to back. It sounds good, but I don't want to use it until you have checked it. Can you?",
+  "task": "Read the change and find a booking that breaks it. Say what went wrong in your own words, then fix it.",
+  "goal": "Meetings can be back to back, but the room can never be booked twice for the same time.",
+  "try": "Read the change, then try to break it. The editor unlocks once you have explained what is wrong.",
+  "run": "Run the app",
+  "next": {
+    "try": "Test the change on your computer",
+    "fix": "Fix the change on your computer"
+  },
+  "steps": [
+    "Get the quest",
+    "Break the change",
+    "Fix the change",
+    "See your shelf"
+  ],
+  "proposal": {
+    "title": "Allow back-to-back meetings",
+    "question": "The room is booked from 10:00 to 12:00 and from 14:00 to 15:00. Find a meeting that should be refused, but gets booked.",
+    "fields": [
+      "Start hour",
+      "End hour"
+    ],
+    "ask": "Why did the change let that meeting in? Explain it in your own words. Nobody grades this. It goes in your project's README.",
+    "after": "Change the code so that meeting is refused. Back-to-back meetings must still work, so undoing the change is not enough.",
+    "hints": [
+      "The new code asks two questions. Does the new meeting start inside a booked one? Does it end inside a booked one?",
+      "Look for a meeting where both answers are no, but the two meetings still share some time.",
+      "Think about a long meeting and a short one. The long one can start earlier and end later."
+    ]
+  },
+  "hints": [
+    "Your meeting started before the booked one and ended after it. Neither end is inside, so neither question catches it.",
+    "One way is to ask a third question: does the new meeting start before the booked one and end after it?",
+    "As code, that is: covers = start <= booked_start and end >= booked_end. Then add it to the last line: return starts_inside or ends_inside or covers",
+    "There is a shorter way. Two meetings share time when each one starts before the other one ends: return start < booked_end and booked_start < end"
+  ],
+  "about": "Books a meeting room, and refuses a meeting when the room is already taken.",
+  "did": "It included a change that allowed back-to-back meetings, but could also book the room twice for the same time. I tested the change, found a booking that broke it, and fixed it.",
+  "commit": "Refuse a meeting that covers another one"
+}

@@ -267,7 +267,7 @@ These thresholds are starting assumptions, not industry standards.
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
-**The first two quests were built early**, during phase 1, because they need no AI. They test the game loop (get a job, change code, pass a review, earn a reward) before the engine exists. The agents will use the same checks and Reviewer.
+**All three quests were built early**, during phase 1, because they need no AI. They test the game loop (get a job, change code, pass a review, earn a reward) before the engine exists. The agents will use the same checks and Reviewer.
 
 **Phase 3 is the safety net.** It is a complete, usable app without any 3D, so the project can still ship if the office runs late.
 

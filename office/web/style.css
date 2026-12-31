@@ -83,9 +83,10 @@ button:disabled { opacity: .5; cursor: default; }
 #hints { margin: 0 0 14px; padding-left: 20px; }
 #hints li { margin-bottom: 10px; }
 .work { display: grid; grid-template-rows: auto minmax(150px, 1.5fr) auto minmax(130px, 1fr); min-height: 0; }
+.work.reading { grid-template-rows: auto minmax(150px, 1fr) auto minmax(130px, 1.3fr); }
 .tools { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px; }
 #saved { flex: 1; opacity: .8; }
-#code, #out { overflow: auto; background: #211711; color: #f6ead7; }
+#code, #out, #comp #diff { overflow: auto; background: #211711; color: #f6ead7; }
 #code, #comp pre, #out input { font: 15px/1.5 "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; }
 #code { display: grid; grid-template-columns: auto 1fr; }
 #code pre { margin: 0; padding: 12px 16px; background: none; font: inherit; white-space: pre; }
@@ -112,6 +113,11 @@ button:disabled { opacity: .5; cursor: default; }
 #out .row { display: flex; }
 #out .row button { margin-top: 0; }
 #out .row input { padding: 8px 0 4px; }
+#comp #diff { margin: 0; padding: 12px 0; white-space: pre; }
+#diff span { display: block; min-width: max-content; padding: 0 16px; }
+#diff .added { background: #24402a; color: #d3f0cc; } #diff .removed { background: #57271b; color: #ffd9cb; }
+#out input[type=number] { width: 5em; }
+#out textarea { display: block; width: min(620px, 100%); margin: 8px 0 0; padding: 8px 10px; border: 1px solid #8a7058; border-radius: 2px; background: #2e211a; color: inherit; font: inherit; resize: vertical; }
 .added { color: #235c2b; } .removed { color: #9a2d17; }
 @media (max-width: 760px) {
   #project { display: block; height: auto; }
@@ -119,6 +125,6 @@ button:disabled { opacity: .5; cursor: default; }
   [role=tablist] { order: 1; flex: 1 0 100%; }
   #comp [role=tab] { padding: 6px 9px; }
   .bar h2 { flex: 1; }
-  .work { grid-template-rows: auto auto auto minmax(180px, auto); }
+  .work, .work.reading { grid-template-rows: auto auto auto minmax(180px, auto); }
 }
 @media (max-width: 560px) { h1 small { display: none; } nav button { padding: 4px 10px; font-size: 15px; } }
