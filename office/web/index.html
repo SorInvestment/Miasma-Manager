@@ -8,7 +8,7 @@
 <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="3D office. Walk with W A S D. Everything here is also on the office computer, which opens with C."></canvas>
+<canvas id="view" tabindex="0" aria-label="3D office. Walk with W A S D, and turn with the left and right arrow keys. Everything here is also on the office computer, which opens with C."></canvas>
 <p id="load">Building the office</p>
 <div id="tags"></div>
 <div id="marker" hidden></div>
@@ -19,12 +19,12 @@
     <p id="next" class="pan" aria-live="polite"><b></b><span></span></p>
   </div>
   <nav>
-    <button class="pan" id="b-view">First person</button>
-    <button class="pan" id="b-comp">Computer</button>
+    <button class="pan" id="b-view"><kbd>V</kbd><span>First person</span></button>
+    <button class="pan" id="b-comp"><kbd>C</kbd><span>Computer</span></button>
   </nav>
 </header>
 <div id="low">
-  <p id="hint" class="pan"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>V</kbd> change view. Drag to look around.</p>
+  <p id="hint" class="pan"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>←</kbd><kbd>→</kbd> turn <kbd>Shift</kbd> run. Click, then move the mouse to look around.</p>
   <button id="prompt" class="pan" hidden><kbd>E</kbd><span></span></button>
   <section id="say" class="pan" aria-live="polite" hidden>
     <h2 id="who"></h2>

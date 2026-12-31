@@ -63,9 +63,11 @@ Your progress is in `my_office/progress.db`, and finished quests are in `my_offi
 
 | Key | What it does |
 |---|---|
-| `W` `A` `S` `D` or arrow keys | Walk (hold `Shift` to run) |
+| `W` `A` `S` `D`, or `↑` `↓` | Walk (hold `Shift` to run) |
+| `←` `→` | Turn |
+| Mouse | Click once, then move it to look around. Press `Esc` to get the mouse back. Holding the button and dragging works too |
+| Touchscreen | Drag to look around, and tap the floor to walk there |
 | `V` | Switch between third person and first person |
-| Mouse | Drag to look around. In first person, click once to look freely, and press `Esc` to stop |
 | `E` | Talk to someone, use your computer, or look at your shelf |
 | `C` | Open the office computer from anywhere |
 

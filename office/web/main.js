@@ -55,6 +55,9 @@ let zoom = 1;
 let face = Math.PI;
 let stride = 0;
 let speed = 0;
+let turn = 0; // how fast the arrow keys turn the view
+let turned = false; // the view has turned, and the player still has to face that way
+let looking = false; // the mouse was turning the view before a panel opened
 let goal = null;
 let near = null; // an agent's number, 'desk', 'shelf', or null
 let talk = null;
@@ -96,6 +99,22 @@ function closeAll() {
   }
 }
 
+/** Let the mouse turn the view without holding a button. */
+function catchMouse() {
+  looking = false;
+  // The browser can refuse, for example right after Escape. Dragging still works then.
+  Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+}
+/** Give the mouse back, because there is something to click. */
+function freeMouse() {
+  looking ||= Boolean(document.pointerLockElement);
+  document.exitPointerLock();
+}
+function goBack() {
+  closeAll();
+  if (looking) catchMouse();
+}
+
 /** Show what someone says and the replies to choose from. */
 function converse({ say, choices }) {
   const speaker = talk;
@@ -112,7 +131,7 @@ function converse({ say, choices }) {
     buttons.forEach((button) => (button.disabled = false));
   };
   $('line').textContent = say;
-  $('ask').replaceChildren(...choices.map(([label, then]) => el('button', label, { onclick: () => pick(then) })), el('button', 'Goodbye', { onclick: closeAll }));
+  $('ask').replaceChildren(...choices.map(([label, then]) => el('button', label, { onclick: () => pick(then) })), el('button', 'Goodbye', { onclick: goBack }));
 }
 
 /** What someone says when the player walks up to them. */
@@ -134,7 +153,7 @@ function greet({ id, say }) {
 function open(i) {
   if (testing) return;
   closeAll();
-  document.exitPointerLock();
+  freeMouse();
   keys.clear();
   talk = i;
   goal = null;
@@ -147,7 +166,7 @@ function open(i) {
 async function sitDown(tab, what) {
   if (testing) return;
   closeAll();
-  document.exitPointerLock();
+  freeMouse();
   keys.clear();
   showTeam();
   close();
@@ -244,7 +263,7 @@ async function follow() {
   }
 }
 
-const toggleComputer = () => ($('comp').hidden ? sitDown() : closeAll());
+const toggleComputer = () => ($('comp').hidden ? sitDown() : goBack());
 const project = () => (current()?.started ? 'project' : 'quests');
 const use = () => {
   if (near === 'desk') sitDown(news ? 'build' : project());
@@ -257,12 +276,9 @@ function setView(first) {
   firstPerson = first;
   [pitch, otherPitch] = [otherPitch, pitch];
   if (first) yaw = face + Math.PI;
-  else document.exitPointerLock();
   snap = true;
   renderer.shadowMap.needsUpdate = true;
-  $('b-view').textContent = first ? 'Third person' : 'First person';
-  if (first) $('hint').textContent = 'Click to look around with the mouse. Press Esc to free it, or V to go back.';
-  $('hint').hidden = !first;
+  $('b-view').lastChild.textContent = first ? 'Third person' : 'First person';
 }
 
 /* ---------- graphics quality ---------- */
@@ -303,19 +319,26 @@ addEventListener('keydown', (event) => {
   if (!away && /^Arrow/.test(code)) event.preventDefault();
   if (!away) keys.add(code);
   if (event.repeat || (away && code !== 'KeyC' && code !== 'Escape')) return;
-  if (code === 'KeyE') talk !== null ? closeAll() : use();
+  if (code === 'KeyE') talk !== null ? goBack() : use();
   else if (code === 'KeyC') toggleComputer();
   else if (code === 'KeyV') setView(!firstPerson);
-  else if (code === 'Escape') closeAll();
+  else if (code === 'Escape') goBack();
 });
 addEventListener('keyup', (event) => keys.delete(event.code));
 addEventListener('blur', () => keys.clear());
-document.addEventListener('pointerlockchange', () => document.pointerLockElement && ($('hint').hidden = true));
+
+const tried = new Set();
+/** The hint stays until the player has walked and looked around. */
+function tries(control) {
+  if (tried.add(control).size === 2) $('hint').hidden = true;
+}
 
 let drag = null;
 function turnView(dx, dy, rate) {
   yaw -= dx * rate;
   pitch = firstPerson ? clamp(pitch + dy * rate, -1.2, 1.2) : clamp(pitch + dy * rate * 0.75, -0.12, 0.75);
+  turned = true;
+  tries('look');
 }
 canvas.onpointerdown = (event) => {
   if (document.pointerLockElement) return;
@@ -335,11 +358,9 @@ canvas.onpointerup = (event) => {
   const click = drag && drag.moved < 6;
   drag = null;
   if (!click) return;
-  if (firstPerson && event.pointerType === 'mouse') {
+  if (event.pointerType === 'mouse') {
     closeAll();
-    // The browser can refuse, for example right after Escape. Dragging still works then.
-    Promise.resolve(canvas.requestPointerLock()).catch(() => {});
-    return;
+    return catchMouse();
   }
   const box = canvas.getBoundingClientRect(), ray = new T.Raycaster();
   ray.setFromCamera(new T.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2), cam);
@@ -349,6 +370,7 @@ canvas.onpointerup = (event) => {
   goal = { x: spot.x, z: spot.z, stuck: 0 };
 };
 canvas.onpointercancel = () => (drag = null);
+canvas.oncontextmenu = (event) => event.preventDefault();
 canvas.addEventListener('wheel', (event) => {
   event.preventDefault();
   if (!firstPerson) zoom = clamp(zoom * Math.exp(event.deltaY * 0.001), 0.45, 1.5);
@@ -356,8 +378,8 @@ canvas.addEventListener('wheel', (event) => {
 
 $('b-view').onclick = () => setView(!firstPerson);
 $('b-comp').onclick = toggleComputer;
-$('shut').onclick = closeAll;
-setLeave(closeAll);
+$('shut').onclick = goBack;
+setLeave(goBack);
 $('prompt').onclick = use;
 $('hire').onclick = () => setTeam(hired + 1);
 $('quality').onchange = () => setQuality($('quality').value);
@@ -394,13 +416,16 @@ const ease = (from, to, amount) => from + Math.atan2(Math.sin(to - from), Math.c
 function walk(dt) {
   const down = (...codes) => codes.some((code) => keys.has(code));
   const ahead = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown');
-  const side = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
+  const side = down('KeyD') - down('KeyA');
+  const turning = talk === null ? down('ArrowRight') - down('ArrowLeft') : 0;
   const running = down('ShiftLeft', 'ShiftRight');
   let dx = 0, dz = 0;
+  turn += (turning * 2.2 - turn) * Math.min(1, dt * 12);
+  if (turning) turnView(turn * dt, 0, 1);
   if (ahead || side) {
-    if (talk !== null) closeAll();
+    if (talk !== null) goBack();
     goal = null;
-    if (!firstPerson) $('hint').hidden = true;
+    tries('walk');
     const length = Math.hypot(ahead, side);
     dx = (-Math.sin(yaw) * ahead + Math.cos(yaw) * side) / length;
     dz = (-Math.cos(yaw) * ahead - Math.sin(yaw) * side) / length;
@@ -412,6 +437,7 @@ function walk(dt) {
   const target = dx || dz ? (running ? 5.4 : 2.9) : 0;
   speed += (target - speed) * Math.min(1, dt * 12);
   if (target) {
+    turned = false;
     face = ease(face, Math.atan2(dx, dz), Math.min(1, dt * 11));
     const x = pos.x + dx * target * dt, z = pos.z + dz * target * dt;
     let moved = 0;
@@ -419,6 +445,9 @@ function walk(dt) {
     if (!isBlocked(pos.x, z)) { pos.z = z; moved += Math.abs(dz); }
     if (goal && moved < 0.4 && ++goal.stuck > 25) goal = null;
     stride += dt * (running ? 12 : 8.4);
+  } else if (turned) {
+    face = ease(face, yaw + Math.PI, Math.min(1, dt * 11));
+    turned = Math.abs(Math.sin((yaw + Math.PI - face) / 2)) > 0.005;
   }
   if (firstPerson) face = yaw + Math.PI;
   return running;
@@ -572,7 +601,7 @@ function draw(dt) {
   aim(dt);
   findNear();
   // Shadows only change when something moves, so redraw them every frame only while walking.
-  if (speed > 0.05 && !firstPerson ? !drawing.light : drawing.frames % 6 === 0 && !graphics.light && !drawing.light) renderer.shadowMap.needsUpdate = true;
+  if ((speed > 0.05 || turned) && !firstPerson ? !drawing.light : drawing.frames % 6 === 0 && !graphics.light && !drawing.light) renderer.shadowMap.needsUpdate = true;
   post.time = time;
   scene.updateMatrixWorld(true);
   film({ post, scene, cam, kit, W, H, light: graphics.light || drawing.light }, golden.post);
@@ -600,6 +629,6 @@ $('load').remove();
 requestAnimationFrame((now) => { last = now; frame(now); });
 
 window.office = {
-  pos, isBlocked, setView, setTeam, setQuality, renderer, scene, drawing, graphics, kit, draw,
+  pos, cam, isBlocked, setView, setTeam, setQuality, renderer, scene, drawing, graphics, kit, draw,
   aim: (to) => { if ('yaw' in to) yaw = to.yaw; if ('pitch' in to) pitch = to.pitch; if ('face' in to) face = to.face; snap = true; },
 };
