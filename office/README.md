@@ -1,6 +1,6 @@
 # Office preview
 
-An early version of the 3D office from the [spec](../SPEC.md), with three playable quests. The AI agents are not connected yet, so in these quests you write the code yourself.
+An early version of the 3D office from the [spec](../SPEC.md), with three playable quests. The AI agents work in the [engine](../engine/README.md) but are not connected to the office yet, so in these quests you write the code yourself.
 
 It also holds the phase 1 speed test: can one computer draw the office while an AI model is writing?
 
