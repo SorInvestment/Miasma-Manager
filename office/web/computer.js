@@ -1,5 +1,5 @@
 // The office computer: a full screen with everything the office can do.
-import { PERMISSION, act, current, objective, review, state, verdict } from './quest.js';
+import { PERMISSION, act, current, objective, review, state, thing, verdict } from './quest.js';
 import { makeEditor } from './editor.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,10 +9,17 @@ export function el(tag, text, props = {}) {
 const TABS = ['quests', 'project', 'team', 'portfolio', 'settings'];
 
 let tab = 'quests';
+let opened = null; // the id of the quest whose project is in the editor
+let guided = null; // the id of the quest the player was last guided to here
 let leave = () => {};
 let unsaved = null;
 let typed = []; // what the player has typed into the running game so far
 let busy = false;
+let hints = 0;
+
+const project = () => state.quests.find((quest) => quest.id === opened);
+const unpredicted = () => Boolean(project().predict && !project().prediction);
+const send = (action, body) => act(action, body, opened);
 
 const editor = makeEditor($('code'), () => {
   clearTimeout(unsaved);
@@ -25,7 +32,7 @@ async function save() {
   if (unsaved === null) return;
   unsaved = null;
   try {
-    await act('save', { code: editor.value });
+    await send('save', { code: editor.value });
     if (unsaved === null) $('saved').textContent = 'Saved';
   } catch (error) {
     $('saved').textContent = error.message;
@@ -43,14 +50,33 @@ export function select(name) {
     $(`t-${id}`).setAttribute('aria-selected', id === name);
     $(`t-${id}`).tabIndex = id === name ? 0 : -1;
   }
-  if (name === 'portfolio' && current()?.finished && !current().shown) act('show').catch(() => {});
+  if (name !== 'portfolio') return;
+  for (const quest of state.quests) if (quest.finished && !quest.shown) act('show', {}, quest.id).catch(() => {});
 }
 
-export function openComputer(name = tab) {
+/** Put a quest's project in the editor. */
+function load(id) {
+  if (id === opened) return;
+  save();
+  if (opened) project().code = editor.value;
+  opened = id;
+  hints = 0;
+  $('saved').textContent = '';
+  editor.load(project().code);
+  refresh();
+  welcome();
+}
+
+/** Open a screen. 'project' is the current quest's project, and 'checks' also shows its last review. */
+export function openComputer(name) {
   $('comp').hidden = false;
-  if (current()?.started && !editor.value) editor.load(current().code);
-  select(name);
-  $(`t-${name}`).focus();
+  const quest = current()?.started ? current() : state.quests.findLast((found) => found.started);
+  const checks = name === 'checks';
+  if (quest && (quest.id !== guided || checks || name === 'project')) load(quest.id);
+  guided = quest?.id;
+  if (checks && quest.review) showReview(quest.review);
+  select(checks ? 'project' : name ?? tab);
+  $(`t-${tab}`).focus();
 }
 
 export function closeComputer() {
@@ -65,19 +91,41 @@ function output(...parts) {
   $('out').scrollTop = $('out').scrollHeight;
 }
 
+/** What the panel shows before anything has run. */
+function welcome() {
+  const quest = project();
+  if (!unpredicted()) return output(el('p', `${quest.run} to see it here.`));
+  const form = el('form', '', { className: 'row' }), input = el('input', '', { autocomplete: 'off', required: true });
+  input.setAttribute('aria-label', 'Your prediction');
+  form.append(input, el('button', 'Lock it in'));
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    withPermission(() => predict(input.value));
+  };
+  output(el('h4', 'Make your prediction'), el('p', quest.predict.question), form);
+}
+
+async function predict(guess) {
+  const id = opened, { output: text, prediction } = await send('predict', { guess });
+  if (opened !== id) return;
+  const { right, actual } = prediction;
+  output(el('pre', text), el('h4', right ? `You were right: ${actual}` : `You predicted ${prediction.guess}. It was ${actual}.`), el('p', project().predict.after));
+}
+
 /** Do one thing at a time, asking for permission before the first run. */
 async function withPermission(job) {
   if (busy) return;
-  if (!current().allowed) {
+  if (!project().allowed) {
     const row = el('div', '', { className: 'row' });
     row.append(
-      el('button', 'Allow for this project', { onclick: async () => { await act('allow').catch(problem); withPermission(job); } }),
-      el('button', 'Not now', { className: 'plain', onclick: () => output(el('p', 'Nothing was run.')) }),
+      el('button', 'Allow for this project', { onclick: async () => { await send('allow').catch(problem); withPermission(job); } }),
+      el('button', 'Not now', { className: 'plain', onclick: welcome }),
     );
     output(el('h4', 'Run your code?'), el('p', PERMISSION), row);
     row.firstChild.focus();
     return;
   }
+  const id = opened;
   busy = $('play').disabled = $('review').disabled = true;
   clearTimeout(unsaved);
   unsaved = null;
@@ -85,8 +133,14 @@ async function withPermission(job) {
     await job(); // this also saves the code
     if (unsaved === null) $('saved').textContent = 'Saved';
   } catch (error) {
-    $('saved').textContent = 'Not saved';
-    problem(error);
+    if (opened !== id) return;
+    if (unpredicted()) {
+      welcome();
+      $('out').append(el('p', error.message));
+    } else {
+      $('saved').textContent = 'Not saved';
+      problem(error);
+    }
   }
   busy = $('play').disabled = $('review').disabled = false;
 }
@@ -94,7 +148,8 @@ const problem = (error) => output(el('p', error.message));
 
 // The game runs again from the start with everything typed so far, which looks the same as one long run.
 async function play() {
-  const { output: text, waiting, stopped } = await act('run', { code: editor.value, typed });
+  const id = opened, { output: text, waiting, stopped } = await send('run', { code: editor.value, typed });
+  if (opened !== id) return;
   const screen = el('pre', text);
   if (!waiting) {
     const end = { time: 'Stopped: it was still running after 10 seconds.', output: 'Stopped: it printed too much.' }[stopped] ?? 'The program ended.';
@@ -129,7 +184,7 @@ function showReview(result) {
     parts.push(list);
   }
   if (result.history === false) parts.push(el('p', 'Git was not found, so this project has no history and later changes to it are not saved to its folder.'));
-  if (result.earned) parts.splice(1, 0, el('p', 'Your quiz game is now on the shelf in your office.'), el('button', 'Go and see it', { onclick: () => leave() }));
+  if (result.earned) parts.splice(1, 0, el('p', `Your ${thing(project())} is now on the shelf in your office.`), el('button', 'Go and see it', { onclick: () => leave() }));
   output(...parts);
   $('out').scrollTop = 0;
 }
@@ -137,57 +192,89 @@ function showReview(result) {
 /* ---------- drawing the tabs from saved progress ---------- */
 
 function steps(quest) {
-  return quest.steps.map(([name, now]) => {
+  const list = el('ul', '', { className: 'steps' });
+  for (const [name, now] of quest.steps) {
     const row = el('li', '', { className: now.toLowerCase() });
     row.append(el('span', name), el('span', now));
-    return row;
-  });
+    list.append(row);
+  }
+  return list;
+}
+
+async function take(quest) {
+  if (!quest.started) await act('start', {}, quest.id);
+  if ($('comp').hidden) return;
+  load(quest.id);
+  select('project');
+  $('t-project').focus();
+}
+
+function card(quest, i) {
+  const box = el('section', ''), button = el('button', quest.started ? 'Open the project' : 'Take the quest');
+  const trouble = el('p', '');
+  button.onclick = () => take(quest).catch((error) => (trouble.textContent = error.message));
+  box.append(el('h3', quest.title));
+  if (quest.locked) box.append(el('p', `Finish the ${thing(state.quests[i - 1])} first.`));
+  else if (quest.finished) box.append(el('p', `Finished. You earned ${quest.xp} XP.`), button);
+  else box.append(el('p', quest.goal), steps(quest), el('p', `Worth ${quest.xp} XP.`), button);
+  box.append(trouble);
+  return box;
+}
+
+function built(quest) {
+  const box = el('section', ''), change = el('pre', '');
+  for (const line of quest.change.split('\n')) {
+    change.append(el('span', `${line.replace(/^@@ -(\d+).*/, 'Line $1')}\n`, { className: { '+': 'added', '-': 'removed' }[line[0]] ?? '' }));
+  }
+  box.append(
+    el('h3', quest.title), el('p', 'A real project with its own folder. It runs without this app.'),
+    el('h4', 'Where it is'), el('pre', quest.folder), el('h4', 'What you changed'), change,
+    el('p', 'The rest of the code came with the quest.', { className: 'quiet' }),
+  );
+  return box;
 }
 
 export function refresh() {
-  const quest = current();
-  if (!quest) return;
+  const finished = state.quests.filter((quest) => quest.finished), quest = project();
   $('xp').textContent = `${state.xp} XP`;
-  for (const list of document.querySelectorAll('.steps')) list.replaceChildren(...steps(quest));
-  for (const title of document.querySelectorAll('.title')) title.textContent = quest.started ? quest.title : 'New quest';
-  $('job').textContent = quest.goal;
-  $('worth').textContent = quest.finished ? `Finished. You earned ${quest.xp} XP.` : `Worth ${quest.xp} XP.`;
-  $('take').textContent = quest.started ? 'Open the project' : 'Take the quest';
-  $('no-project').hidden = quest.started;
-  $('project').hidden = !quest.started;
+  $('quests').replaceChildren(...state.quests.map(card));
+  $('built').replaceChildren(...finished.map(built));
+  $('no-portfolio').hidden = finished.length > 0;
+  $('no-project').hidden = Boolean(quest);
+  $('project').hidden = !quest;
+  if (!quest) return;
+  const locked = unpredicted();
+  editor.lock(locked);
+  $('play').hidden = $('review').hidden = $('again').hidden = locked;
+  $('locked').hidden = !locked;
+  $('play').textContent = quest.run;
+  $('title').textContent = quest.title;
+  $('goal').textContent = quest.goal;
   $('goal-text').textContent = quest.played ? `Next: ${objective(quest).text}.` : quest.try;
+  $('steps').replaceChildren(steps(quest));
   $('file').textContent = quest.file;
-  $('no-portfolio').hidden = Boolean(quest.finished);
-  $('built').hidden = !quest.finished;
-  if (quest.finished) {
-    $('where').textContent = quest.folder;
-    $('change').replaceChildren(...quest.change.split('\n').map((line) => el('span', `${line.replace(/^@@ -(\d+).*/, 'Line $1')}\n`, { className: { '+': 'added', '-': 'removed' }[line[0]] ?? '' })));
-  }
+  $('hints').replaceChildren(...quest.hints.slice(0, hints).map((text) => el('li', text)));
+  $('hint-more').hidden = locked || hints >= quest.hints.length;
+  $('hint-more').textContent = hints ? 'Another hint' : 'Show a hint';
 }
 
-let hints = 0;
 function hint() {
-  const all = current().hints;
-  hints = Math.min(hints + 1, all.length);
-  $('hints').replaceChildren(...all.slice(0, hints).map((text) => el('li', text)));
-  $('hint-more').hidden = hints === all.length;
-  $('hint-more').textContent = 'Another hint';
+  hints++;
+  refresh();
 }
 
 $('hint-more').onclick = hint;
-$('take').onclick = $('take-2').onclick = async () => {
-  if (!current().started) await act('start').catch(problem);
-  if (!$('comp').hidden) openComputer('project');
-};
+$('take').onclick = () => select('quests');
 $('play').onclick = () => {
   typed = [];
   withPermission(play);
 };
 $('review').onclick = () => withPermission(async () => {
   output(el('p', 'Running the checks'));
-  showReview(await review(editor.value));
+  const id = opened, result = await review(editor.value, id);
+  if (opened === id) showReview(result);
 });
-$('again').onclick = () => editor.replace(current().start);
+$('again').onclick = () => editor.replace(project().start);
 for (const id of TABS) $(`t-${id}`).onclick = () => select(id);
 document.querySelector('[role=tablist]').onkeydown = (event) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];

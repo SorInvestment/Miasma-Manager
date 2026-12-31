@@ -14,7 +14,7 @@
 <header>
   <div id="top">
     <h1 class="pan">AI office<small>Early preview. AI agents are not connected.</small></h1>
-    <p id="next" class="pan" aria-live="polite"><b class="title"></b><span></span></p>
+    <p id="next" class="pan" aria-live="polite"><b></b><span></span></p>
   </div>
   <nav>
     <button class="pan" id="b-view">First person</button>
@@ -52,33 +52,30 @@
   </div>
 
   <div class="page" role="tabpanel" id="p-quests" aria-labelledby="t-quests" hidden>
-    <h3 class="title"></h3>
-    <p id="job"></p>
-    <ul class="steps"></ul>
-    <p id="worth"></p>
-    <button id="take"></button>
-    <p class="quiet">Two more quests are planned.</p>
+    <div id="quests"></div>
+    <p class="quiet">One more quest is planned.</p>
   </div>
 
   <div role="tabpanel" id="p-project" aria-labelledby="t-project" hidden>
     <div class="page" id="no-project">
       <h3>No project open</h3>
-      <p>Projects come from quests. The Secretary has one for you.</p>
-      <button id="take-2">Take the quest</button>
+      <p>Projects come from quests.</p>
+      <button id="take">See the quests</button>
     </div>
     <div id="project">
       <div class="side">
-        <h3 class="title"></h3>
+        <h3 id="title"></h3>
+        <p id="goal"></p>
         <p id="goal-text"></p>
-        <ul class="steps"></ul>
+        <div id="steps"></div>
         <ol id="hints"></ol>
         <button id="hint-more" class="plain">Show a hint</button>
       </div>
       <div class="work">
         <div class="tools"><b id="file"></b><span id="saved" aria-live="polite"></span><button id="again" class="plain">Start over</button></div>
         <div id="code"><pre class="numbers" aria-hidden="true"></pre><div><pre aria-hidden="true"><code></code></pre><textarea id="editor" aria-label="Python code. Press Esc to leave the editor." wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div></div>
-        <div class="tools"><button id="play">Play the game</button><button id="review">Send to the Reviewer</button></div>
-        <div id="out" aria-live="polite"><p>Play the game to see it run here.</p></div>
+        <div class="tools"><span id="locked">The editor unlocks after your prediction.</span><button id="play"></button><button id="review">Send to the Reviewer</button></div>
+        <div id="out" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -94,15 +91,7 @@
       <h3>Nothing here yet</h3>
       <p>Finished projects are kept here and on the shelf in your office.</p>
     </div>
-    <div id="built">
-      <h3 class="title"></h3>
-      <p>A real project with its own folder. It runs without this app.</p>
-      <h4>Where it is</h4>
-      <pre id="where"></pre>
-      <h4>What you changed</h4>
-      <pre id="change"></pre>
-      <p class="quiet">The rest of the code came with the quest.</p>
-    </div>
+    <div id="built"></div>
   </div>
 
   <div class="page" role="tabpanel" id="p-settings" aria-labelledby="t-settings" hidden>

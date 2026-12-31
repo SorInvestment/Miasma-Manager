@@ -1,3 +1,5 @@
+import contextlib
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -10,6 +12,13 @@ from . import game
 START = game.QUESTS["quiz"]["start"]
 FIXED = START.replace("return guess in answer", "return guess == answer")
 LAST_LINE = "    return guess in answer\n"
+
+
+LUNCH_FIXED = game.QUESTS["lunch"]["start"].replace("    return [share] * people\n", """    shares = [share] * people
+    for i in range(total % people):
+        shares[i] += 1
+    return shares
+""").replace("    # Money is", "    if people == 0:\n        return []\n    # Money is", 1)
 
 
 class QuizQuest(unittest.TestCase):
@@ -142,6 +151,117 @@ class QuizQuest(unittest.TestCase):
         with patch.object(game, "save_project", side_effect=OSError("disk full")):
             self.assertRaises(OSError, self.game.review, "quiz", FIXED)
         self.assertEqual(self.game.status()["xp"], 0)
+
+
+class LunchQuest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.game = game.Game(Path(folder.name, "office"))
+
+    def take(self):
+        self.game.start("quiz")
+        self.game.change("quiz", "allowed = 1")
+        self.game.review("quiz", FIXED)
+        self.game.start("lunch")
+        self.game.change("lunch", "allowed = 1")
+
+    def quest(self):
+        return self.game.status()["quests"][1]
+
+    def failed(self, code):
+        review = game.grade(game.QUESTS["lunch"], code)
+        return review["error"] or [check["name"] for check in review["checks"] if check["problem"]]
+
+    def test_quests_open_in_order(self):
+        self.assertEqual([quest["locked"] for quest in self.game.status()["quests"]], [False, True])
+        self.assertRaises(game.Refused, self.game.start, "lunch")
+        self.game.start("quiz")
+        self.assertRaises(game.Refused, self.game.start, "lunch")
+        self.take()
+        self.assertTrue(self.quest()["started"])
+
+    def test_the_starting_code_loses_money_and_the_fix_passes(self):
+        self.assertEqual(self.failed(game.QUESTS["lunch"]["start"]), [
+            "$10.00 for 3 people adds up", "$11.00 for 3 people is fair", "2 cents between 5 people adds up",
+            "Nobody paying means no shares", "Thousands of other bills add up", "The app shows the right amounts",
+        ])
+        self.assertEqual(self.failed(LUNCH_FIXED), [])
+
+    def test_other_good_answers_pass(self):
+        for body in (
+            "    return [total // people + (i < total % people) for i in range(people)]\n",
+            "    if not people:\n        return []\n    share, left = divmod(total, people)\n    return [share] * (people - left) + [share + 1] * left\n",
+            "    shares = []\n    for left in range(people, 0, -1):\n        shares.append(total // left)\n        total -= shares[-1]\n    return shares\n",
+        ):
+            with self.subTest(body):
+                self.assertEqual(self.failed(self.with_split(body)), [])
+
+    def test_wrong_answers_are_caught(self):
+        for body in (
+            "    return [total / people] * people\n", "    return [round(total / people)] * people\n", "    return []\n",
+            "    return [total // people + 1] * people\n", "    return [total] + [0] * (people - 1)\n",
+            "    if people == 0:\n        return []\n    return [total // people + total % people] + [total // people] * (people - 1)\n",
+            "    if total == 1000:\n        return [334, 333, 333]\n    return [total // people] * people\n", "    pass\n",
+        ):
+            with self.subTest(body):
+                self.assertTrue(self.failed(self.with_split(body)))
+        self.assertEqual(self.failed(LUNCH_FIXED.replace("    if people == 0:\n        return []\n", "")), ["Nobody paying means no shares"])
+
+    def test_a_missing_function_is_explained(self):
+        review = game.grade(game.QUESTS["lunch"], LUNCH_FIXED.replace("def split", "def divide"))
+        self.assertEqual(review["checks"][0]["problem"], "split() is missing from your code.")
+
+    def with_split(self, body):
+        return "def split(total, people):\n" + body + "\n\ndef dollars" + LUNCH_FIXED.split("def dollars", 1)[1]
+
+    def test_the_prediction_is_checked_by_running_the_code(self):
+        self.take()
+        for action in (lambda: self.game.run("lunch", None, []), lambda: self.game.review("lunch", LUNCH_FIXED), lambda: self.game.predict("lunch", " ")):
+            self.assertRaises(game.Refused, action)
+        self.assertEqual((self.quest()["finished"], self.game.status()["xp"]), (None, 100))
+        answer = self.game.predict("lunch", "$10")
+        self.assertEqual(answer["prediction"], {"guess": "$10", "actual": "$9.99", "right": False})
+        self.assertIn("How much was lunch? $10.00\n", answer["output"])
+        self.assertRaises(game.Refused, self.game.predict, "lunch", "9.99")
+        self.assertEqual(self.quest()["prediction"]["guess"], "$10")
+        self.assertTrue(self.game.run("lunch", None, [])["waiting"])
+
+    def test_predictions_can_be_written_in_different_ways(self):
+        for guess in ("9.99", "$9.99", " $ 9.990 "):
+            self.assertTrue(game.same(guess, "$9.99"), guess)
+        for guess in ("10", "999", "", "$", "nan", "nine"):
+            self.assertFalse(game.same(guess, "$9.99"), guess)
+
+    def test_predicting_needs_permission(self):
+        self.take()
+        self.game.change("lunch", "allowed = 0")
+        with patch.object(game, "execute") as execute:
+            self.assertRaises(game.Refused, self.game.predict, "lunch", "9.99")
+            execute.assert_not_called()
+
+    def test_finishing_adds_to_the_first_quest(self):
+        self.take()
+        self.game.predict("lunch", "9.99")
+        review = self.game.review("lunch", LUNCH_FIXED)["review"]
+        self.assertEqual((review["approved"], review["earned"], self.game.status()["xp"]), (True, 150, 250))
+        project = self.game.folder / "projects" / "lunch-splitter"
+        result = subprocess.run([sys.executable, "lunch.py"], cwd=project, input="10\n3\n", capture_output=True, text=True, check=True)
+        self.assertIn("Collected $10.00 of $10.00", result.stdout)
+        self.assertIn("I wrote the code that handles both. It passed all 9 checks.", (project / "README.md").read_text(encoding="utf-8"))
+
+    def test_progress_from_the_first_version_is_kept(self):
+        self.game.folder.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(self.game.folder / "progress.db")) as db, db:
+            db.execute("""CREATE TABLE progress (
+                quest TEXT PRIMARY KEY, code TEXT NOT NULL, allowed INTEGER DEFAULT 0, played INTEGER DEFAULT 0,
+                reviews INTEGER DEFAULT 0, review TEXT, approved TEXT, finished TEXT, shown INTEGER DEFAULT 0)""")
+            db.execute("INSERT INTO progress VALUES ('quiz', ?, 1, 1, 2, NULL, ?, '2026-12-31', 1)", (FIXED, FIXED))
+        status = self.game.status()
+        self.assertEqual((status["xp"], status["quests"][0]["reviews"], status["quests"][1]["locked"]), (100, 2, False))
+        self.game.start("lunch")
+        self.game.change("lunch", "allowed = 1")
+        self.assertTrue(self.game.predict("lunch", "9.99")["prediction"]["right"])
 
 
 if __name__ == "__main__":

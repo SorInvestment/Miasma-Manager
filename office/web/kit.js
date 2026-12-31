@@ -335,7 +335,7 @@ export const AGENTS = [
     skin: '#e8b48c',
     hair: '#1c1512',
     hs: 'short',
-    say: "I'll turn your ideas into plans for the agents. I'm not connected to AI yet. The Secretary has your first quest, and the board behind me shows your progress.",
+    say: "I'll turn your ideas into plans for the agents. I'm not connected to AI yet. The Secretary hands out the quests, and the board behind me shows your progress.",
   },
   {
     id: 'secretary',

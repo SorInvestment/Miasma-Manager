@@ -125,7 +125,7 @@ function open(i) {
   $('say').hidden = false;
   $('who').textContent = agent.name;
   const quest = current();
-  if (quest && agent.id === 'secretary') converse(secretary(quest, state.xp, sitDown));
+  if (quest && agent.id === 'secretary') converse(secretary(state.quests, state.xp, sitDown));
   else if (quest && agent.id === 'reviewer') converse(reviewer(quest, sitDown));
   else converse({ say: agent.say ?? 'I can\'t reach your saved progress. Try again in a moment.', choices: [] });
 }
@@ -155,11 +155,13 @@ state.changed = () => {
   refresh();
   showTeam();
   tags.forEach((tag, i) => (tag.querySelector('small').textContent = status(AGENTS[i].id, quest)));
+  const title = quest.started ? quest.title : 'New quest', board = JSON.stringify([title, quest.steps, state.xp]);
+  $('next').firstChild.textContent = title;
   $('next').lastChild.textContent = `${objective(quest).text}.`;
-  if (kit.shown === JSON.stringify(quest.steps)) return;
-  kit.shown = JSON.stringify(quest.steps);
-  kit.drawBoard(quest.started ? quest.title : 'New quest', quest.steps);
-  kit.trophies.quiz.visible = Boolean(quest.finished);
+  if (kit.shown === board) return;
+  kit.shown = board;
+  kit.drawBoard(title, quest.steps);
+  for (const { id, finished } of state.quests) kit.trophies[id].visible = Boolean(finished);
   renderer.shadowMap.needsUpdate = true;
 };
 
@@ -509,7 +511,7 @@ kit = buildOffice(golden, renderer, scene);
 scene.add(kit.root);
 setTeam(ALWAYS_HERE);
 setQuality(localStorage.getItem('quality') ?? 'auto');
-kit.trophies.quiz.visible = false;
+Object.values(kit.trophies).forEach((trophy) => (trophy.visible = false));
 await ask('/api/progress').catch((error) => ($('next').lastChild.textContent = error.message));
 $('load').remove();
 requestAnimationFrame((now) => { last = now; frame(now); });

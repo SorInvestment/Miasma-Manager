@@ -80,6 +80,8 @@ class Handler(SimpleHTTPRequestHandler):
         self.game.save(quest, code)
         if action == "allow":
             return self.game.change(quest, "allowed = 1")
+        if action == "predict":
+            return self.game.predict(quest, body["guess"])
         if action == "run":
             return self.game.run(quest, code, body["typed"])
         if action == "review":

@@ -2,6 +2,7 @@
 import contextlib
 import difflib
 import json
+import re
 import sqlite3
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import threading
 from collections.abc import Iterator
 from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 HERE = Path(__file__).parent
@@ -17,13 +19,13 @@ OUTPUT_LIMIT = 20_000
 WAITING = 75
 APP = ("-c", "user.name=Miasma Manager", "-c", "user.email=office@localhost")
 PLAYER = ("-c", "user.name=Player", "-c", "user.email=player@localhost")
-QUESTS = {
-    path.parent.name: json.loads(path.read_text(encoding="utf-8")) | {
+QUESTS = {quest["id"]: quest for quest in sorted((
+    json.loads(path.read_text(encoding="utf-8")) | {
         "id": path.parent.name,
         "start": path.with_name("start.py").read_text(encoding="utf-8"),
     }
-    for path in sorted((HERE / "quests").glob("*/quest.json"))
-}
+    for path in (HERE / "quests").glob("*/quest.json")
+), key=lambda quest: quest["number"])}
 
 
 class Refused(Exception):
@@ -43,8 +45,12 @@ class Game:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS progress (
                     quest TEXT PRIMARY KEY, code TEXT NOT NULL, allowed INTEGER DEFAULT 0, played INTEGER DEFAULT 0,
-                    reviews INTEGER DEFAULT 0, review TEXT, approved TEXT, finished TEXT, shown INTEGER DEFAULT 0
+                    reviews INTEGER DEFAULT 0, review TEXT, approved TEXT, finished TEXT, shown INTEGER DEFAULT 0,
+                    prediction TEXT
                 )""")
+            # Progress saved before the second quest existed has no place for predictions.
+            if "prediction" not in {column["name"] for column in db.execute("PRAGMA table_info(progress)")}:
+                db.execute("ALTER TABLE progress ADD COLUMN prediction TEXT")
             yield db
 
     def saved(self, quest: str) -> sqlite3.Row:
@@ -62,18 +68,22 @@ class Game:
         with self.database() as db:
             rows = {row["quest"]: row for row in db.execute("SELECT * FROM progress")}
         quests = [self.describe(quest, rows.get(name)) for name, quest in QUESTS.items()]
+        for earlier, quest in zip([None, *quests], quests):
+            quest["locked"] = bool(earlier and not earlier["finished"])
         return {"xp": sum(quest["xp"] for quest in quests if quest["finished"]), "quests": quests}
 
     def describe(self, quest: dict, row: sqlite3.Row | None) -> dict:
         started = row is not None
-        row = dict(row) if row else dict.fromkeys(("code", "allowed", "played", "reviews", "review", "approved", "finished", "shown"))
+        row = dict(row) if row else dict.fromkeys(("code", "allowed", "played", "reviews", "review", "approved", "finished", "shown", "prediction"))
         done = [started, bool(row["played"]), bool(row["finished"]), bool(row["shown"])]
         coming = done.index(False) if False in done else len(done)
         if row["finished"]:
             coming = max(coming, 3)
         states = ["Done" if finished else "Skipped" if n < coming else "Next" if n == coming else "Later" for n, finished in enumerate(done)]
         return {
-            **{key: quest[key] for key in ("id", "title", "file", "xp", "offer", "goal", "try", "hints", "start")},
+            **{key: quest[key] for key in ("id", "title", "file", "xp", "offer", "task", "goal", "try", "run", "next", "hints", "start")},
+            "predict": {key: quest["predict"][key] for key in ("question", "after")} if "predict" in quest else None,
+            "prediction": json.loads(row["prediction"]) if row["prediction"] else None,
             "started": started, "code": row["code"], "allowed": bool(row["allowed"]), "played": bool(row["played"]),
             "reviews": row["reviews"] or 0, "review": json.loads(row["review"]) if row["review"] else None,
             "finished": row["finished"], "shown": bool(row["shown"]),
@@ -85,6 +95,8 @@ class Game:
         return self.folder / "projects" / quest["title"].lower().replace(" ", "-")
 
     def start(self, quest: str) -> None:
+        if next(found for found in self.status()["quests"] if found["id"] == quest)["locked"]:
+            raise Refused("Finish the quest before this one first.")
         with self.database() as db:
             db.execute("INSERT OR IGNORE INTO progress (quest, code) VALUES (?, ?)", (quest, QUESTS[quest]["start"]))
 
@@ -100,8 +112,29 @@ class Game:
             raise Refused("Allow this project to run code first.")
         return row
 
-    def run(self, quest: str, code: str | None, typed: list[str]) -> dict:
+    def predict(self, quest: str, guess: str) -> dict:
+        """Run the starting code and compare what it really does with the player's guess. Only the first guess counts."""
+        row, asked = self.permitted(quest, None), QUESTS[quest].get("predict")
+        if not asked or row["prediction"]:
+            raise Refused("There is nothing to predict here.")
+        if not guess.strip():
+            raise Refused("Type your prediction first.")
+        output, _ = execute(QUESTS[quest], QUESTS[quest]["start"], "run", asked["typed"])
+        found = re.search(asked["find"], output)
+        if not found:
+            raise Refused("The app did not finish, so there was nothing to compare. Try again.")
+        prediction = {"guess": guess.strip(), "actual": found[1], "right": same(guess, found[1])}
+        self.change(quest, "prediction = ?, played = 1", json.dumps(prediction))
+        return {"output": output, "prediction": prediction}
+
+    def predicted(self, quest: str, code: str | None) -> sqlite3.Row:
         row = self.permitted(quest, code)
+        if "predict" in QUESTS[quest] and not row["prediction"]:
+            raise Refused("Make your prediction first.")
+        return row
+
+    def run(self, quest: str, code: str | None, typed: list[str]) -> dict:
+        row = self.predicted(quest, code)
         output, ended = execute(QUESTS[quest], row["code"], "run", typed)
         if typed:
             self.change(quest, "played = 1")
@@ -109,7 +142,7 @@ class Game:
 
     def review(self, quest: str, code: str | None) -> dict:
         with self.reviewing:
-            row = self.permitted(quest, code)
+            row = self.predicted(quest, code)
             review = grade(QUESTS[quest], row["code"])
             review["approved"] = bool(review["checks"]) and not any(check["problem"] for check in review["checks"])
             review["earned"] = 0
@@ -164,6 +197,14 @@ def grade(quest: dict, code: str) -> dict:
         return {"error": "The code stopped before the checks finished.", "checks": []}
 
 
+def same(guess: str, actual: str) -> bool:
+    guess, actual = (text.strip().removeprefix("$").strip() for text in (guess, actual))
+    try:
+        return Decimal(guess) == Decimal(actual)
+    except InvalidOperation:
+        return guess.casefold() == actual.casefold()
+
+
 def difference(quest: dict, code: str) -> str:
     before, after = quest["start"].splitlines(), code.splitlines()
     return "\n".join(list(difflib.unified_diff(before, after, lineterm="", n=1))[2:])
@@ -207,7 +248,7 @@ def save_project(folder: Path, quest: dict, code: str, checks: int) -> bool:
 
 {quest["about"]}
 
-## Play it
+## Run it
 
 ```bash
 python {quest["file"]}
@@ -215,7 +256,7 @@ python {quest["file"]}
 
 ## What I did
 
-The starting code came from a Miasma Manager quest. It had a bug: {quest["bug"]}. I fixed it, and it passed all {checks} checks.
+The starting code came from a Miasma Manager quest. {quest["did"]} It passed all {checks} checks.
 
 My change:
 

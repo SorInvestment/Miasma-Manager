@@ -56,7 +56,10 @@ def check(program: str, checks: str) -> None:
             try:
                 problem = test(module)
             except (Exception, SystemExit) as error:
-                problem = explain(error, program)
+                if isinstance(error, AttributeError) and error.obj is module:
+                    problem = f"{error.name}() is missing from your code."
+                else:
+                    problem = explain(error, program)
             report["checks"].append({"name": name, "problem": problem})
     print(json.dumps(report), file=answer)
 

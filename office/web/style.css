@@ -63,8 +63,10 @@ pre { margin: 0 0 12px; padding: 12px; background: #f0e3cd; font-size: 13px; lin
 #xp { font-weight: 700; }
 [role=tabpanel] { flex: 1; min-height: 0; overflow: auto; }
 .page { width: min(680px, 100%); margin: 0 auto; padding: 32px 20px; }
-.page h3:not(:first-child) { margin-top: 32px; }
-#worth { margin-bottom: 12px; }
+#comp .page h3:not(:first-child) { margin-top: 32px; }
+.page section + section { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
+.page section > button { margin-top: 12px; }
+#goal-text { margin-top: 10px; font-weight: 700; }
 .quiet { margin-top: 18px; opacity: .8; }
 .steps li, #team li { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 40px; border-top: 1px solid var(--line); }
 .steps .next { color: var(--rust); font-weight: 700; }
@@ -81,7 +83,7 @@ button:disabled { opacity: .5; cursor: default; }
 #hints { margin: 0 0 14px; padding-left: 20px; }
 #hints li { margin-bottom: 10px; }
 .work { display: grid; grid-template-rows: auto minmax(150px, 1.5fr) auto minmax(130px, 1fr); min-height: 0; }
-.tools { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+.tools { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 16px; }
 #saved { flex: 1; opacity: .8; }
 #code, #out { overflow: auto; background: #211711; color: #f6ead7; }
 #code, #comp pre, #out input { font: 15px/1.5 "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; }
@@ -107,6 +109,9 @@ button:disabled { opacity: .5; cursor: default; }
 #out li > :nth-child(3) { grid-column: 2; font-size: 15px; opacity: .9; }
 #comp #out button.plain { color: inherit; box-shadow: inset 0 0 0 1px #8a7058; }
 #out button { margin-top: 8px; }
+#out .row { display: flex; }
+#out .row button { margin-top: 0; }
+#out .row input { padding: 8px 0 4px; }
 .added { color: #235c2b; } .removed { color: #9a2d17; }
 @media (max-width: 760px) {
   #project { display: block; height: auto; }

@@ -531,7 +531,10 @@ export const golden = {
       }
     });
     [-0.72, 0, 0.72].forEach((x) => k.cyl(0.15, 0.15, 0.02, k.mats.brass, x, 1.385, 0, 32));
-    k.trophies = { quiz: k.group(0, 1.405, 0, 0, () => this.quizGame(k), true) };
+    k.trophies = {
+      quiz: k.group(0, 1.405, 0, 0, () => this.quizGame(k), true),
+      lunch: k.group(0.72, 1.405, 0, 0, () => this.lostCent(k), true),
+    };
   },
   // The reward for the first quest: a little quiz machine with a buzzer on top.
   quizGame(k) {
@@ -550,6 +553,28 @@ export const golden = {
     k.add(new T.PlaneGeometry(0.31, 0.2325), screen, 0, 0.15, 0.102);
     k.cyl(0.075, 0.085, 0.025, k.mats.brass, 0, 0.3, 0, 28);
     k.ball(0.06, k.mats.marble, 0, 0.325, 0, 1, 0.7, 1, 24);
+  },
+  // The reward for the second quest: the cent that went missing.
+  lostCent(k) {
+    const face = canvasTex(256, 256, (c) => {
+      c.fillStyle = '#b8683a';
+      c.fillRect(0, 0, 256, 256);
+      c.strokeStyle = c.fillStyle = '#f6cfa2';
+      c.lineWidth = 6;
+      c.beginPath();
+      c.arc(128, 128, 104, 0, 7);
+      c.stroke();
+      c.textAlign = 'center';
+      c.font = '700 120px Jost, sans-serif';
+      c.fillText('1¢', 128, 158);
+      c.font = '600 34px Jost, sans-serif';
+      c.fillText('Lunch', 128, 200);
+    });
+    const copper = std(k, 'copper', { color: '#b8683a', metalness: 0.6, roughness: 0.35 });
+    k.box(0.2, 0.05, 0.13, k.mats.walnut, 0, 0, 0, 0.01);
+    k.add(new T.CylinderGeometry(0.17, 0.17, 0.035, 56), copper, 0, 0.21, 0, Math.PI / 2);
+    k.add(new T.CircleGeometry(0.155, 56), new T.MeshStandardMaterial({ map: face, metalness: 0.25, roughness: 0.45 }), 0, 0.21, 0.0185);
+    k.ring(0.162, 0.009, copper, 0, 0.21, 0.017);
   },
   person(k, p) {
     const c = this.accents[p.i],

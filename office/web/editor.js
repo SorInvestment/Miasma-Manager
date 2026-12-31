@@ -33,6 +33,7 @@ export function makeEditor(box, changed) {
     changed(text.value);
   };
   text.onkeydown = (event) => {
+    if (text.readOnly) return;
     if (event.key === 'Tab' && !event.shiftKey) type('    ');
     else if (event.key === 'Enter' && !event.isComposing) type('\n' + indent(text.value.slice(0, text.selectionStart).split('\n').pop()));
     else return;
@@ -43,6 +44,9 @@ export function makeEditor(box, changed) {
     load(code) {
       text.value = code;
       draw();
+    },
+    lock(locked) {
+      text.readOnly = locked;
     },
     replace(code) {
       text.focus();

@@ -65,6 +65,8 @@ class Server(unittest.TestCase):
         play("allow")
         self.assertTrue(play("run", typed=[])[1]["waiting"])
         self.assertFalse(play("review")[1]["review"]["approved"])
+        self.assertEqual(play("predict", guess="1")[0], 409)
+        self.assertEqual(play("start", quest="lunch")[0], 409)
         self.assertEqual(play("erase")[0], 409)
 
     def test_models_and_speed(self):
