@@ -184,7 +184,7 @@ Small models sometimes say they made a change they did not make. In the pilot be
 - [ ] The app can start straight to the computer on machines that cannot run the 3D office
 
 **R12. Performance**
-- [ ] The office runs at 30 frames per second or better on the target laptop when no agent is working
+- [ ] The office aims for 60 frames per second on the target laptop when no agent is working, and never drops below 30. It lowers its own detail to get there
 - [ ] While an agent works, the office lowers its detail and frame rate so the AI loses no more than 10% of its speed
 - [ ] The office pauses drawing when its window is hidden or the computer screen is open
 
@@ -306,7 +306,9 @@ The engine kept improving during the first one, and the converter's steps were a
 - **An error message has to say what to do.** The ninth run, a hangman game, failed 4 times in a row with the same error from Python: a variable "is not associated with a value". With one plain sentence about the cause and the way out, 3 of 3 tries fixed it.
 - **A check must not depend on the clock or the day.** A correct countdown ran into the time limit, so checks now skip any waiting. A check that already failed before a change is left out, instead of being blamed on the agent.
 
-Both also pass their tests with Python for Windows, but only in an emulation. Neither has run on a real Windows computer or on the target laptop yet, so the times there are unknown, and the speed test in R12 is still open.
+The office has since been opened and walked through on the target laptop. How long the team takes there is unknown, and the speed test in R12 is still open.
+
+**The graphics were rebuilt** in December 2026, to reach 60 frames per second on a laptop without its own graphics card. Whatever stays the same is now worked out once and saved: the room's shadows, and all light that bounces off walls and furniture. Each person is one smooth body instead of 20 parts. That paid for a 3D terrace, a river, and a town outside the windows, for wood, concrete, and fabric with real grain, and for more things on the desks. A frame still takes about 15% less work than before, with about 100 draw calls instead of 350 to 550. Whether that is enough for 60 on the target laptop is not measured yet. If it is not, the office lowers its own sharpness first.
 
 **All three quests were built early**, during phase 1, because they need no AI. They test the game loop: get a job, change code, pass a review, earn a reward.
 

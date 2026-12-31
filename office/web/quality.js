@@ -5,10 +5,9 @@
 export const STEPS = [
   { scale: 1, light: false, work: 1 },
   { scale: 0.85, light: false, work: 0.78 },
-  { scale: 0.7, light: false, work: 0.6 },
-  { scale: 0.85, light: true, work: 0.48 },
-  { scale: 0.7, light: true, work: 0.36 },
-  { scale: 0.55, light: true, work: 0.26 },
+  { scale: 0.7, light: false, work: 0.62 },
+  { scale: 0.7, light: true, work: 0.5 },
+  { scale: 0.55, light: true, work: 0.38 },
 ];
 const LAST = STEPS.length - 1;
 

@@ -71,7 +71,7 @@ Your progress is in `my_office/progress.db`, and finished quests are in `my_offi
 | `E` | Talk to someone, use your computer, or look at your shelf |
 | `C` | Open the office computer from anywhere |
 
-If the office feels slow, open **Settings** on the office computer and set the quality to **Light effects**. **Automatic** lowers the quality by itself when it needs to.
+**Automatic** quality aims for 60 frames per second: it lowers the sharpness first, then the effects, and raises them again when there is time to spare. **Settings** on the office computer shows the current speed. If the office still feels slow, choose **Light effects** there.
 
 ## Run the speed test
 
@@ -87,7 +87,7 @@ If the office feels slow, open **Settings** on the office computer and set the q
 
 The test measures the AI alone at the start and again at the end. If those two differ by more than 10%, the result is marked unclear.
 
-The light office draws fewer frames at a lower resolution, skips floor reflections and contact shading, and pauses background movement.
+The light office draws fewer frames at a lower resolution, skips the floor reflections, and pauses background movement.
 
 ## Add a quest
 
@@ -97,11 +97,23 @@ An optional `proposal` part shows a change to review instead. It compares `befor
 
 The reward on the shelf is drawn in `web/golden.js`, under `trophies`. Each quest needs one with the same name as its folder.
 
+## Change how the office looks
+
+The furniture is in `web/golden.js`, and its shapes come from `web/kit.js`. Everything that would be slow to work out in every frame is worked out once and saved, by three programs in `bake/`. They need Node.js 22, and two of them also need Python with Pillow:
+
+| Program | What it makes | Run it after |
+|---|---|---|
+| `node office/bake/room.mjs` | The soft light in the room: from the sky, the lamps, and every wall that passes it on | You move furniture, or change its size or color |
+| `node office/bake/view.mjs` | The terrace, the river, the town, and the mountains outside the windows | You change the files that describe the view |
+| `node office/bake/materials.mjs` | Wood, concrete, stone, plaster, and fabric | You change the patterns in that file |
+
+The first two take 5 to 10 minutes. Add `--quick` for a rough version in under a minute. A test fails when the furniture and its saved light no longer match.
+
 ## Tests
 
 ```bash
 python -m unittest office.test_game office.test_office office.test_team
-node --test office/quest.test.mjs office/speedtest.test.mjs office/team.test.mjs
+node --test office/bake.test.mjs office/quality.test.mjs office/quest.test.mjs office/speedtest.test.mjs office/team.test.mjs
 ```
 
 The office works offline. [Three.js](https://threejs.org) (MIT license) and the [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License) are included in `web/vendor/`.

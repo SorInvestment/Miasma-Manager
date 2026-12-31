@@ -10,7 +10,7 @@ export const rng = (s) => () => {
 };
 export const V = (x, y, z) => new T.Vector3(x, y, z);
 
-export function roundBox(w, h, d, r, n = 2) {
+export function roundBox(w, h, d, r, n = r > 0.012 ? 2 : 1) {
   const s = n * 2 + 1,
     g = new T.BoxGeometry(1, 1, 1, s, s, s),
     p = g.attributes.position,
@@ -18,14 +18,45 @@ export function roundBox(w, h, d, r, n = 2) {
   r = Math.min(r, w / 2, h / 2, d / 2);
   const b = [w / 2 - r, h / 2 - r, d / 2 - r],
     v = new T.Vector3(),
-    q = new T.Vector3();
+    q = new T.Vector3(),
+    // The sides stay flat up to the round edges.
+    bend = (c) => Math.sign(c) * Math.max(0, (Math.abs(c) * s - 0.5) / n);
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    q.copy(v).normalize();
+    q.set(bend(v.x), bend(v.y), bend(v.z)).normalize();
     p.setXYZ(i, b[0] * Math.sign(v.x) + q.x * r, b[1] * Math.sign(v.y) + q.y * r, b[2] * Math.sign(v.z) + q.z * r);
     nn.setXYZ(i, q.x, q.y, q.z);
   }
+  g.userData.round = r;
   return g;
+}
+
+/**
+ * The flat sides of a shape. Each has a range of points, and a rectangle: a corner, two edges, and a direction.
+ * place holds where each point lies in that rectangle, from 0 to 1.
+ */
+function flatSides({ index, groups, attributes: { position, normal }, userData }, matrix, place) {
+  const at = [position.getX, position.getY, position.getZ], to = [normal.getX, normal.getY, normal.getZ], sides = [];
+  const ranges = groups.map(({ start, count }) => index.array.slice(start, start + count).reduce(([a, b], n) => [Math.min(a, n), Math.max(b, n)], [Infinity, 0]));
+  for (const [from, last] of ranges.length ? ranges : [[0, position.count - 1]]) {
+    const sums = [0, 0, 0];
+    for (let i = from; i <= last; i++) for (let a = 0; a < 3; a++) sums[a] += to[a].call(normal, i);
+    const mean = sums.map((sum) => sum / (last - from + 1)), up = mean.findIndex((m) => Math.abs(m) > 0.7);
+    if (up < 0 || (userData.round ? userData.round > 0.03 : Math.abs(mean[up]) < 0.9999)) continue;
+    const [a, b] = [0, 1, 2].filter((axis) => axis !== up), lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = from; i <= last; i++) for (let axis = 0; axis < 3; axis++) {
+      const c = at[axis].call(position, i);
+      lo[axis] = Math.min(lo[axis], c);
+      hi[axis] = Math.max(hi[axis], c);
+    }
+    if (Math.max(hi[a] - lo[a], hi[b] - lo[b]) < 0.1) continue; // so small that light at its corners is enough
+    const level = mean[up] > 0 ? hi[up] : lo[up], point = (s, t) => { const p = [0, 0, 0]; p[up] = level; p[a] = s; p[b] = t; return V(...p).applyMatrix4(matrix); };
+    for (let i = from; i <= last; i++) place(i, (at[a].call(position, i) - lo[a]) / (hi[a] - lo[a]), (at[b].call(position, i) - lo[b]) / (hi[b] - lo[b]));
+    const corner = point(lo[a], lo[b]), facing = [0, 0, 0];
+    facing[up] = Math.sign(mean[up]);
+    sides.push({ from, last, corner, across: point(hi[a], lo[b]).sub(corner), along: point(lo[a], hi[b]).sub(corner), facing: V(...facing).transformDirection(matrix) });
+  }
+  return sides;
 }
 
 export function canvasTex(w, h, draw, { repeat } = {}) {
@@ -39,66 +70,6 @@ export function canvasTex(w, h, draw, { repeat } = {}) {
   t.anisotropy = 8;
   return t;
 }
-export function woodTex(base, dark, seed = 1, planks = 1) {
-  return canvasTex(
-    512,
-    512,
-    (c, w, h) => {
-      const r = rng(seed);
-      c.fillStyle = base;
-      c.fillRect(0, 0, w, h);
-      const pw = w / planks;
-      for (let p = 0; p < planks; p++) {
-        c.save();
-        c.beginPath();
-        c.rect(p * pw, 0, pw, h);
-        c.clip();
-        c.globalAlpha = r() * 0.16;
-        c.fillStyle = dark;
-        c.fillRect(p * pw, 0, pw, h);
-        c.strokeStyle = dark;
-        for (let i = 0; i < 150 / planks + 14; i++) {
-          c.globalAlpha = 0.05 + r() * 0.15;
-          c.lineWidth = 0.5 + r() * 2.2;
-          let x = p * pw + r() * pw,
-            a = r() * 7,
-            f = 1 + Math.floor(r() * 2);
-          c.beginPath();
-          for (let y = 0; y <= h; y += 16) c.lineTo(x + Math.sin((y / h) * 6.283 * f + a) * 5, y);
-          c.stroke();
-        }
-        c.restore();
-        if (planks > 1) {
-          c.globalAlpha = 0.5;
-          c.fillStyle = dark;
-          c.fillRect(p * pw, 0, 1.5, h);
-        }
-      }
-    },
-    { repeat: true },
-  );
-}
-export function noiseTex(base, specks, seed = 2, n = 5000, size = 2) {
-  return canvasTex(
-    512,
-    512,
-    (c, w, h) => {
-      const r = rng(seed);
-      c.fillStyle = base;
-      c.fillRect(0, 0, w, h);
-      for (let i = 0; i < n; i++) {
-        c.globalAlpha = 0.1 + r() * 0.4;
-        c.fillStyle = specks[Math.floor(r() * specks.length)];
-        const s = 0.5 + r() * size;
-        c.beginPath();
-        c.ellipse(r() * w, r() * h, s, s * (0.4 + r() * 0.6), r() * 3, 0, 7);
-        c.fill();
-      }
-    },
-    { repeat: true },
-  );
-}
-
 /** The wall board. Returns the texture and a function that redraws it for a new set of steps. */
 export function boardTex(o) {
   const texture = canvasTex(1344, 640, () => {}),
@@ -132,22 +103,74 @@ export function boardTex(o) {
   };
   return [texture, draw];
 }
-export function screenTex(bg, fg, seed) {
-  return canvasTex(256, 160, (c, w, h) => {
-    const r = rng(seed);
-    c.fillStyle = bg;
-    c.fillRect(0, 0, w, h);
-    for (let y = 16; y < h - 10; y += 13) {
-      let x = 14 + Math.floor(r() * 4) * 12;
-      for (let k = 0; k < 1 + r() * 3; k++) {
-        const l = 14 + r() * 48;
-        c.fillStyle = fg[Math.floor(r() * fg.length)];
-        c.fillRect(x, y, l, 5);
-        x += l + 8;
-        if (x > w - 60) break;
+/** A code editor with a few lines of Python. */
+export function screenTex(lines, name, n) {
+  return canvasTex(640, 366, (c, w, h) => {
+    const rect = (color, ...at) => { c.fillStyle = color; c.fillRect(...at); }, write = (color, text, x, y) => { c.fillStyle = color; c.fillText(text, x, y); };
+    rect('#1b2126', 0, 0, w, h);
+    rect('#13181c', 0, 0, 132, h);
+    rect('#262e34', 0, 0, w, 26);
+    rect('#1b2126', 140, 4, 128, 22);
+    c.font = '600 14px ui-monospace, Consolas, Menlo, monospace';
+    write('#e8dfce', name, 152, 20);
+    ['main.py', 'quiz.py', 'scores.py', 'test_quiz.py', 'README.md'].forEach((file, i) => write(file === name ? '#e8dfce' : '#7d8a8f', file, 14, 52 + i * 22));
+    lines.forEach((line, i) => {
+      const y = 50 + i * 21;
+      write('#4d5a60', String(i + 1).padStart(2), 142, y);
+      let x = 174;
+      for (const word of line.match(/#.*|"[^"]*"|\w+|\s+|./g) ?? []) {
+        write(word[0] === '#' ? '#7d8a8f' : word[0] === '"' ? '#9fcf9a' : /^(def|for|in|if|else|return|import|from|while|print|assert|not|and)$/.test(word) ? '#e6b45e' : /^\d/.test(word) ? '#e08a63' : '#d8d2c6', word, x, y);
+        x += c.measureText(word).width;
       }
-    }
+    });
+    rect('#e6b45e', 174, 56 + (n + 6) * 21, 8, 15);
   });
+}
+
+/** Give a shape its pattern in real size. The grain runs along its longest side, and every board is cut from another place. */
+function measure(g, size, r) {
+  const { position: p, uv } = g.attributes, grain = size.indexOf(Math.max(...size)), from = [r() * 2.4, Math.floor(r() * 8) * 0.15 + 0.075], at = [p.getX, p.getY, p.getZ];
+  g.groups.forEach(({ start, count }, side) => {
+    const [a, b] = [0, 1, 2].filter((axis) => axis !== side >> 1).sort((x, y) => (y === grain) - (x === grain) || size[y] - size[x]);
+    for (const i of new Set(g.index.array.slice(start, start + count))) uv.setXY(i, at[a].call(p, i) + from[0], at[b].call(p, i) + from[1]);
+  });
+  return g;
+}
+/** The same for round things: the grain runs from bottom to top. */
+function measureRound(g, radius, height, r) {
+  const { position: p, uv } = g.attributes, [side] = g.groups, last = g.index.array.slice(side.start, side.start + side.count).reduce((m, n) => Math.max(m, n), 0), from = [r() * 2.4, Math.floor(r() * 8) * 0.15 + 0.075];
+  for (let i = 0; i < p.count; i++) if (i <= last) uv.setXY(i, uv.getY(i) * height + from[0], uv.getX(i) * 2 * Math.PI * radius + from[1]); else uv.setXY(i, p.getX(i) + from[0], p.getZ(i) + from[1]);
+  return g;
+}
+/** A soft cushion: round edges, and fuller in the middle. */
+export function cushion(w, h, d, r, full = 0.25) {
+  const g = new T.BoxGeometry(1, 1, 1, 12, 6, 12), { position: p, normal, uv } = g.attributes, half = [w / 2, h / 2, d / 2], v = V(0, 0, 0), q = V(0, 0, 0);
+  // Put more points near the edges, where the shape bends.
+  const place = (c) => Math.sin(c * Math.PI) / 2;
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    v.set(place(v.x) * w, place(v.y) * h, place(v.z) * d);
+    q.set(...[v.x, v.y, v.z].map((c, a) => Math.sign(c) * Math.max(0, Math.abs(c) - half[a] + r)));
+    const crown = (1 - (v.x / half[0]) ** 4) * (1 - (v.z / half[2]) ** 4);
+    v.sub(q).add(q.normalize().multiplyScalar(r));
+    v.y *= 1 + full * crown;
+    p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals();
+  // The six sides have their own points, so join the light across the edges.
+  const same = new Map(), key = (i) => [p.getX(i), p.getY(i), p.getZ(i)].map((c) => Math.round(c * 5000)).join();
+  for (let i = 0; i < p.count; i++) same.set(key(i), (same.get(key(i)) ?? V(0, 0, 0)).add(v.fromBufferAttribute(normal, i)));
+  for (let i = 0; i < p.count; i++) { const n = v.copy(same.get(key(i))).normalize(); normal.setXYZ(i, n.x, n.y, n.z); }
+  g.groups.forEach(({ start, count }, side) => { const [a, b] = [[2, 1], [0, 2], [0, 1]][side >> 1], at = [p.getX, p.getY, p.getZ]; for (const i of new Set(g.index.array.slice(start, start + count))) uv.setXY(i, at[a].call(p, i), at[b].call(p, i)); });
+  g.clearGroups();
+  return g;
+}
+/** Bend a shape around the person who leans on it. */
+export function bent(g, much) {
+  const { position: p, normal } = g.attributes;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), n = V(normal.getX(i) - 2 * much * x * normal.getZ(i), normal.getY(i), normal.getZ(i)).normalize(); p.setZ(i, p.getZ(i) + much * x * x); normal.setXYZ(i, n.x, n.y, n.z); }
+  g.clearGroups();
+  return g;
 }
 
 class Kit {
@@ -157,12 +180,16 @@ class Kit {
     this.mats = {};
     this.ticks = [];
     this.movers = [];
+    this.sides = []; // every flat side of the furniture, once merge() ran
+    this.random = rng(11);
   }
   mat(key, make) {
     return this.mats[key] || (this.mats[key] = make());
   }
-  add(geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
-    const m = new T.Mesh(geo, mat);
+  // look: a material, or a shared material with an own color
+  add(geo, look, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+    const mat = look.material ?? look, m = new T.Mesh(geo, mat);
+    m.userData.tint = look.tint;
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
     m.castShadow = !(mat.transparent || mat.userData.noCast);
@@ -172,10 +199,10 @@ class Kit {
   }
   // y is the bottom of the shape for box and cyl, the centre for ball
   box(w, h, d, mat, x = 0, y = 0, z = 0, r = 0, ry = 0) {
-    return this.add(r ? roundBox(w, h, d, r) : new T.BoxGeometry(w, h, d), mat, x, y + h / 2, z, 0, ry);
+    return this.add(measure(r ? roundBox(w, h, d, r) : new T.BoxGeometry(w, h, d), [w, h, d], this.random), mat, x, y + h / 2, z, 0, ry);
   }
   cyl(r1, r2, h, mat, x = 0, y = 0, z = 0, seg = 28) {
-    return this.add(new T.CylinderGeometry(r1, r2, h, seg), mat, x, y + h / 2, z);
+    return this.add(measureRound(new T.CylinderGeometry(r1, r2, h, seg), r2, h, this.random), mat, x, y + h / 2, z);
   }
   ball(r, mat, x = 0, y = 0, z = 0, sx = 1, sy = 1, sz = 1, seg = 24) {
     const m = this.add(new T.SphereGeometry(r, seg, Math.ceil(seg * 0.7)), mat, x, y, z);
@@ -187,15 +214,25 @@ class Kit {
   }
   rod(a, b, r, mat, seg = 10) {
     const d = b.clone().sub(a),
-      m = this.add(new T.CylinderGeometry(r, r, d.length(), seg), mat);
+      m = this.add(measureRound(new T.CylinderGeometry(r, r, d.length(), seg), r, d.length(), this.random), mat);
     m.position.copy(a).addScaledVector(d, 0.5);
     m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
     return m;
   }
-  floor(w, d, mat, x, y, z, uv = 1) {
-    const g = new T.PlaneGeometry(w, d),
-      u = g.attributes.uv;
-    for (let i = 0; i < u.count; i++) u.setXY(i, (u.getX(i) * w) / uv, (u.getY(i) * d) / uv);
+  /** A floor of square slabs, each turned another way so the pattern does not repeat. */
+  floor(w, d, size, mat, x, y, z) {
+    const at = [], uv = [], index = [];
+    for (let j = 0; j < d / size; j++) for (let i = 0; i < w / size; i++) {
+      const n = at.length / 3, turn = Math.floor(this.random() * 4), flip = this.random() < 0.5;
+      [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([a, b], c, all) => {
+        at.push((i + a) * size - w / 2, (j + b) * size - d / 2, 0);
+        const [u, v] = all[(c + turn) % 4];
+        uv.push((flip ? v : u) * size, (flip ? u : v) * size);
+      });
+      index.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
+    const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(at, 3)).setAttribute('uv', new T.Float32BufferAttribute(uv, 2)).setIndex(index);
+    g.setAttribute('normal', new T.Float32BufferAttribute(at.map((_, n) => (n % 3 === 2 ? 1 : 0)), 3));
     const m = this.add(g, mat, x, y, z, -Math.PI / 2);
     m.castShadow = false;
     return m;
@@ -219,8 +256,8 @@ class Kit {
     Object.assign(shadow.camera, { left: min.x, right: max.x, bottom: min.y, top: max.y, near: -20, far: -min.z });
     shadow.mapSize.set(width, Math.round((width * (max.y - min.y)) / (max.x - min.x)));
     sun.castShadow = true;
-    shadow.bias = -0.0006;
-    shadow.normalBias = 0.05;
+    shadow.bias = -0.0001;
+    shadow.normalBias = 0.015;
     this.sun = sun;
   }
   // Static meshes that share a material become one draw call.
@@ -241,7 +278,7 @@ class Kit {
       o.children.forEach((c) => walk(c, pid));
     };
     walk(this.root);
-    const out = [...sets.values()].map((list) => this.join(list, (o) => o.matrixWorld));
+    const out = [...sets.values()].map((list) => this.join(list, (o) => o.matrixWorld, true));
     kill.forEach((o) => o.parent.remove(o));
     out.forEach((m) => this.root.add(m));
   }
@@ -261,16 +298,21 @@ class Kit {
     }
     for (const list of sets.values()) group.add(this.join(list, (o) => o.matrix));
   }
-  join(list, matrix) {
+  join(list, matrix, still) {
     const P = [],
       N = [],
       U = [],
+      I = [],
+      C = [],
+      spots = [], // where each point lies on its flat side, or -1
+      sides = [],
       nm = new T.Matrix3(),
       v = new T.Vector3();
     for (const o of list) {
-      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry,
+      const g = o.geometry,
         a = g.attributes,
-        to = matrix(o);
+        to = matrix(o),
+        first = P.length / 3;
       nm.getNormalMatrix(to);
       for (let i = 0; i < a.position.count; i++) {
         v.fromBufferAttribute(a.position, i).applyMatrix4(to);
@@ -278,17 +320,28 @@ class Kit {
         v.fromBufferAttribute(a.normal, i).applyMatrix3(nm).normalize();
         N.push(v.x, v.y, v.z);
         U.push(a.uv ? a.uv.getX(i) : 0, a.uv ? a.uv.getY(i) : 0);
+        if (o.userData.tint) C.push(...o.userData.tint);
+        spots.push(-1, -1);
       }
-      o.geometry.dispose();
+      for (const n of g.index.array) I.push(n + first);
+      if (still) for (const side of flatSides(g, to, (i, s, t) => spots.splice((first + i) * 2, 2, s, t))) sides.push({ ...side, from: side.from + first, last: side.last + first });
+      g.dispose();
     }
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(P, 3));
     g.setAttribute('normal', new T.Float32BufferAttribute(N, 3));
     g.setAttribute('uv', new T.Float32BufferAttribute(U, 2));
+    if (C.length) g.setAttribute('color', new T.BufferAttribute(Uint16Array.from(C, (c) => c * 65535 + 0.5), 4, true));
+    g.setIndex(I);
     const s = list[0],
       m = new T.Mesh(g, s.material);
+    if (still) {
+      g.setAttribute('spot', new T.Float32BufferAttribute(spots, 2));
+      this.sides.push(...sides.map((side) => ({ ...side, mesh: m })));
+    }
     m.castShadow = s.castShadow;
     m.receiveShadow = true;
+    m.renderOrder = s.material.userData.order ?? 0;
     m.userData.norefl = s.userData.norefl;
     m.userData.pid = s.userData.pid;
     return m;
@@ -404,6 +457,8 @@ export const SOLID = [
   [-8.9, 4.6, 0.55, 1.3],
   [-7.1, 4.6, 0.5, 0.6],
   [7.6, -5.95, 0.3, 0.3],
+  [-4.9, 11.68, 1.2, 0.25],
+  [4.9, 11.68, 1, 0.25],
   ...AGENTS.map((a) => [a.x, a.z, 0.35, 0.35]),
   ...PLANTS.map((p) => [p[0], p[1], 0.3, 0.3]),
 ];

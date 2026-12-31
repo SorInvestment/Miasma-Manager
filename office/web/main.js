@@ -4,6 +4,8 @@ import { golden } from './golden.js';
 import { clock, drawBuild, startFresh, words } from './build.js';
 import { closeComputer, el, openComputer, refresh, selected, setLeave } from './computer.js';
 import { AGENTS, PLANTS, SOLID, V, buildOffice } from './kit.js';
+import { mirrorRoom, spreadLight, standAt } from './light.js';
+import { loadSurfaces } from './materials.js';
 import { outside } from './outside.js';
 import { Post, film } from './post.js';
 import { Quality, STEPS, tooSoon } from './quality.js';
@@ -608,6 +610,7 @@ function draw(dt) {
   animate(dt, walk(dt));
   aim(dt);
   findNear();
+  standAt(pos);
   post.time = time;
   scene.updateMatrixWorld(true);
   shadows.draw(scene, cam);
@@ -623,9 +626,11 @@ setInterval(() => {
   counted = drawing.frames;
 }, 1000);
 
-const [view] = await Promise.all([outside(calm), document.fonts.load('700 40px Jost')]);
+const loading = outside(calm);
+await document.fonts.load('700 40px Jost');
 scene.background = new T.Color(golden.bg);
 kit = buildOffice(golden, renderer, scene);
+const [view] = await Promise.all([loading, loadSurfaces(renderer), spreadLight(kit).catch((error) => console.warn(error.message))]);
 kit.root.add(view);
 kit.norefl.push(...view.children.filter((mesh) => mesh.userData.norefl));
 scene.add(kit.root);
@@ -634,6 +639,8 @@ setTeam(ALWAYS_HERE);
 quality = new Quality(Number(localStorage.getItem('step')), await screenTick());
 setQuality(localStorage.getItem('quality') ?? 'auto');
 Object.values(kit.trophies).forEach((trophy) => (trophy.visible = false));
+scene.updateMatrixWorld(true);
+await mirrorRoom(renderer, scene, V(1.5, 1.8, 1.5), () => shadows.draw(scene, cam));
 await ask('/api/progress').catch((error) => ($('next').lastChild.textContent = error.message));
 await send('look').catch(() => {});
 $('load').remove();

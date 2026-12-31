@@ -2,6 +2,7 @@
 // Clothes, hands, and heads are described as rounded shapes that melt together, then turned into triangles.
 import * as T from 'three';
 import { canvasTex, rng } from './kit.js';
+import { lit } from './light.js';
 
 const { abs, atan2, cos, floor, max, min, PI, sin, sqrt } = Math;
 const clamp = (t, a = 0, b = 1) => min(b, max(a, t));
@@ -369,14 +370,12 @@ function material(k) {
     const map = knit();
     map.colorSpace = T.NoColorSpace;
     map.repeat.set(1 / 0.011, 1 / 0.011);
-    const m = new T.MeshStandardMaterial({ vertexColors: true, normalMap: map, normalScale: new T.Vector2(0.35, 0.35), envMapIntensity: 0.3 });
-    m.onBeforeCompile = (s) => {
+    return lit(new T.MeshStandardMaterial({ vertexColors: true, normalMap: map, normalScale: new T.Vector2(0.35, 0.35), envMapIntensity: 0.3 }), (s) => {
       s.fragmentShader = s.fragmentShader
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vColor.a;')
         // Only cloth is knitted. Skin, shoes, and hair are smoother.
         .replace('#include <normal_fragment_maps>', 'vec3 plain = normal;\n#include <normal_fragment_maps>\nnormal = normalize(mix(plain, normal, step(.9, vColor.a)));');
-    };
-    return m;
+    });
   });
 }
 

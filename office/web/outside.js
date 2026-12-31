@@ -2,22 +2,10 @@
 // Its light was computed once, by office/bake/view.mjs, so drawing it is cheap.
 import * as T from 'three';
 import { canvasTex, rng } from './kit.js';
+import { unpack } from './packed.js';
 
-/** Numbers are stored as the difference from the one before. */
-const sum = (list, width) => {
-  for (let i = width; i < list.length; i++) list[i] += list[i - width];
-  return list;
-};
 async function shapes(url) {
-  const { body } = await fetch(url);
-  const data = await new Response(body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  const length = new DataView(data).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(new Uint8Array(data, 4, length)));
-  let at = Math.ceil((4 + length) / 4) * 4;
-  const take = (Type, count, width) => {
-    const list = new Type(data, at, count);
-    at += list.byteLength;
-    return sum(list, width);
-  };
+  const { head, take } = await unpack(url);
   for (const group of head.groups) {
     group.at = take(Uint16Array, group.points * 4, 4);
     group[group.flat ? 'uv' : 'color'] = group.flat ? take(Uint16Array, group.points * 2, 2) : take(Uint8Array, group.points * 4, 4);

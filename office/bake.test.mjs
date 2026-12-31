@@ -36,9 +36,20 @@ test('A ray finds the same triangle as a search through all of them', () => {
   assert.ok(hits > 50, `only ${hits} rays hit something`);
 });
 
+const headOf = (file) => {
+  const data = gunzipSync(readFileSync(new URL(file, import.meta.url)));
+  return JSON.parse(data.subarray(4, 4 + data.readUInt32LE(0)));
+};
+
 test('The saved view was made by these files', () => {
-  const data = gunzipSync(readFileSync(new URL('web/view/shapes.bin.gz', import.meta.url))), size = data.readUInt32LE(0);
-  const { recipe: made, quick } = JSON.parse(data.subarray(4, 4 + size));
+  const { recipe: made, quick } = headOf('web/view/shapes.bin.gz');
   assert.equal(made, recipe(), 'the files in office/bake changed: run node office/bake/view.mjs');
   assert.equal(quick, false, 'this is only the rough version: run node office/bake/view.mjs');
+});
+
+test('The saved light fits the furniture', async () => {
+  const { office } = await import('./bake/office.mjs'), light = await import('./bake/room.mjs');
+  const { recipe: made, quick } = headOf('web/light/room.bin.gz');
+  assert.equal(made, light.recipe(await office()), 'the furniture or its colors changed: run node office/bake/room.mjs');
+  assert.equal(quick, false, 'this is only the rough version: run node office/bake/room.mjs');
 });
