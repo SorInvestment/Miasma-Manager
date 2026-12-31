@@ -27,7 +27,7 @@ LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.py[\W_]*", re.IGNORECAS
 LONGEST_ERROR = 1500
 
 
-def task_messages(task: dict, files: dict[str, str]) -> list[dict]:
+def task_messages(task: dict, files: dict[str, str], problems: list[str]) -> list[dict]:
     parts = [f"Task: {task['title']}\n\n{task['goal']}", f"Change only: {', '.join(task['files'])}"]
     if task["checks"]:
         parts.append("These checks must pass:\n" + "\n".join(f"- {describe(check)}" for check in task["checks"]))
@@ -38,6 +38,8 @@ def task_messages(task: dict, files: dict[str, str]) -> list[dict]:
     for name in task["files"]:
         if name in files:
             parts.append(f"FILE: {name}\n```python\n{files[name]}```")
+    if problems and any(name in files for name in task["files"]):
+        parts.append("I ran the checks on this code, and these fail now:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR])
     return [{"role": "system", "content": RULES.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
 
 

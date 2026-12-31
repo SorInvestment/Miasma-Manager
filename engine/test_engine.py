@@ -33,14 +33,14 @@ def answer(code: str, words: str = "", file: str = "calc.py") -> str:
 class FakeModel:
     """Gives scripted answers, and remembers what it was asked."""
 
-    def __init__(self, *replies: str | Exception | Reply) -> None:
+    def __init__(self, *replies: str | BaseException | Reply) -> None:
         self.replies = list(replies)
         self.asked = []
 
     def __call__(self, model: str, messages: list[dict], **options) -> Reply:
         self.asked.append({"messages": messages, **options})
         reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
+        if isinstance(reply, BaseException):
             raise reply
         return reply if isinstance(reply, Reply) else Reply(reply)
 
@@ -240,6 +240,29 @@ class Building(EngineCase):
         self.assertEqual((engine.task(1)["state"], engine.task(1)["report"]["verdict"]), ("needs you", "passed"))
         self.assertIn("add(2, 3) gives 6", self.heard[-1]["text"])
 
+    def test_the_player_can_retire_a_check_from_an_earlier_step(self) -> None:
+        engine = self.ready(answer(GOOD), steps=[ADD, ADD | {"checks": [{"call": "add(2, 3)", "gives": "6"}]}])
+        engine.accept(engine.work("calc")["id"])
+        self.model.replies = [answer("def add(a, b):\n    return a + b + 1\n")] * 4
+        engine.work("calc")
+        self.assertEqual([(row["name"], bool(row["problem"])) for row in engine.task(2)["report"]["checks"]], [("add(2, 3) gives 6", False), ("add(2, 3) gives 5", True), ("add(0, 0) gives 0", True)])
+        engine.drop_check(2, 1)
+        engine.drop_check(2, 1)
+        self.assertEqual((engine.task(2)["state"], engine.task(1)["checks"]), ("needs you", []))
+        with self.assertRaises(Refused):
+            engine.drop_check(2, 0)
+        engine.accept(2)
+        self.assertEqual(engine.task(2)["state"], "done")
+
+    def test_another_try_carries_on_from_the_last_version(self) -> None:
+        engine = self.ready(*[answer(BAD)] * 4, answer(GOOD))
+        engine.work("calc")
+        engine.again(1)
+        self.assertEqual(engine.work("calc")["report"]["verdict"], "passed")
+        request = self.model.asked[-1]["messages"][1]["content"]
+        self.assertIn(BAD, request)
+        self.assertIn("add(2, 3) gave -1", request)
+
     def test_claims_that_do_not_match_the_change_are_flagged(self) -> None:
         engine = self.ready(answer(GOOD, "I added `add` and updated the `subtract()` function in history.py."))
         self.assertEqual(engine.work("calc")["report"]["false_claims"], ["subtract", "history.py"])
@@ -321,9 +344,14 @@ class Building(EngineCase):
         self.assertEqual(engine.task(1)["state"], "waiting")
 
     def test_closing_in_the_middle_loses_no_work(self) -> None:
-        engine = self.ready()
+        engine = self.ready(answer(GOOD), KeyboardInterrupt())
+        engine.work("calc")
+        engine.reject(1, "put b first")
+        with self.assertRaises(KeyboardInterrupt):
+            engine.work("calc")
+        self.assertEqual((engine.task(1)["state"], engine.task(1)["result"]), ("waiting", {"calc.py": GOOD}))
         engine.update("tasks", 1, state="working")
-        self.assertEqual(self.open(answer(GOOD)).task(1)["state"], "waiting")
+        self.assertEqual(self.open().task(1)["state"], "waiting")
 
     def test_feedback_from_the_player_reaches_the_agent(self) -> None:
         engine = self.ready(answer(GOOD), answer(GOOD.replace("a + b", "b + a")))
@@ -346,6 +374,19 @@ class Building(EngineCase):
             self.assertTrue(engine.draft("calc", "add subtract")[1])
             request = self.model.asked[-2]["messages"][1]["content"]
             self.assertEqual(("return a + b" in request, "add subtract" in request), (seen, True))
+
+
+    def test_a_problem_the_player_finds_becomes_a_check(self) -> None:
+        engine = self.ready(answer(GOOD))
+        engine.work("calc")
+        self.model.replies = [json.dumps({"calls": [{"call": "add('a', 1)", "gives": "a1"}, {"call": "add(1, 1)", "gives": "2"}, {"call": "add(", "gives": "2"}], "runs": []})]
+        checks = engine.checks_for(1, "it breaks when I add a word")
+        self.assertEqual([check["call"] for check in checks], ["add('a', 1)"])  # add(1, 1) works already, so it would prove nothing.
+        engine.reject(1, "it breaks when I add a word", checks)
+        self.model.replies = [answer(GOOD, "I fixed it."), answer("def add(a, b):\n    return a + b if type(a) == type(b) else f'{a}{b}'\n")]
+        task = engine.work("calc")
+        self.assertEqual((task["report"]["verdict"], task["report"]["fixes"], len(task["checks"])), ("passed", 1, 3))
+        self.assertRegex(self.model.asked[-2]["messages"][1]["content"], r"(?s)these fail now:.*TypeError: can only concatenate")
 
 
 class PlayerEdits(EngineCase):
@@ -525,15 +566,17 @@ class Terminal(EngineCase):
             {"title": "Add two numbers", "kind": "new", "files": ["calc.py"], "goal": "Write add(a, b).", "calls": [{"call": "add(2, 3)", "gives": "5"}], "runs": []},
             {"title": "Ask for two numbers", "kind": "change", "files": ["calc.py"], "goal": "Add main().", "calls": [], "runs": [{"typed": ["2", "3"], "prints": "Total: 5"}]},
         ]}
-        engine = self.open(PLAN, json.dumps(steps), answer(GOOD, "I added subtract()."), answer(PROGRAM))
-        typed = ["Calc", "a calculator", "yes", "yes", "yes", "yes", "yes", "undo", ""]
+        problem = {"calls": [{"call": "add(None, 1)", "gives": "1"}], "runs": []}
+        fixed = GOOD.replace("a + b", "(a or 0) + b")
+        engine = self.open(PLAN, json.dumps(steps), answer(GOOD, "I added subtract()."), json.dumps(problem), answer(fixed), answer(PROGRAM.replace(GOOD, fixed)))
+        typed = ["Calc", "a calculator", "yes", "yes", "yes", "treat None as 0", "yes", "yes", "yes", "undo", ""]
         with mock.patch("builtins.input", side_effect=typed), redirect_stdout(io.StringIO()) as screen:
             terminal.play(engine)
         shown = screen.getvalue()
-        for words in ("not in a sandbox", "WARNING: it says it worked on subtract", "pass 1. Typing 2, 3 prints 'Total: 5'", "(from an earlier step)", "Undone: Ask for two numbers"):
+        for words in ("not in a sandbox", "WARNING: it says it worked on subtract", "pass 1. Typing 2, 3 prints 'Total: 5'", "(from an earlier step)", "pass 2. add(None, 1) gives 1", "Undone: Ask for two numbers"):
             self.assertIn(words, shown)
         self.assertLess(shown.index("+def add"), shown.index("not verified"))
-        self.assertEqual(engine.code("calc").files(), {"calc.py": GOOD})
+        self.assertEqual(engine.code("calc").files(), {"calc.py": fixed})
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import ollama
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .manager import PLAN_RULES, assign, draft_steps, plan_problems, step_problems
+from .manager import PLAN_RULES, assign, draft_checks, draft_steps, plan_problems, step_problems
 from .project import Project, Refused
 from .review import compare, describe, difference, false_claims, run_checks, untested
 
@@ -234,21 +234,19 @@ class Engine:
                 raise
             return self.task(task["id"])
 
-    def earlier_checks(self, task: dict) -> list[dict]:
-        """Checks from finished work, which must keep passing."""
-        return [check for row in self.tasks(task["project"]) if row["state"] == "done" for check in row["checks"]]
+    def finished(self, project: str) -> list[dict]:
+        return [task for task in self.tasks(project) if task["state"] == "done"]
 
     def attempt(self, task: dict) -> None:
         before = self.code(task["project"]).files()
-        self.move(task, "working", f"Started: {task['title']}", base=before, model=self.model, result=None, report=None)
-        if task["checks"] and not task["note"] and not task["tries"]:
-            report = self.review(task, before, before, "")
-            if report["verdict"] == "passed":
-                self.move(task, "needs you", "Every check for this step already passes, so I changed nothing.", "Reviewer", result={}, report=report)
-                return
-        # When the player asks for something different, carry on from the last version instead of starting over.
-        start = before | (task["result"] or {}) if task["note"] else before
-        first = messages = task_messages(task, start)
+        self.move(task, "working", f"Started: {task['title']}", base=before, model=self.model, report=None)
+        # On another try, carry on from the last version instead of starting over.
+        start = before | (task["result"] or {})
+        now = self.review(task, before, start, "")
+        if now["verdict"] == "passed" and not task["note"] and not task["tries"]:
+            self.move(task, "needs you", "Every check for this step already passes, so I changed nothing.", "Reviewer", result={}, report=now)
+            return
+        first = messages = task_messages(task, start, now["problems"])
         # In the benchmark, no good answer was longer than 600 tokens. A model that rambles is cut off early instead of wasting minutes.
         longest = min(ollama.LONGEST_REPLY, 800 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
         always = None
@@ -293,7 +291,9 @@ class Engine:
 
     def review(self, task: dict, before: dict[str, str], after: dict[str, str], explanation: str) -> dict:
         """Compare what the agent said with what it did. Every line comes from the real difference and real test runs."""
-        own, earlier = task["checks"], self.earlier_checks(task)
+        own = task["checks"]
+        # Checks from finished work must keep passing.
+        earlier = [check for row in self.finished(task["project"]) for check in row["checks"]]
         results = run_checks(after, own + earlier)
         for number, result in enumerate(results):
             result["earlier"] = number >= len(own)
@@ -309,6 +309,11 @@ class Engine:
             "claim": explanation,
             "false_claims": false_claims(explanation, before, after),
         }
+
+    def review_again(self, task: dict) -> dict:
+        """Check the agent's last version once more, after its checks have changed."""
+        files = self.code(task["project"]).files()
+        return task["report"] | self.review(task, files, files | (task["result"] or {}), task["report"]["claim"]) | {"suspects": []}
 
     # ---------- the player's decisions ----------
 
@@ -329,16 +334,29 @@ class Engine:
             saved = project.apply(task["result"], task["title"], agent)
         self.move(task, "done" if tested else "kept", f"You accepted: {task['title']}" + ("" if tested else " (not tested)"), "You", saved=saved)
 
-    def reject(self, number: int, why: str = "") -> None:
-        """Turn work down. With a reason, the agent tries again. Without one, the task ends."""
+    def checks_for(self, number: int, problem: str) -> list[dict]:
+        """Turn a problem the player noticed into checks for them to read. Only checks that really fail now are returned."""
+        task = self.task(number, "needs you", "stopped")
+        project = self.project(task["project"])
+        if not project["allowed"]:
+            raise Refused("Allow this project to run code first.")
+        files = self.code(project["name"]).files() | (task["result"] or {})
+        with self.planning(project["name"], "Turning that into a check."):
+            drafted = [{**check, "files": task["files"]} for check in draft_checks(self.chat, problem, files)]
+            failing = [check for check, result in zip(drafted, run_checks(files, drafted)) if result["problem"]]
+        self.tell("Manager", "The new check fails now, so it can prove the fix." if failing else "I could not write a check that shows this problem.", project["name"], state="needs you")
+        return failing
+
+    def reject(self, number: int, why: str = "", checks: list[dict] = []) -> None:
+        """Turn work down. With a reason, the agent tries again, and any new checks must pass too. Without one, the task ends."""
         task = self.task(number, "needs you", "stopped")
         if why.strip():
-            self.move(task, "waiting", f"You sent it back: {why.strip()}", "You", note=why.strip())
+            self.move(task, "waiting", f"You sent it back: {why.strip()}", "You", note=why.strip(), checks=task["checks"] + checks)
         else:
             self.move(task, "rejected", f"You rejected: {task['title']}", "You")
 
     def again(self, number: int) -> None:
-        self.move(self.task(number, "stopped"), "waiting", "You asked for another try.", "You", result=None)
+        self.move(self.task(number, "stopped"), "waiting", "You asked for another try.", "You")
 
     def skip(self, number: int) -> None:
         task = self.task(number, "waiting", "needs you", "stopped")
@@ -354,7 +372,7 @@ class Engine:
         following = self.rows("SELECT MIN(place) AS place FROM tasks WHERE place > ?", task["place"])[0]["place"] or task["place"] + 2
         middle = (task["place"] + following) / 2
         if works and fails and not broken:
-            report = task["report"] | {"verdict": "passed", "problems": [], "checks": [row for row in rows if not row["problem"]]}
+            report = self.review_again(task | {"checks": works})
             goal = f"{task['goal']}\n\nMost of this works already. Only this is still wrong: {'; '.join(map(describe, fails))}"
             self.queue(task["project"], "fixer", f"Finish: {task['title']}", goal, task["files"], fails, middle)
             self.move(task, "needs you", f"{len(works)} of {len(own)} checks pass. You can keep that part, and the rest is now its own task.", "Reviewer", checks=works, report=report)
@@ -367,18 +385,20 @@ class Engine:
             raise Refused("This task has only one check, so it can't be made smaller. Say what to do differently, or write this part yourself.")
 
     def drop_check(self, number: int, which: int) -> None:
-        """Remove a check the player says is wrong. The record keeps who removed it."""
+        """Remove a check the player says is wrong, or out of date after a change. The record keeps who removed it."""
         task = self.task(number, "stopped")
-        if not 0 <= which < len(task["checks"]):
+        rows = task["report"]["checks"]
+        owners = [(owner, place) for owner in [task, *self.finished(task["project"])] for place in range(len(owner["checks"]))]
+        if not 0 <= which < min(len(rows), len(owners)):
             raise Refused("There is no check with that number.")
-        gone = describe(task["checks"][which])
-        checks = task["checks"][:which] + task["checks"][which + 1:]
-        rows = task["report"]["checks"][:which] + task["report"]["checks"][which + 1:]
-        failed = [row["problem"] for row in rows if row["problem"]]
-        verdict = "failed" if failed or not task["result"] else "passed" if checks else "not tested"
-        report = task["report"] | {"checks": rows, "problems": failed or task["report"]["problems"], "verdict": verdict}
-        state = "stopped" if verdict == "failed" else "needs you"
-        self.move(task, state, f"You removed a check that was wrong: {gone}", "You", checks=checks, report=report)
+        owner, place = owners[which]
+        gone = describe(owner["checks"][place])
+        if gone != rows[which]["name"]:
+            raise Refused("The project has changed since these checks ran. Let the agent try again first.")
+        owner["checks"].pop(place)
+        self.update("tasks", owner["id"], checks=owner["checks"])
+        report = self.review_again(task)
+        self.move(task, "stopped" if report["verdict"] == "failed" or not task["result"] else "needs you", f"You removed a check: {gone}", "You", report=report)
 
     def undo(self, name: str) -> str:
         """Take out the last accepted change. Returns its title."""

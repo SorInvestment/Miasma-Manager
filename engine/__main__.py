@@ -103,19 +103,36 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
         request = f"{request}\n{answer}".strip()
 
 
+def send_back(engine: Engine, task: dict, why: str) -> None:
+    """Without a check for it, nobody would notice if the agent only said that it fixed the problem."""
+    problem = why
+    while checks := engine.checks_for(task["id"], problem):
+        print("\nTo prove the fix, this must work too:\n" + "\n".join(f"  - {describe(check)}" for check in checks))
+        answer = input("Type yes to add it, say what is wrong with it, or press Enter to go on without it: ").strip()
+        if answer.lower() == "yes":
+            break
+        if not answer:
+            checks = []
+            break
+        problem = f"{why}\nYour last check was wrong: {describe(checks[0])}. {answer}"
+    engine.reject(task["id"], why, checks)
+
+
 def decide(engine: Engine, task: dict) -> None:
     show_report(task)
     if task["state"] == "needs you":
         answer = input("\nType yes to accept, no to reject, or say what to change: ").strip()
         if answer.lower() == "yes":
             engine.accept(task["id"])
+        elif answer.lower() == "no":
+            engine.reject(task["id"])
         elif answer:
-            engine.reject(task["id"], "" if answer.lower() == "no" else answer)
+            send_back(engine, task, answer)
         return
     for number in task["report"]["suspects"]:
         print(f"\nCheck {number} got the same answer every time. Work it out yourself, because the check may be the mistake.")
     print("\nThe agent could not get this right. You can type:\n  smaller   split it into smaller tasks\n  again     let the agent try again\n"
-          "  wrong 1   remove check 1, if the check itself is wrong\n  skip      leave this out\nOr say what to do differently.")
+          "  wrong 1   remove check 1, if it is wrong or out of date\n  skip      leave this out\nOr say what to do differently.")
     answer = input("> ").strip()
     wrong = re.fullmatch(r"wrong (\d+)", answer.lower())
     if wrong:
@@ -123,7 +140,7 @@ def decide(engine: Engine, task: dict) -> None:
     elif answer.lower() in ("smaller", "again", "skip"):
         getattr(engine, answer.lower())(task["id"])
     elif answer:
-        engine.reject(task["id"], answer)
+        send_back(engine, task, answer)
 
 
 def build(engine: Engine, name: str) -> None:

@@ -26,6 +26,19 @@ A bullet list of at least 3 checks that prove the program works.
 
 Keep it small enough for a beginner to finish today. Use only what comes with Python: no websites, windows, or downloads."""
 
+CHECK_RULES = """Rules for checks. They are run for real, so they must be exactly right:
+- "calls" test functions. "call" is Python code that gives a function its values, and "gives" is the Python value it must return.
+- "runs" test the program. "typed" is what a person types, one line for each question, in order. "prints" is a short part of one line that it must print.
+- Every check starts fresh, with no saved files and nothing added yet. Type everything that is needed first, such as adding an item before removing it.
+- Use small round numbers, such as 100 and 10, so every answer is easy to work out. Never check anything random, or that depends on the date."""
+PROBLEM_RULES = f"""Someone tried a small Python program and found a problem. Write 1 or 2 checks that fail now and will pass when the problem is fixed. Reply with JSON only.
+
+{CHECK_RULES}
+- Use what the person says should happen. The code shows how it works now, which is wrong.
+- Follow the questions in the code to work out every line to type.
+
+Example, when a program that asks for hours and a rate shows the wrong pay:
+{{"calls": [], "runs": [{{"typed": ["8 2", "10"], "prints": "You earned $100.00"}}]}}"""
 EXAMPLE = {"steps": [
     {
         "title": "Work out the pay", "kind": "new", "files": ["pay.py"],
@@ -48,11 +61,8 @@ Rules for steps:
 - "kind" is "new" for a file that does not exist yet, "change" to add to a file, or "fix" to repair a bug.
 - "goal" says exactly what to write: every function name, what it takes, what it returns, and what happens in unusual cases.
 
-Rules for checks. They are run for real, so they must be exactly right:
-- "calls" test functions. "call" is Python code that gives a function its values, and "gives" is the Python value it must return.
-- "runs" test the program. "typed" is what a person types, one line for each question, in order. "prints" is a short part of one line that it must print.
+{CHECK_RULES}
 - Give each step 1 to 3 checks. Include an unusual case, such as an empty list or zero.
-- Use small round numbers, such as 100 and 10, so every answer is easy to work out. Never check anything random, or that depends on the date.
 
 Example for a program that works out someone's pay:
 {json.dumps(EXAMPLE)}"""
@@ -67,9 +77,9 @@ def _list(items: dict, **limits: int) -> dict:
 
 
 TEXT = {"type": "string"}
+CHECK_SHAPES = {"calls": _list(_object(call=TEXT, gives=TEXT), maxItems=5), "runs": _list(_object(typed=_list(TEXT), prints=TEXT), maxItems=4)}
 STEP_SHAPE = _object(steps=_list(_object(
-    title=TEXT, kind={"type": "string", "enum": list(AGENTS)}, files=_list(TEXT, minItems=1, maxItems=2), goal=TEXT,
-    calls=_list(_object(call=TEXT, gives=TEXT), maxItems=5), runs=_list(_object(typed=_list(TEXT), prints=TEXT), maxItems=4),
+    title=TEXT, kind={"type": "string", "enum": list(AGENTS)}, files=_list(TEXT, minItems=1, maxItems=2), goal=TEXT, **CHECK_SHAPES,
 ), minItems=1, maxItems=MOST_STEPS))
 
 
@@ -94,8 +104,20 @@ def outline(files: dict[str, str]) -> str:
     return "\n".join(parts)
 
 
+def show(files: dict[str, str]) -> str:
+    """The real code if the project is short, or a list of its functions if it is not."""
+    if sum(map(len, files.values())) > SHORT_PROJECT:
+        return outline(files)
+    return "\n\n".join(f"FILE: {name}\n```python\n{text}```" for name, text in files.items())
+
+
 def tidy(step: dict) -> dict:
-    """Turn the model's step into the engine's form, and repair small slips in how the checks are written."""
+    """Turn the model's step into the engine's form."""
+    return {"title": step["title"].strip(), "agent": AGENTS[step["kind"]], "files": step["files"], "goal": step["goal"].strip(), "checks": tidy_checks(step)}
+
+
+def tidy_checks(step: dict) -> list[dict]:
+    """Collect a step's checks, and repair small slips in how they are written."""
     checks = [{"call": call["call"].strip(), "gives": literal(call["gives"])} for call in step["calls"]]
     # An empty function gives None too, so a check for None only means something next to one with a real answer.
     real = {check["call"].split("(")[0] for check in checks if check["gives"] != "None"}
@@ -105,7 +127,7 @@ def tidy(step: dict) -> dict:
         quoted = len(prints) > 1 and prints[0] == prints[-1] and prints[0] in "'\""
         typed = [line for line in run["typed"] if not re.match(r"(python3?|py) ", line)]
         checks.append({"typed": typed, "prints": prints[1:-1].strip() if quoted else prints})
-    return {"title": step["title"].strip(), "agent": AGENTS[step["kind"]], "files": step["files"], "goal": step["goal"].strip(), "checks": checks}
+    return checks
 
 
 def literal(text: str) -> str:
@@ -173,9 +195,7 @@ def assign(steps: list[dict], existing: set[str]) -> list[dict]:
 def draft_steps(ask: Callable, request: str, files: dict[str, str]) -> tuple[list[dict], list[str]]:
     """Ask for steps, let the model correct itself once, and return them with any problems that are left."""
     if files:
-        short = sum(map(len, files.values())) <= SHORT_PROJECT
-        code = "\n\n".join(f"FILE: {name}\n```python\n{text}```" for name, text in files.items())
-        request += f"\n\nThe project already has these files:\n{code if short else outline(files)}"
+        request += f"\n\nThe project already has these files:\n{show(files)}"
     messages = [{"role": "system", "content": STEP_RULES}, {"role": "user", "content": request}]
     steps, problems = [], ["The Manager's reply was cut off or unreadable."]
     for seed in (1, 2):
@@ -193,3 +213,12 @@ def draft_steps(ask: Callable, request: str, files: dict[str, str]) -> tuple[lis
         steps = [{**step, "checks": [check for check in step["checks"] if not check_problem(check)]} for step in steps]
         problems = step_problems(steps) if steps else problems
     return steps, problems
+
+
+def draft_checks(ask: Callable, problem: str, files: dict[str, str]) -> list[dict]:
+    """Turn a problem the player noticed into checks. Any that can't be used are left out."""
+    messages = [{"role": "system", "content": PROBLEM_RULES}, {"role": "user", "content": f"The problem: {problem}\n\nThe program:\n{show(files)}"}]
+    reply = ask(messages, schema=_object(**CHECK_SHAPES))
+    if reply.cut_off:
+        return []
+    return [check for check in tidy_checks(json.loads(reply.text)) if not check_problem(check)]

@@ -24,10 +24,10 @@ Close it whenever you like. Your work is saved, and the same command continues i
 2. **The Manager splits it into steps.** Each step has an agent, a goal, and checks with exact answers. Read the checks, because the AI worked them out and it can be wrong.
 3. **One agent works at a time**, on a separate copy. The Builder starts new files, the Upgrader adds to them, and the Fixer repairs them.
 4. **The checks run for real.** If one fails, the agent gets the real error and up to 3 more tries.
-5. **You decide.** You see the exact change and the test results first, and the agent's own words last. Accept it, reject it, or say what to change.
+5. **You decide.** You see the exact change and the test results first, and the agent's own words last. Accept it, reject it, or say what is wrong. A problem you find becomes a new check, which has to fail before the agent starts fixing it.
 6. **You can undo.** Every accepted change is a Git checkpoint. Undo takes the last one back out and keeps your own edits.
 
-If an agent is still stuck after 3 fixes, it stops and shows what failed. You can split the task into smaller ones, remove a check that is wrong, or leave the task out.
+If an agent is still stuck after 3 fixes, it stops and shows what failed. You can split the task into smaller ones, remove a check that is wrong or out of date, or leave the task out.
 
 ## What it promises
 
@@ -37,6 +37,8 @@ If an agent is still stuck after 3 fixes, it stops and shows what failed. You ca
 - **Nothing disappears by accident.** Small models often send back only the part they worked on. The engine keeps the rest of the file and tells you what the agent left out.
 - **Agents only touch their own project.** They can only name plain Python files, and links to other places are refused.
 - **It is not a sandbox.** After you allow a project to run code, that code runs with your own permissions. It is stopped if it takes too long.
+
+**What it can't promise:** passing checks doesn't mean the program is right, only that it does what the checks ask. In our own test, a to-do list passed every check while marking the wrong task as done. Read the change and try the program.
 
 ## The files
 
