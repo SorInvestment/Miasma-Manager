@@ -159,7 +159,7 @@ def decide(engine: Engine, task: dict) -> None:
     elif answer.lower() in ("smaller", "again", "skip"):
         getattr(engine, answer.lower())(task["id"])
     elif answer:
-        send_back(engine, task, answer)
+        engine.reject(task["id"], answer)  # The checks that fail now will prove the fix.
 
 
 def build(engine: Engine, name: str) -> None:

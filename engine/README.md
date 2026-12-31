@@ -23,11 +23,11 @@ Close it whenever you like. Your work is saved, and the same command continues i
 1. **You describe an idea.** The Manager writes a plan with a goal, features, and checks for "done". Say what to change until you like it. Nothing is built before you approve it.
 2. **The Manager splits it into steps.** Each step has an agent, a goal, and checks with exact answers. The step that makes the program comes with a sample of the screen, showing one full use from opening it to closing it. The engine types what the sample types, and the real program has to print the same lines. Read the checks and the sample, because the AI worked them out and it can be wrong. You can change one step by its number without redoing the others.
 3. **One agent works at a time**, on a separate copy. The Builder starts new files, the Upgrader adds to them, and the Fixer repairs them.
-4. **The checks run for real.** If one fails, the agent gets the real error and up to 3 more tries.
+4. **The checks run for real.** They run in order, so one can save something for the next one to load. If one fails, the agent gets the real error, or what the screen really showed, and up to 3 more tries.
 5. **You decide.** You see the exact change and the test results first, and the agent's own words last. Accept it, reject it, or say what is wrong. A problem you find becomes a new check, which has to fail before the agent starts fixing it.
 6. **You can undo.** Every accepted change is a Git checkpoint. Undo takes the last one back out and keeps your own edits.
 
-If an agent is still stuck after 3 fixes, it stops and shows what failed. You can split the task into smaller ones, remove a check that is wrong or out of date, or leave the task out.
+If an agent is still stuck after 3 fixes, it stops, keeps its best version, and shows what failed. It also points out checks that failed every time, because the check may be the mistake. You can split the task into smaller ones, remove a check that is wrong or out of date, or leave the task out.
 
 ## What it promises
 

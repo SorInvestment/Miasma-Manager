@@ -44,11 +44,11 @@ def task_messages(task: dict, files: dict[str, str], problems: list[str]) -> lis
     return [{"role": "system", "content": RULES.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
 
 
-def fix_messages(first: list[dict], reply: str, problems: list[str], repeated: bool) -> list[dict]:
+def fix_messages(first: list[dict], reply: str, problems: list[str], repeated: bool, files: list[str]) -> list[dict]:
     request = "I ran your code and it is not right yet:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR]
     if repeated:
         request += "\n\nYour last reply was the same code as before, so it failed the same way. Change your approach."
-    request += "\n\nFind the cause and fix it. Reply with the complete contents of every file you change, in the same format as before."
+    request += f"\n\nFind the cause and fix it. Reply with the complete contents of {' and '.join(files)} and no other file, in the same format as before."
     # Only the latest reply is kept, so repeated fixes don't fill the model's memory.
     return [*first, {"role": "assistant", "content": reply}, {"role": "user", "content": request}]
 

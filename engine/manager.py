@@ -160,10 +160,14 @@ def without_made_up(screen: list[str], about: str) -> list[str]:
 
 
 def screen_checks(screen: list[str]) -> list[dict]:
-    """Type what is between < and >, and look for every other line."""
-    typed = [part.strip() for line in screen for part in TYPED.findall(line)]
-    printed = dict.fromkeys(line.strip() for line in screen if not TYPED.search(line) and re.search(r"\w", line))
-    return [{"typed": typed, "prints": line} for line in printed]
+    """Type what is between < and >, and look for every other line. Remember what was typed before it, to say where it belongs."""
+    typed, printed = [], {}
+    for line in screen:
+        if parts := TYPED.findall(line):
+            typed += [part.strip() for part in parts]
+        elif re.search(r"\w", line):
+            printed.setdefault(line.strip(), typed[-1] if typed else "")
+    return [{"typed": typed, "prints": line, "after": after} for line, after in printed.items()]
 
 
 def tested(check: dict) -> str:

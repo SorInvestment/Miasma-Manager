@@ -194,7 +194,7 @@ class Planning(EngineCase):
     def test_a_sample_screen_becomes_checks_and_part_of_the_goal(self) -> None:
         screen = written_screen("$ python calc.py", "First number: <2>", "Second number: <3>", "-----", "Total: 5", "Again? <no>", "Bye!\\nTotal: 5")
         steps, problems = manager.draft_steps(FakeModel(written_steps(goal="Write main()."), written_screen("Number: <2>"), screen).ask, "x", {})
-        self.assertEqual((steps[0]["checks"], problems), ([{"typed": ["2", "3", "no"], "prints": "Total: 5"}, {"typed": ["2", "3", "no"], "prints": "Bye!"}], []))
+        self.assertEqual((steps[0]["checks"], problems), ([{"typed": ["2", "3", "no"], "prints": "Total: 5", "after": "3"}, {"typed": ["2", "3", "no"], "prints": "Bye!", "after": "no"}], []))
         self.assertIn("Write main().\n\nThis is how it looks on the screen. What a person types is between < and >.\nFirst number: <2>\nSecond number: <3>\n-----\nTotal: 5\n", steps[0]["goal"])
         self.assertEqual(review.shorten([review.describe(check) for check in steps[0]["checks"]]), ["Typing 2, 3, no prints 'Total: 5'", "... and prints 'Bye!'"])
 
@@ -302,7 +302,7 @@ class Building(EngineCase):
         self.assertEqual((task["report"]["verdict"], task["report"]["fixes"], task["tries"]), ("passed", 1, 2))
         self.assertEqual(self.states(), ["waiting", "working", "in review", "fixing", "in review", "needs you"])
         self.assertEqual([row["text"] for row in engine.answers(1)], [answer(BAD, "All tests pass."), answer(GOOD)])
-        self.assertIn("add(2, 3) gave -1, but it should give 5.", self.model.asked[1]["messages"][-1]["content"])
+        self.assertRegex(self.model.asked[1]["messages"][-1]["content"], r"(?s)add\(2, 3\) gave -1, but it should give 5\..*contents of calc\.py and no other file")
 
     def test_the_agent_stops_after_three_fixes(self) -> None:
         engine = self.ready(*[answer(BAD)] * 4)
@@ -524,7 +524,7 @@ class Building(EngineCase):
         engine = self.ready(answer(PROGRAM), steps=[MAIN])
         engine.work("calc")
         self.model.replies = [written_screen("First: <2>", "Second: <3>", "Total: 5", "Thanks!")]
-        self.assertEqual(engine.checks_for(1, "it should thank me"), [{"typed": ["2", "3"], "prints": "Thanks!", "files": ["calc.py"]}])
+        self.assertEqual(engine.checks_for(1, "it should thank me"), [{"typed": ["2", "3"], "prints": "Thanks!", "after": "3", "files": ["calc.py"]}])
         self.assertIn(PROGRAM, self.model.asked[-1]["messages"][1]["content"])
 
 
@@ -623,6 +623,7 @@ class Checks(unittest.TestCase):
             "SyntaxError": ("def f(a:\n", {"call": "f(3)", "gives": "4"}),
             "as soon as it is imported": ("x = input()\n", {"call": "f(3)", "gives": "4"}),
             "never printed '4'": ("input()\ninput()\n", {"typed": ["1"], "prints": "4"}),
+            "never printed '4'. It belongs right after <1> is typed.": ("input()\n", {"typed": ["1"], "prints": "4", "after": "1"}),
             "printed too much": ("while True:\n    print('x' * 100)\n", {"typed": [], "prints": "4"}),
             "stopped suddenly": ("import os\nos._exit(0)\n", {"typed": [], "prints": "4"}),
         }
@@ -742,6 +743,14 @@ class Terminal(EngineCase):
             terminal.plan(engine, terminal.choose(engine))
         self.assertTrue(engine.project("calc")["approved"])
         self.assertIn("This plan can't be used yet", screen.getvalue())
+
+    def test_advice_for_a_stuck_agent_needs_no_new_check(self) -> None:
+        engine = self.ready(*[answer(BAD)] * 4)
+        stuck = engine.work("calc")
+        with mock.patch("builtins.input", return_value="add them"), redirect_stdout(io.StringIO()):
+            terminal.decide(engine, stuck)
+        task = engine.task(1)
+        self.assertEqual((task["state"], task["note"], task["checks"], len(self.model.asked)), ("waiting", "add them", stuck["checks"], 4))
 
     def test_a_whole_project_from_idea_to_undo(self) -> None:
         steps = {"steps": [

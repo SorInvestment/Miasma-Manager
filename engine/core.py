@@ -301,7 +301,7 @@ class Engine:
                 self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
                 return
             self.tell("Reviewer", f"Sent it back. {self.briefly(report)}", task["project"], task["id"])
-            messages = fix_messages(first, reply.text, report["problems"], repeated)
+            messages = fix_messages(first, reply.text, report["problems"], repeated, task["files"])
         # A wrong check can talk an agent into breaking good code, so keep the first of its best versions.
         changed, report = best or (changed, report)
         # A check that fails every time can be the mistake itself. Only the player can tell.
