@@ -135,7 +135,7 @@ class QuizQuest(unittest.TestCase):
         self.assertIn("-    return guess in answer\n+    return guess == answer", readme)
         self.assertIn("all 8 checks", readme)
         self.assertEqual(self.git("log", "--format=%s"), ["Fix wrong answers being marked as correct", "Add the starting code from the quest"])
-        self.assertEqual(self.git("log", "--format=%an")[1], "Miasma Manager")
+        self.assertEqual(self.git("log", "--format=%an")[1], "Homegrown")
 
     def test_edits_made_outside_the_office_are_kept(self):
         self.game.review("quiz", FIXED)
@@ -363,7 +363,7 @@ class RoomsQuest(unittest.TestCase):
         readme = (project / "README.md").read_text(encoding="utf-8")
         self.assertIn("in my own words:\n\n> Neither end is inside, so it slips through.\n\nMy change:", readme)
         history = subprocess.run(["git", "log", "--reverse", "--format=%an: %s"], cwd=project, capture_output=True, text=True, check=True).stdout.splitlines()
-        self.assertEqual(history[:2], ["Miasma Manager: Add the starting code from the quest", "Miasma Manager: Allow back-to-back meetings"])
+        self.assertEqual(history[:2], ["Homegrown: Add the starting code from the quest", "Homegrown: Allow back-to-back meetings"])
         self.assertTrue(history[2].endswith(": Refuse a meeting that covers another one"))
         self.assertEqual(len(history), 3)
         first = subprocess.run(["git", "show", "HEAD~2:rooms.py"], cwd=project, capture_output=True, text=True, check=True).stdout

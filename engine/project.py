@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-APP = ("Miasma Manager", "office@localhost")
+APP = ("Homegrown", "office@localhost")
 PLAYER = ("Player", "player@localhost")
 
 
