@@ -1,6 +1,6 @@
 # Local model benchmark
 
-Tests how well local AI models handle beginner-level Python work on an ordinary laptop. The results decide which model the app recommends and what its report card says. See section 9 of [SPEC.md](../SPEC.md).
+Tests how well local AI models handle beginner-level Python work on an ordinary laptop. The results decide which model the app recommends and what its report card says. See section 9 of [SPEC.md](../SPEC.md) and the [results so far](RESULTS.md).
 
 ## Run it
 

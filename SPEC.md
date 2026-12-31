@@ -255,6 +255,8 @@ This is built first because the report card, quests, and model choice depend on 
 
 These thresholds are starting assumptions, not industry standards.
 
+**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. See the [full results](benchmark/RESULTS.md). The retry scores and the 3D speed test in R12 are still to come.
+
 ## 10. Phases
 
 | Phase | Deliverable | Exit condition |
