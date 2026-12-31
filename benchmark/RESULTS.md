@@ -1,8 +1,8 @@
 # Benchmark results
 
-Measured on a 16 GB laptop with no GPU, running Ollama 0.40.26 on Windows, in December 2026. Each model answered 20 tasks 5 times. Every score is one attempt with no error feedback.
+Measured on a 16 GB laptop with no GPU, running Ollama 0.40.26 on Windows, in December 2026. Each model answered 20 tasks 5 times. Unless it says otherwise, a score is one attempt with no error feedback.
 
-**Decision: continue to phase 2 with `qwen3.5:4b` as the default model.** It passed 83 of 100, and the spec asks for at least 60.
+**Decision: continue to phase 2 with `qwen3.5:4b` as the default model.** It passed 83 of 100, and the spec asks for at least 60. With error feedback, it passes 93.
 
 | Model | All tasks | Coding only | Typical answer | Tasks passed all 5 times |
 |---|---|---|---|---|
@@ -40,9 +40,40 @@ Passes out of 5. The other 11 tasks were passed every time by every model.
 | `expenses` | 5 | 4 | 3 | Printed the total first, or added an extra line |
 | `guessing_game` | 5 | 4 | 3 | Counted invalid guesses |
 
+## With error feedback
+
+Every saved answer to a coding task was checked with practice tests. If one failed, the model saw the errors and got up to 3 fixes. The score still comes from the hidden tests, which it never sees.
+
+| Model | One attempt | Up to 3 fixes | Wrong answers fixed | Right answers broken |
+|---|---|---|---|---|
+| **`qwen3.5:4b`** | 63 of 80 (79%) | **73 of 80 (91%)** | 10 of 17 | 0 |
+| `qwen2.5-coder:7b` | 56 of 80 (70%) | 64 of 80 (80%) | 8 of 24 | 0 |
+| `granite4:tiny-h` | 51 of 80 (64%) | 63 of 80 (79%) | 12 of 29 | 0 |
+
+| Task type | `qwen3.5:4b` | `qwen2.5-coder:7b` | `granite4:tiny-h` |
+|---|---|---|---|
+| Write a function | 75% to 80% | stays at 55% | stays at 75% |
+| Fix a bug | 75% to 100% | stays at 100% | 75% to 100% |
+| Build a small script | 90% to 100% | stays at 65% | 55% to 85% |
+| Edit across two files | 75% to 85% | 60% to 100% | 50% to 55% |
+
+| Task | Fixed | What happened |
+|---|---|---|
+| `cold_weather` | 10 of 10 | Every one worked on the first fix |
+| `member_discount` | 3 of 3 | Every one worked on the first fix |
+| `quiz_levels` | 6 of 10 | `qwen2.5-coder:7b` fixed all 5, `granite4:tiny-h` 1 of 5 |
+| `word_count` | 6 of 12 | `qwen2.5-coder:7b` fixed none of its 5 |
+| `expenses` and `guessing_game` | 2 of 6 | Both fixes came from `granite4:tiny-h` |
+| `low_stock` | 2 of 10 | `qwen3.5:4b` fixed 2 of 5. The practice tests had no empty list, so that bug stayed hidden |
+| `format_duration` | 1 of 15 | The models saw the error and still got it wrong |
+| `top_scores` | 0 of 4 | The practice tests had no score below zero, so the model never saw an error |
+
 ## What this means for the app
 
-- **Trying again is not enough.** Models mostly fail the same task the same way every time. They need to see the error, which is what the retry mode measures.
+- **Trying again is not enough.** Models mostly fail the same task the same way every time. With error feedback, they fixed 30 of 70 wrong answers and broke none of the right ones.
+- **Three fixes is about right.** 21 of those 30 worked on the first fix, 4 on the second, and 5 on the third.
+- **Models can't fix what the tests don't show.** At least 9 wrong answers passed their practice tests, so the model never heard about the bug. Better checks matter, not only a better model.
+- **Getting stuck takes time.** With `qwen3.5:4b`, an answer that got fixed took about 45 seconds more. One that used all 3 fixes and still failed took nearly 3 minutes.
 - **An agent's word is not proof.** In an earlier test, `granite4:tiny-h` said it had added the `quiz_levels` function when it had not. The Reviewer goes by tests for this reason.
 - **Unusual cases need their own tests.** Empty lists, ties, and numbers below zero caused many of the failures.
 
@@ -50,4 +81,5 @@ Passes out of 5. The other 11 tasks were passed every time by every model.
 
 - 4 tasks per type is a small sample, and 5 runs of one task are not 5 independent results. The 100% for fixing bugs comes down to one task, `cold_weather`.
 - Every model passed every planning task, and the plan check only looks at structure. Coding only is the fairer score.
-- Memory use, tokens per second, and retry results are not included yet.
+- In a real project, the checks come from the Manager and the player instead of these practice tests, so expect smaller gains.
+- Memory use and tokens per second are not included yet.

@@ -140,7 +140,7 @@ Agents may share the same AI model with different instructions. The Secretary sa
 **R6. Quests and rewards**
 - [ ] Ships with 3 guided quests, each ending in a working project
 - [ ] Every quest has at least one user step: predict output, fix a planted bug, or explain a change
-- [ ] Quest tests cover empty and unusual cases. In the retry trial, one answer passed its practice tests but still had a bug when the list was empty
+- [ ] Quest tests cover empty and unusual cases. In the benchmark, at least 9 wrong answers passed their practice tests, mostly because of an empty list or a score below zero
 - [ ] XP is awarded only when tests pass and the user step is complete
 - [ ] Repeating a completed quest gives no additional XP
 
@@ -255,7 +255,7 @@ This is built first because the report card, quests, and model choice depend on 
 
 These thresholds are starting assumptions, not industry standards.
 
-**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. See the [full results](benchmark/RESULTS.md). The retry scores and the 3D speed test in R12 are still to come.
+**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. When `qwen3.5:4b` could see its errors and try up to 3 fixes, its coding score rose from 79% to 91%. See the [full results](benchmark/RESULTS.md). The 3D speed test in R12 is still to come.
 
 ## 10. Phases
 
