@@ -1,218 +1,471 @@
-import * as THREE from "three";
-import { SIZE, DESKS, buildWorld } from "./world.js";
-import { Person, STAFF, makeAgent } from "./people.js";
-import { runSpeedTest } from "./speedtest.js";
+// Input, the two camera views, conversations, and the office computer.
+import * as T from 'three';
+import { golden } from './golden.js';
+import { AGENTS, PLANTS, ROADMAP, SOLID, V, buildOffice } from './kit.js';
+import { Post, film } from './post.js';
+import { runSpeedTest } from './speedtest.js';
 
 const $ = (id) => document.getElementById(id);
-const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const canvas = $("view");
+const canvas = $('view');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DESK = { x: 7.6, z: -5.95 }; // the chair at the player's own computer
+const ALWAYS_HERE = 6;
+const EYE = 1.6;
+const { clamp } = T.MathUtils;
 
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 } catch (error) {
-  $("problem").textContent = "This browser could not start 3D graphics. Try Chrome or Edge, and check that hardware acceleration is on.";
-  $("problem").hidden = false;
+  $('load').textContent = 'This browser could not start 3D graphics. Try Chrome or Edge, and check that hardware acceleration is on.';
   throw error;
 }
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.autoClear = false;
+renderer.setPixelRatio(1);
 
-const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
-const world = buildWorld(scene);
-const player = new Person({ at: [1.6, 7], shirt: "#ffc93c", look: 5, turn: Math.PI, state: "" });
-const staff = STAFF.map((details) => new Person(details));
-const agents = [];
-scene.add(player.group, ...staff.map((person) => person.group));
+const post = new Post(renderer);
+const scene = new T.Scene();
+const cam = new T.PerspectiveCamera(golden.cam.fov, 1, 0.1, 90);
+const keys = new Set();
+const pos = V(0, 0, 5.4);
+const camPos = V(0, 0, 0);
+const look = V(0, 0, 0);
+const tmp = V(0, 0, 0);
+const drawing = { paused: false, light: false, frames: 0 };
+const graphics = { choice: 'auto', light: false, scale: 1 };
 
-function addAgent() {
-  if (agents.length === DESKS.length) return;
-  const agent = makeAgent(agents.length);
-  agents.push(agent);
-  scene.add(agent.group);
+let kit;
+let firstPerson = false;
+let yaw = golden.cam.yaw;
+let pitch = golden.cam.pitch;
+let otherPitch = 0.04; // the up and down angle to restore when the view changes back
+let zoom = 1;
+let face = Math.PI;
+let stride = 0;
+let speed = 0;
+let goal = null;
+let near = null; // an agent's number, 'desk', or null
+let talk = null;
+let team = ALWAYS_HERE;
+let testing = false;
+let snap = true;
+let time = 0;
+
+/* ---------- panels ---------- */
+
+function el(tag, text, props = {}) {
+  return Object.assign(document.createElement(tag), { textContent: text, ...props });
+}
+
+const tags = AGENTS.map((agent, i) => {
+  const tag = el('button', '', { className: 'tag', tabIndex: -1, onclick: () => open(i) });
+  tag.append(el('span', agent.name), el('small', 'Not connected'));
+  $('tags').append(tag);
+  return tag;
+});
+$('road').append(...ROADMAP.map(([name, state]) => {
+  const row = el('li', '');
+  row.append(el('span', name), el('span', state));
+  return row;
+}));
+
+function showTeam() {
+  $('team').replaceChildren(...AGENTS.slice(0, team).map((agent, i) => {
+    const row = el('li', '');
+    row.append(el('button', agent.name, { onclick: () => open(i) }), el('span', 'Not connected'));
+    return row;
+  }));
+  const seats = AGENTS.length - ALWAYS_HERE + 3;
+  $('hire').disabled = team === AGENTS.length;
+  $('hire').textContent = $('hire').disabled ? `All ${seats} desks are full` : `Add an agent (${team - ALWAYS_HERE + 3} of ${seats} desks)`;
+}
+
+function setTeam(count) {
+  team = Math.min(count, AGENTS.length);
+  kit.agents.forEach((agent, i) => (agent.g.visible = i < team));
+  renderer.shadowMap.needsUpdate = true;
   showTeam();
 }
 
-// Furniture never moves, so its shadows are drawn once.
-renderer.shadowMap.autoUpdate = false;
-renderer.shadowMap.needsUpdate = true;
-
-const keys = new Set();
-const view = { turn: 0, tilt: 0.42, distance: 8.5 };
-const focus = new THREE.Vector3(1.6, 1.3, 7);
-const drawing = { paused: false, light: false, frames: 0 };
-let near = null, reach = 1;
-
-function setDetail(light) {
-  drawing.light = light;
-  renderer.setPixelRatio(light ? 0.75 : Math.min(devicePixelRatio, 1.5));
-  resize();
+function closeAll() {
+  talk = null;
+  $('say').hidden = $('comp').hidden = true;
 }
 
-function resize() {
-  renderer.setSize(innerWidth, innerHeight, false);
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-}
-
-const isBlocked = (x, z, r = 0.32) =>
-  Math.abs(x) > SIZE.x - r || Math.abs(z) > SIZE.z - r ||
-  world.blocks.some((b) => x > b.x0 - r && x < b.x1 + r && z > b.z0 - r && z < b.z1 + r) ||
-  staff.some(({ group }) => Math.hypot(group.position.x - x, group.position.z - z) < r + 0.3);
-
-function walk(seconds) {
-  const down = (...names) => names.some((name) => keys.has(name));
-  const side = down("KeyD", "ArrowRight") - down("KeyA", "ArrowLeft");
-  const ahead = down("KeyW", "ArrowUp") - down("KeyS", "ArrowDown");
-  if (!side && !ahead) return 0;
-  const speed = down("ShiftLeft", "ShiftRight") ? 6.5 : 3.6;
-  const heading = view.turn + Math.atan2(side, -ahead);
-  const step = speed * seconds;
-  const { position, rotation } = player.group;
-  const x = position.x + Math.sin(heading) * step, z = position.z + Math.cos(heading) * step;
-  if (!isBlocked(x, position.z)) position.x = x;
-  if (!isBlocked(position.x, z)) position.z = z;
-  const turn = Math.atan2(Math.sin(heading - rotation.y), Math.cos(heading - rotation.y));
-  rotation.y += turn * Math.min(1, seconds * 14);
-  return speed;
-}
-
-function findNear() {
-  const { x, z } = player.group.position;
-  const spots = [...staff, ...agents].map((person) => ({ person, x: person.group.position.x, z: person.group.position.z + 0.8, reach: 1.9 }));
-  spots.push({ computer: true, x: 10.3, z: -5.6, reach: 1.8 });
-  near = spots.map((spot) => ({ ...spot, gap: Math.hypot(spot.x - x, spot.z - z) })).filter((spot) => spot.gap < spot.reach).sort((a, b) => a.gap - b.gap)[0] ?? null;
-  const text = near && (near.computer ? "Press E to use your computer" : `Press E to talk to ${near.person.name.startsWith("Agent") ? "" : "the "}${near.person.name}`);
-  const prompt = $("prompt");
-  prompt.hidden = !text || !$("talk").hidden || !$("test").hidden;
-  if (text && prompt.textContent !== text) prompt.textContent = text;
-}
-
-let last = 0, clock = 0;
-function frame(now) {
-  requestAnimationFrame(frame);
-  if (drawing.paused || !$("computer").hidden) { last = now; return; }
-  if (drawing.light && now - last < 48) return;
-  const seconds = Math.min((now - last) / 1000, 0.1);
-  last = now;
-  clock += seconds;
-  const speed = $("talk").hidden ? walk(seconds) : 0;
-  player.animate(clock, speed);
-  for (const person of [...staff, ...agents]) person.animate(calm || drawing.light ? 0 : clock);
-  if (!calm && !drawing.light) world.animate(clock);
-  focus.lerp(new THREE.Vector3(player.group.position.x, 1.3, player.group.position.z), calm ? 1 : Math.min(1, seconds * 8));
-  // Inside the player's office, move in closer and hide any glass wall in front of the camera.
-  const inside = player.group.position.x > 6.6 && player.group.position.z < -0.3;
-  reach += ((inside ? 0.7 : 1) - reach) * (calm ? 1 : Math.min(1, seconds * 5));
-  const distance = view.distance * reach, flat = Math.cos(view.tilt) * distance;
-  camera.position.set(focus.x + Math.sin(view.turn) * flat, focus.y + Math.sin(view.tilt) * distance, focus.z + Math.cos(view.turn) * flat);
-  camera.lookAt(focus);
-  world.sideWall.visible = !(inside && camera.position.x < 6.7);
-  world.frontWall.visible = !(inside && camera.position.z > -0.35);
-  findNear();
-  renderer.render(scene, camera);
-  drawing.frames++;
-}
-
-let counted = 0, countedAt = 0;
-setInterval(() => {
-  const now = performance.now(), frames = drawing.frames - counted, seconds = (now - countedAt) / 1000;
-  counted = drawing.frames; countedAt = now;
-  $("fps").textContent = frames ? `${Math.round(frames / seconds)} frames/sec` : "Drawing paused";
-}, 1000);
-
-function talkTo(person) {
-  $("who").textContent = person.name;
-  $("job").textContent = person.job;
-  $("says").textContent = person.says;
-  $("talk").hidden = false;
-  $("leave").focus();
-}
-
-function showTeam() {
-  $("team").replaceChildren(...[...staff, ...agents].map((person) => {
-    const row = document.createElement("li"), dot = document.createElement("i"), name = document.createElement("b"), job = document.createElement("span"), state = document.createElement("span");
-    dot.style.background = person.shirt;
-    name.textContent = person.name; job.textContent = person.job; state.textContent = person.state; state.style.flex = "none";
-    row.append(dot, name, job, state);
-    return row;
-  }));
-  $("hire").disabled = agents.length === DESKS.length;
-  $("hire").textContent = $("hire").disabled ? "All 7 desks are full" : `Add an agent (${agents.length} of 7 desks)`;
+function open(i) {
+  if (testing) return;
+  closeAll();
+  document.exitPointerLock();
+  keys.clear();
+  talk = i;
+  goal = null;
+  const agent = AGENTS[i];
+  $('say').hidden = false;
+  $('who').textContent = agent.name;
+  $('line').textContent = agent.say;
+  $('ask').replaceChildren(
+    ...agent.q.map(([question, answer]) => el('button', question, { onclick: () => ($('line').textContent = answer) })),
+    el('button', 'Goodbye', { onclick: closeAll }),
+  );
 }
 
 async function ask(path, body = {}) {
-  const response = await fetch(path, { method: "POST", headers: { "X-Token": location.hash.slice(1) }, body: JSON.stringify(body) });
+  const response = await fetch(path, { method: 'POST', headers: { 'X-Token': location.hash.slice(1) }, body: JSON.stringify(body) });
   const answer = await response.json();
   if (!response.ok) throw new Error(answer.error);
   return answer;
 }
 
 async function openComputer() {
-  if (!$("test").hidden) return;
-  keys.clear();
-  $("talk").hidden = true;
-  $("prompt").hidden = true;
-  showTeam();
-  $("computer").hidden = false;
-  $("shut").focus({ preventScroll: true });
-  const menu = $("model");
-  try {
-    const { models } = await ask("/api/models");
-    const chosen = menu.value || "qwen3.5:4b";
-    menu.replaceChildren(...models.map((name) => new Option(name, name, false, name === chosen)));
-    if (!models.length) menu.add(new Option("No models downloaded", ""));
-  } catch (error) {
-    menu.replaceChildren(new Option(error.message, ""));
-  }
-  $("start").disabled = !menu.value;
-}
-
-function closeAll() {
-  $("computer").hidden = $("talk").hidden = true;
-  canvas.focus();
-}
-
-addEventListener("keydown", (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.code === "Escape") closeAll();
-  else if (event.code === "KeyC") $("computer").hidden ? openComputer() : closeAll();
-  else if (event.code === "KeyE" && near && $("talk").hidden && $("computer").hidden && $("test").hidden) near.computer ? openComputer() : talkTo(near.person);
-  else if ($("computer").hidden) {
-    keys.add(event.code);
-    if (event.code.startsWith("Arrow")) event.preventDefault();
-  }
-});
-addEventListener("keyup", (event) => keys.delete(event.code));
-addEventListener("blur", () => keys.clear());
-addEventListener("resize", resize);
-canvas.addEventListener("pointerdown", (event) => canvas.setPointerCapture(event.pointerId));
-canvas.addEventListener("pointermove", (event) => {
-  if (!event.buttons) return;
-  view.turn -= event.movementX * 0.005;
-  view.tilt = THREE.MathUtils.clamp(view.tilt + event.movementY * 0.004, 0.12, 1.3);
-});
-canvas.addEventListener("wheel", (event) => { view.distance = THREE.MathUtils.clamp(view.distance + event.deltaY * 0.008, 3.5, 20); }, { passive: true });
-$("open").onclick = openComputer;
-$("shut").onclick = $("leave").onclick = closeAll;
-$("hire").onclick = addAgent;
-
-$("start").onclick = async () => {
-  const model = $("model").value;
+  if (testing) return;
   closeAll();
-  $("prompt").hidden = true;
-  while (agents.length < DESKS.length) addAgent();
-  $("test").hidden = false;
-  await runSpeedTest({ model, drawing, setDetail, ask, worker: agents[0], size: () => `${canvas.width} x ${canvas.height}`, graphics: graphicsName() });
+  document.exitPointerLock();
+  keys.clear();
+  showTeam();
+  $('comp').hidden = false;
+  const menu = $('model');
+  try {
+    const { models } = await ask('/api/models');
+    const chosen = menu.value || 'qwen3.5:4b';
+    menu.replaceChildren(...models.map((name) => new Option(name, name, false, name === chosen)));
+    if (!models.length) menu.add(new Option('No models downloaded', ''));
+  } catch (error) {
+    menu.replaceChildren(new Option(error.message, ''));
+  }
+  $('start').disabled = !menu.value;
+}
+
+const toggleComputer = () => ($('comp').hidden ? openComputer() : closeAll());
+const use = () => (near === 'desk' ? openComputer() : near !== null && open(near));
+
+function setView(first) {
+  if (first === firstPerson) return;
+  firstPerson = first;
+  [pitch, otherPitch] = [otherPitch, pitch];
+  if (first) yaw = face + Math.PI;
+  else document.exitPointerLock();
+  snap = true;
+  renderer.shadowMap.needsUpdate = true;
+  $('b-view').textContent = first ? 'Third person' : 'First person';
+  if (first) $('hint').textContent = 'Click to look around with the mouse. Press Esc to free it, or V to go back.';
+  $('hint').hidden = !first;
+}
+
+/* ---------- graphics quality ---------- */
+
+function setQuality(choice) {
+  Object.assign(graphics, { choice, light: choice === 'light', scale: choice === 'light' ? 0.85 : 1 });
+  $('quality').value = choice;
+  localStorage.setItem('quality', choice);
+}
+
+// Automatic lowers the resolution first, then drops the costly effects.
+let slow = 0;
+function adjust(seconds) {
+  if (graphics.choice !== 'auto' || testing || seconds > 0.5 || drawing.frames < 20) return;
+  slow += (seconds - slow) * 0.06;
+  if (slow < 0.034) return;
+  if (graphics.scale > 0.6) graphics.scale -= 0.15;
+  else if (!graphics.light) Object.assign(graphics, { light: true, scale: 0.85 });
+  slow = 0.02;
+}
+
+let W = 1, H = 1;
+function resize() {
+  const ratio = Math.min(devicePixelRatio || 1, 2) * (drawing.light ? Math.min(graphics.scale, 0.75) : graphics.scale);
+  W = Math.max(2, Math.round(canvas.clientWidth * ratio));
+  H = Math.max(2, Math.round(canvas.clientHeight * ratio));
+  if (canvas.width === W && canvas.height === H) return;
+  renderer.setSize(W, H, false);
+  post.size = { width: W, height: H };
+}
+
+/* ---------- input ---------- */
+
+addEventListener('keydown', (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.target.closest('select')) return;
+  const { code } = event;
+  if (/^Arrow/.test(code) && !$('comp').contains(event.target)) event.preventDefault();
+  keys.add(code);
+  if (event.repeat) return;
+  if (code === 'KeyE') talk !== null ? closeAll() : use();
+  else if (code === 'KeyC') toggleComputer();
+  else if (code === 'KeyV') setView(!firstPerson);
+  else if (code === 'Escape') closeAll();
+});
+addEventListener('keyup', (event) => keys.delete(event.code));
+addEventListener('blur', () => keys.clear());
+document.addEventListener('pointerlockchange', () => document.pointerLockElement && ($('hint').hidden = true));
+
+let drag = null;
+function turnView(dx, dy, rate) {
+  yaw -= dx * rate;
+  pitch = firstPerson ? clamp(pitch + dy * rate, -1.2, 1.2) : clamp(pitch + dy * rate * 0.75, -0.12, 0.75);
+}
+canvas.onpointerdown = (event) => {
+  if (document.pointerLockElement) return;
+  drag = { x: event.clientX, y: event.clientY, moved: 0 };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.focus();
+};
+canvas.onpointermove = (event) => {
+  if (document.pointerLockElement) return turnView(event.movementX, event.movementY, 0.0024);
+  if (!drag) return;
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  Object.assign(drag, { x: event.clientX, y: event.clientY, moved: drag.moved + Math.abs(dx) + Math.abs(dy) });
+  if (drag.moved >= 6) turnView(dx, dy, 0.0055);
+};
+canvas.onpointerup = (event) => {
+  if (document.pointerLockElement) return use();
+  const click = drag && drag.moved < 6;
+  drag = null;
+  if (!click) return;
+  if (firstPerson && event.pointerType === 'mouse') {
+    closeAll();
+    // The browser can refuse, for example right after Escape. Dragging still works then.
+    Promise.resolve(canvas.requestPointerLock()).catch(() => {});
+    return;
+  }
+  const box = canvas.getBoundingClientRect(), ray = new T.Raycaster();
+  ray.setFromCamera(new T.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, 1 - ((event.clientY - box.top) / box.height) * 2), cam);
+  const spot = ray.ray.intersectPlane(new T.Plane(V(0, 1, 0), 0), V(0, 0, 0));
+  if (!spot || Math.abs(spot.x) > 10 || spot.z < -8 || spot.z > golden.front) return;
+  closeAll();
+  goal = { x: spot.x, z: spot.z, stuck: 0 };
+};
+canvas.onpointercancel = () => (drag = null);
+canvas.addEventListener('wheel', (event) => {
+  event.preventDefault();
+  if (!firstPerson) zoom = clamp(zoom * Math.exp(event.deltaY * 0.001), 0.45, 1.5);
+}, { passive: false });
+
+$('b-view').onclick = () => setView(!firstPerson);
+$('b-comp').onclick = toggleComputer;
+$('shut').onclick = closeAll;
+$('prompt').onclick = use;
+$('hire').onclick = () => setTeam(team + 1);
+$('quality').onchange = () => setQuality($('quality').value);
+
+$('start').onclick = async () => {
+  const model = $('model').value;
+  closeAll();
+  setTeam(AGENTS.length);
+  testing = true;
+  $('test').hidden = false;
+  await runSpeedTest({
+    model, drawing, ask,
+    setDetail: (light) => (drawing.light = light),
+    setWorking: (on) => (tags[0].querySelector('small').textContent = on ? 'Working' : 'Not connected'),
+    size: () => `${canvas.width} x ${canvas.height}, ${graphics.light ? 'light' : 'full'} effects, ${firstPerson ? 'first' : 'third'} person`,
+    graphics: graphicsName(),
+  });
+  testing = false;
 };
 
 function graphicsName() {
-  const gl = renderer.getContext(), info = gl.getExtension("WEBGL_debug_renderer_info");
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
   return gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
 }
 
-for (let i = 0; i < 3; i++) addAgent();
-setDetail(false);
-requestAnimationFrame(frame);
-window.office = { player, agents, staff, view, drawing, renderer, world, isBlocked };
+/* ---------- movement ---------- */
+
+function isBlocked(x, z, r = 0.3) {
+  if (Math.abs(x) > 9.55 || z < -7.5 || z > golden.front - 0.6) return true;
+  return SOLID.some(([cx, cz, w, d]) => Math.hypot(Math.max(Math.abs(x - cx) - w, 0), Math.max(Math.abs(z - cz) - d, 0)) < r);
+}
+const ease = (from, to, amount) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * amount;
+
+function walk(dt) {
+  const down = (...codes) => codes.some((code) => keys.has(code));
+  const ahead = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown');
+  const side = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft');
+  const running = down('ShiftLeft', 'ShiftRight');
+  let dx = 0, dz = 0;
+  if (ahead || side) {
+    if (talk !== null) closeAll();
+    goal = null;
+    if (!firstPerson) $('hint').hidden = true;
+    const length = Math.hypot(ahead, side);
+    dx = (-Math.sin(yaw) * ahead + Math.cos(yaw) * side) / length;
+    dz = (-Math.cos(yaw) * ahead - Math.sin(yaw) * side) / length;
+  } else if (goal) {
+    const length = Math.hypot(goal.x - pos.x, goal.z - pos.z);
+    if (length < 0.12) goal = null;
+    else [dx, dz] = [(goal.x - pos.x) / length, (goal.z - pos.z) / length];
+  }
+  const target = dx || dz ? (running ? 5.4 : 2.9) : 0;
+  speed += (target - speed) * Math.min(1, dt * 12);
+  if (target) {
+    face = ease(face, Math.atan2(dx, dz), Math.min(1, dt * 11));
+    const x = pos.x + dx * target * dt, z = pos.z + dz * target * dt;
+    let moved = 0;
+    if (!isBlocked(x, pos.z)) { pos.x = x; moved += Math.abs(dx); }
+    if (!isBlocked(pos.x, z)) { pos.z = z; moved += Math.abs(dz); }
+    if (goal && moved < 0.4 && ++goal.stuck > 25) goal = null;
+    stride += dt * (running ? 12 : 8.4);
+  }
+  if (firstPerson) face = yaw + Math.PI;
+  return running;
+}
+
+function animate(dt, running) {
+  const quiet = calm || drawing.light, now = quiet ? 0 : time;
+  const player = kit.player, amount = Math.min(1, speed / 2.9), swing = Math.sin(stride) * amount;
+  player.g.position.copy(pos);
+  player.g.rotation.y = face;
+  player.legs[0].rotation.x = swing * 0.62;
+  player.legs[1].rotation.x = -swing * 0.62;
+  player.arms[0].rotation.x = -swing * 0.7;
+  player.arms[1].rotation.x = swing * 0.7;
+  player.knees[0].rotation.x = Math.max(0, Math.cos(stride)) * amount * 0.95;
+  player.knees[1].rotation.x = Math.max(0, -Math.cos(stride)) * amount * 0.95;
+  player.body.rotation.x = amount * 0.05 * (running ? 2.4 : 1);
+  player.body.position.y = Math.abs(Math.cos(stride)) * amount * 0.03 + Math.sin(now * 1.8) * 0.004;
+  kit.agents.slice(0, team).forEach((person, i) => {
+    const agent = AGENTS[i], talking = talk === i, close = talking || Math.hypot(pos.x - agent.x, pos.z - agent.z) < 3;
+    const want = close ? Math.atan2(pos.x - agent.x, pos.z - agent.z) - agent.rot : Math.sin(now * 0.4 + i * 2) * 0.18;
+    person.head.rotation.y += (clamp(Math.atan2(Math.sin(want), Math.cos(want)), -1.05, 1.05) - person.head.rotation.y) * Math.min(1, dt * 5);
+    person.head.rotation.x = talking ? Math.sin(now * 5) * 0.06 : close ? -0.03 : 0.14 + Math.sin(now * 0.7 + i) * 0.03;
+    const typing = Math.sin(now * 0.8 + i * 1.7) > -0.3 ? 0.05 : 0;
+    person.arms.forEach((arm, n) => {
+      const move = talking ? Math.sin(now * 2.2 + n * 2) * 0.22 - 0.15 : close ? 0 : Math.sin(now * 15 + n * 2.6 + i) * typing;
+      arm.rotation.x = -0.75 + (quiet ? 0 : move);
+    });
+  });
+  if (!quiet) kit.ticks.forEach((tick) => tick(now));
+}
+
+function findNear() {
+  const spots = AGENTS.slice(0, team).map(({ x, z }, i) => ({ id: i, x, z }));
+  spots.push({ id: 'desk', ...DESK });
+  near = null;
+  let best = 2.7;
+  for (const { id, x, z } of spots) {
+    const dx = x - pos.x, dz = z - pos.z, gap = Math.hypot(dx, dz);
+    // In first person, only what you are facing counts.
+    if (gap >= best || (firstPerson && (-Math.sin(yaw) * dx - Math.cos(yaw) * dz) / gap < 0.5)) continue;
+    best = gap;
+    near = id;
+  }
+}
+
+/* ---------- cameras ---------- */
+
+function aimFirst(dt) {
+  if (talk !== null) {
+    const { x, z } = AGENTS[talk], k = snap ? 1 : 1 - Math.exp(-dt * 7);
+    const dx = x - pos.x, dz = z - pos.z;
+    yaw = ease(yaw, Math.atan2(-dx, -dz), k);
+    pitch += (Math.atan2(EYE - 0.8, Math.hypot(dx, dz)) - pitch) * k;
+  }
+  cam.position.set(pos.x, EYE, pos.z);
+  look.set(pos.x - Math.sin(yaw) * Math.cos(pitch), EYE - Math.sin(pitch), pos.z - Math.cos(yaw) * Math.cos(pitch));
+}
+
+function aimThird(dt) {
+  const { dist, h } = golden.cam, narrow = W / H < 0.8;
+  if (talk !== null) {
+    const agent = AGENTS[talk], k = snap ? 1 : (1 - Math.exp(-dt * 7)) * 0.7;
+    const angle = agent.rot + (agent.id === 'secretary' ? -0.5 : 0.55), gap = narrow ? 2.9 : 2.3;
+    camPos.lerp(tmp.set(agent.x + Math.sin(angle) * gap, 1.7, agent.z + Math.cos(angle) * gap), k);
+    look.lerp(tmp.set(agent.x, narrow ? 0.8 : 0.88, agent.z), k);
+  } else {
+    const k = snap ? 1 : 1 - Math.exp(-dt * 14), shoulder = canvas.clientWidth > 620 ? 0.5 : 0;
+    const x = pos.x + Math.cos(yaw) * shoulder, z = pos.z - Math.sin(yaw) * shoulder;
+    const dx = Math.sin(yaw) * Math.cos(pitch), dz = Math.cos(yaw) * Math.cos(pitch);
+    let gap = dist * zoom * (narrow ? 1.12 : 1);
+    for (let n = 0; n < 24 && (Math.abs(x + dx * gap) > 9.6 || z + dz * gap > golden.front - 0.4 || z + dz * gap < -7.6); n++) gap *= 0.93;
+    camPos.lerp(tmp.set(x + dx * gap, clamp(h + Math.sin(pitch) * gap, 0.35, 3.3), z + dz * gap), k);
+    look.lerp(tmp.set(x, h - 0.1, z), k);
+  }
+  cam.position.copy(camPos);
+}
+
+function aim(dt) {
+  if (firstPerson) aimFirst(dt);
+  else aimThird(dt);
+  cam.lookAt(look);
+  cam.fov = firstPerson ? 62 : golden.cam.fov;
+  cam.aspect = W / H;
+  cam.updateProjectionMatrix();
+  cam.updateMatrixWorld();
+  snap = false;
+  kit.player.g.visible = !firstPerson && talk === null && camPos.distanceTo(tmp.set(pos.x, 1.4, pos.z)) > 0.9;
+  // Hide a plant that stands between the camera and the player.
+  const ax = cam.position.x, az = cam.position.z, bx = look.x - ax, bz = look.z - az, length = bx * bx + bz * bz || 1;
+  for (const mesh of kit.plants) {
+    const [x, z] = PLANTS[mesh.userData.pid], u = clamp(((x - ax) * bx + (z - az) * bz) / length, 0, 0.9);
+    mesh.visible = firstPerson || Math.hypot(ax + bx * u - x, az + bz * u - z) >= 0.95;
+  }
+}
+
+function overlay() {
+  const w = canvas.clientWidth, h = canvas.clientHeight, free = talk === null && $('comp').hidden;
+  tags.forEach((tag, i) => {
+    const { x, z } = AGENTS[i], gap = cam.position.distanceTo(tmp.set(x, 1.62, z));
+    tmp.project(cam);
+    const show = free && i < team && gap < 12 && tmp.z < 1 && Math.abs(tmp.x) < 1.05 && tmp.y < 0.93 && tmp.y > -0.8;
+    tag.style.visibility = show ? 'visible' : 'hidden';
+    if (!show) return;
+    const px = (((tmp.x + 1) / 2) * w).toFixed(1), py = (((1 - tmp.y) / 2) * h).toFixed(1);
+    tag.style.transform = `translate(${px}px,${py}px) translate(-50%,-100%) scale(${clamp(8 / gap, 0.66, 1.05).toFixed(2)})`;
+    tag.style.zIndex = 1000 - Math.round(gap);
+    tag.classList.toggle('near', near === i);
+  });
+  const prompt = $('prompt');
+  prompt.hidden = near === null || !free || testing;
+  if (prompt.hidden) return;
+  const text = near === 'desk' ? 'Use your computer' : `Talk to ${near < ALWAYS_HERE ? 'the ' : ''}${AGENTS[near].name}`;
+  if (prompt.lastChild.textContent !== text) prompt.lastChild.textContent = text;
+}
+
+/* ---------- loop ---------- */
+
+let last = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const gap = (now - last) / 1000;
+  if (drawing.paused) { last = now; return; }
+  if (drawing.light && gap < 0.048) return;
+  last = now;
+  adjust(gap);
+  draw(Math.min(0.05, gap));
+}
+
+function draw(dt) {
+  time += dt;
+  resize();
+  animate(dt, walk(dt));
+  aim(dt);
+  findNear();
+  // Shadows only change when something moves, so redraw them every frame only while walking.
+  if (speed > 0.05 && !firstPerson ? !drawing.light : drawing.frames % 6 === 0 && !graphics.light && !drawing.light) renderer.shadowMap.needsUpdate = true;
+  post.time = time;
+  scene.updateMatrixWorld(true);
+  film({ post, scene, cam, kit, W, H, light: graphics.light || drawing.light }, golden.post);
+  overlay();
+  drawing.frames++;
+}
+
+let counted = 0;
+setInterval(() => {
+  $('fps').textContent = `Now: ${drawing.frames - counted} frames per second, ${graphics.light ? 'light' : 'full'} effects`;
+  counted = drawing.frames;
+}, 1000);
+
+await document.fonts.load('700 40px Jost');
+scene.background = new T.Color(golden.bg);
+kit = buildOffice(golden, renderer, scene);
+scene.add(kit.root);
+setTeam(ALWAYS_HERE);
+setQuality(localStorage.getItem('quality') ?? 'auto');
+$('load').remove();
+requestAnimationFrame((now) => { last = now; frame(now); });
+
+window.office = {
+  pos, isBlocked, setView, setTeam, setQuality, renderer, scene, drawing, graphics, kit, draw,
+  aim: (to) => { if ('yaw' in to) yaw = to.yaw; if ('pitch' in to) pitch = to.pitch; if ('face' in to) face = to.face; snap = true; },
+};

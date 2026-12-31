@@ -68,7 +68,7 @@ Take a beginner from zero to **building real, working projects with AI agents th
 
 ## 6. The office
 
-A bright, colorful, AI-themed tech office with two areas: the main floor and the player's own office.
+A warm, AI-themed tech office at golden hour, with two areas: the main floor and the player's own office.
 
 | Character | Job | What drives it |
 |---|---|---|
@@ -161,6 +161,7 @@ Small models sometimes say they made a change they did not make. In the pilot be
 
 **R9. The office**
 - [ ] The player can walk through the main floor and their own office with the keyboard, and look around with the mouse
+- [ ] One key switches between third person and first person
 - [ ] Walking up to a character or the computer shows a clear prompt to interact
 - [ ] A new agent appears at a free desk when hired
 - [ ] Finished projects appear as objects in the player's office

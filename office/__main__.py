@@ -19,7 +19,7 @@ class Handler(SimpleHTTPRequestHandler):
     # Windows can report .js files as plain text, which browsers refuse to run.
     extensions_map = {
         ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-        ".css": "text/css; charset=utf-8", "": "application/octet-stream",
+        ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", "": "application/octet-stream",
     }
 
     def __init__(self, *args, token: str, **kwargs) -> None:

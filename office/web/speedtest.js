@@ -29,7 +29,7 @@ export function report({ model, size, graphics, idle, alone, light, full }) {
   ].join("\n");
 }
 
-export async function runSpeedTest({ model, drawing, setDetail, ask, worker, size, graphics }) {
+export async function runSpeedTest({ model, drawing, setDetail, ask, setWorking, size, graphics }) {
   let stopped = false, hidden = document.hidden;
   const watch = () => { hidden ||= document.hidden; };
   const step = (text) => { $("step").textContent = text; };
@@ -43,8 +43,8 @@ export async function runSpeedTest({ model, drawing, setDetail, ask, worker, siz
     return { fps: (drawing.frames - from) / ((performance.now() - start) / 1000), answer };
   };
   const generate = async () => {
-    worker.setState("Working");
-    try { return (await ask("/api/speed", { model })).tokens_per_second; } finally { worker.setState("Not connected"); }
+    setWorking(true);
+    try { return (await ask("/api/speed", { model })).tokens_per_second; } finally { setWorking(false); }
   };
   const together = async (light) => {
     drawing.paused = false;

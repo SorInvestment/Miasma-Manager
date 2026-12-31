@@ -32,9 +32,13 @@ class Server(unittest.TestCase):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
 
     def test_files_have_the_right_type(self):
-        for name, kind in (("", "text/html"), ("main.js", "text/javascript"), ("style.css", "text/css")):
+        for name, kind in (("", "text/html"), ("main.js", "text/javascript"), ("style.css", "text/css"), ("vendor/fonts/jost.woff2", "font/woff2")):
             with urllib.request.urlopen(f"{self.address}/{name}") as response:
                 self.assertTrue(response.headers["Content-Type"].startswith(kind), name)
+
+    def test_office_works_offline(self):
+        for path in office.WEB.glob("*.*"):
+            self.assertNotRegex(path.read_text(encoding="utf-8"), r"https?://", path.name)
 
     def test_token_is_required(self):
         with patch.object(office, "call") as call:

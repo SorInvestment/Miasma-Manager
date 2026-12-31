@@ -5,46 +5,59 @@
 <meta name="viewport" content="width=device-width">
 <title>AI office</title>
 <link rel="stylesheet" href="style.css">
-<script type="importmap">{"imports": {"three": "./vendor/three.module.js"}}</script>
+<script type="importmap">{"imports": {"three": "./vendor/three.module.min.js"}}</script>
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="3D office. Everything here is also on the computer, which opens with C."></canvas>
+<canvas id="view" tabindex="0" aria-label="3D office. Walk with W A S D. Everything here is also on the office computer, which opens with C."></canvas>
+<p id="load">Building the office</p>
+<div id="tags"></div>
 <header>
-  <h1>AI office</h1>
-  <p>Early preview. The agents are not connected to real work yet.</p>
+  <h1 class="pan">AI office<small>Early preview. Agents are not connected.</small></h1>
+  <nav>
+    <button class="pan" id="b-view">First person</button>
+    <button class="pan" id="b-comp">Computer</button>
+  </nav>
 </header>
-<output id="fps" aria-label="Frames per second"></output>
-<p id="prompt" hidden></p>
-<footer id="keys">
-  <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
-  <span><kbd>Shift</kbd> run</span>
-  <span>Drag to look</span>
-  <span><kbd>E</kbd> talk</span>
-  <button id="open"><kbd>C</kbd> computer</button>
-</footer>
-<section id="talk" role="dialog" aria-labelledby="who" hidden>
-  <h2 id="who"></h2>
-  <p id="job"></p>
-  <p id="says"></p>
-  <button id="leave">Close</button>
-</section>
-<section id="computer" role="dialog" aria-labelledby="desk" hidden>
-  <h2 id="desk">Office computer</h2>
-  <h3>Team</h3>
-  <ul id="team"></ul>
-  <button id="hire">Add an agent</button>
-  <h3>Speed test</h3>
-  <p>Checks whether this computer can draw the office while an AI model is writing. It takes a few minutes. Don't run it at the same time as the benchmark.</p>
-  <div class="row"><label for="model">Model</label><select id="model"></select><button id="start">Start test</button></div>
-  <button id="shut">Back to the office</button>
-</section>
-<section id="test" aria-live="polite" hidden>
-  <h2>Speed test</h2>
-  <p id="step"></p>
-  <pre id="results" hidden></pre>
-  <div class="row"><button id="copy" hidden>Copy results</button><button id="done">Stop</button></div>
-</section>
-<p id="problem" hidden></p>
+<div id="low">
+  <p id="hint" class="pan"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>V</kbd> change view. Drag to look around.</p>
+  <button id="prompt" class="pan" hidden><kbd>E</kbd><span></span></button>
+  <section id="say" class="pan" aria-live="polite" hidden>
+    <h2 id="who"></h2>
+    <p id="line"></p>
+    <div id="ask"></div>
+    <small>Sample dialogue</small>
+  </section>
+  <section id="test" class="pan" aria-live="polite" hidden>
+    <h2>Speed test</h2>
+    <p id="step"></p>
+    <pre id="results" hidden></pre>
+    <div class="row"><button id="copy" hidden>Copy results</button><button id="done">Stop</button></div>
+  </section>
+</div>
+<aside id="comp" class="pan" aria-label="Office computer" hidden>
+  <button class="x" id="shut" aria-label="Close">×</button>
+  <div class="in">
+    <h2>Office computer</h2>
+    <h3>Roadmap</h3>
+    <ul id="road"></ul>
+    <h3>Team</h3>
+    <ul id="team"></ul>
+    <button id="hire"></button>
+    <h3>Graphics</h3>
+    <div class="row">
+      <label for="quality">Quality</label>
+      <select id="quality">
+        <option value="auto">Automatic</option>
+        <option value="full">Full effects</option>
+        <option value="light">Light effects</option>
+      </select>
+    </div>
+    <p id="fps"></p>
+    <h3>Speed test</h3>
+    <p>Checks whether this computer can draw the office while an AI model is writing. It takes a few minutes. Don't run it at the same time as the benchmark.</p>
+    <div class="row"><label for="model">Model</label><select id="model"></select><button id="start" disabled>Start test</button></div>
+  </div>
+</aside>
 <script type="module" src="main.js"></script>
 </body>
 </html>

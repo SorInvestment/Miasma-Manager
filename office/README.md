@@ -16,6 +16,18 @@ python -m office
 
 Your browser opens the office. Press Ctrl+C in the terminal to close it.
 
+## Controls
+
+| Key | What it does |
+|---|---|
+| `W` `A` `S` `D` or arrow keys | Walk (hold `Shift` to run) |
+| `V` | Switch between third person and first person |
+| Mouse | Drag to look around. In first person, click once to look freely, and press `Esc` to stop |
+| `E` | Talk to someone, or use your computer |
+| `C` | Open the office computer from anywhere |
+
+If the office feels slow, open the office computer and set the quality to **Light effects**. **Automatic** lowers the quality by itself when it needs to.
+
 ## Run the speed test
 
 1. Make sure Ollama is open and the benchmark is **not** running.
@@ -30,7 +42,7 @@ Your browser opens the office. Press Ctrl+C in the terminal to close it.
 
 The test measures the AI alone at the start and again at the end. If those two differ by more than 10%, the result is marked unclear.
 
-The light office draws fewer frames at a lower resolution and pauses background movement.
+The light office draws fewer frames at a lower resolution, skips floor reflections and contact shading, and pauses background movement.
 
 ## Tests
 
@@ -39,4 +51,4 @@ python -m unittest office.test_office
 node --test office/speedtest.test.mjs
 ```
 
-[Three.js](https://threejs.org) is included in `web/vendor/` under its MIT license.
+The office works offline. [Three.js](https://threejs.org) (MIT license) and the [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License) are included in `web/vendor/`.
