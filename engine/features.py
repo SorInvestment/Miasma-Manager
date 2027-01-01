@@ -269,12 +269,15 @@ def update_check(before: dict[str, str], form: list[dict]) -> dict:
     return {"kind": "update", "before": one_file(before), "form": form}
 
 
-def missing(result: dict, expected: str) -> dict:
+def missing(result: dict, check: dict) -> dict:
     """Code that uses something that isn't there often causes no error. It only shows words that no person would write."""
     found = NOTHING_THERE.search(result["screen"])
-    if result["problem"] or result["errors"] or not found or found[0] in expected:
+    if result["problem"] or result["errors"] or not found or found[0] in check.get("words", ""):
         return result
-    return result | {"errors": [f'The page shows "{found[0]}". Its code uses something that is not there, such as a field that an older entry does not have.']}
+    why = "Its code uses something that is not there."
+    if check["kind"] == "update":
+        why = "Entries from before this change don't have the new field. Find the place that shows it, and show nothing if it is missing, as in ${entry.size ?? ''}."
+    return result | {"errors": [f'The page shows "{found[0]}". {why}']}
 
 
 def can_repeat(files: dict[str, str], check: dict) -> bool:
@@ -294,7 +297,7 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
         return [{**check, "problem": problem, "now": None, "used": [], "screen": "", "name": describe_feature(check)} for check in checks]
     page, results, stuck = one_file(files), [], 0
     for result in use_anywhere([{"page": page, **use_for(check)} for check in checks]):
-        results.append(missing(result, checks[len(results)].get("words", "")))
+        results.append(missing(result, checks[len(results)]))
         stuck = stuck + 1 if result.get("stopped") else 0
         if stuck == 2:  # Each time takes a while, and the others would get stuck too.
             break

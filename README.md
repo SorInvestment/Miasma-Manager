@@ -12,7 +12,7 @@ A 3D office where a small team of AI agents helps you build real Python programs
 2. **The agents build it.** They work one step at a time. Every change is run against real checks, and failed work goes back with the error, up to 3 times.
 3. **You decide.** You see the exact change and the test results, and you can try the program yourself. Then you accept the change, or say what is wrong. You can undo what you accepted.
 
-You end up with a normal Python project with Git history, and it runs without this app.
+You end up with a normal project with Git history, and it runs without this app. A program is in Python, and a page can be saved as one file that opens with a double-click.
 
 **An agent's words never count as proof.** The list of changes comes from the code itself, and the results come from running it. But sometimes only you can know what is right. If a step changes something that worked before, the app shows you both versions and asks:
 
@@ -63,15 +63,15 @@ The [office guide](office/README.md) explains the controls and how to build some
 | [`benchmark/`](benchmark/README.md) | 20 beginner tasks that measure how well local models do |
 | [`SPEC.md`](SPEC.md) | What version 1 has to do, and what we learned while building it |
 
-236 Python tests and 34 JavaScript tests cover all of it, and they need no AI.
+302 Python tests and 35 JavaScript tests cover all of it, and they need no AI.
 
 ## Where it stands
 
 This is an early preview.
 
 - **No beginner has tested it yet.** That comes next.
-- **It is not a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long.
-- **It builds small programs for the terminal.** Websites and programs with their own windows are not possible yet. They are [planned next](SPEC.md#14-the-next-four-builds).
+- **Python programs are not in a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long. Pages are locked in.
+- **It builds small programs for the terminal, and expense trackers with their own page.** Other websites, games with graphics, and programs with their own windows are not possible yet. They are [planned next](SPEC.md#14-the-next-four-builds).
 - **The AI makes mistakes.** Before it builds a program, it writes a sample of the screen for you to read. In our last check, 2 of 10 samples had a wrong line.
 - **It has run on Windows and Linux.** Nobody has tried it on a Mac.
 

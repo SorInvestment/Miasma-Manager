@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from .agent import read_reply
-from .javascript import blank, definitions, keep_rest, names, outside, rules, selector, split
+from .javascript import blank, definitions, keep_rest, names, never_used, outside, rules, selector, split
 from .project import PAGE
 from .review import compare, false_claims
 
@@ -105,6 +105,14 @@ class Reviewing(unittest.TestCase):
         after = before | {"script.js": SCRIPT.replace("textContent = text;", "textContent = `${text}!`;", 1)}
         self.assertEqual(false_claims("I changed the function `say` in script.js.", before, after), [])
         self.assertEqual(false_claims("I updated showTotals() and added a rule to style.css.", before, after), ["showTotals", "style.css"])
+
+
+class NeverUsed(unittest.TestCase):
+    def test_a_function_that_nothing_calls(self) -> None:
+        page = {"index.html": "<button onclick='go()'>Go</button>", "script.js": "function go() { show(); }\nfunction show() { say(`${money(1)}`); }\nconst money = (n) => n;\nfunction say(text) {}\nfunction showCount() {}\nfind('form').onsubmit = go;\n"}
+        self.assertEqual(never_used(page), ["showCount"])
+        self.assertEqual(never_used(page | {"script.js": page["script.js"] + "showCount();\n"}), [])
+        self.assertEqual(never_used(page | {"script.js": "function open() {"}), [])
 
 
 class Replies(unittest.TestCase):

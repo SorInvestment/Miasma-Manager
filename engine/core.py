@@ -17,6 +17,7 @@ from . import ollama
 from . import pages
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
 from .features import can_repeat, describe_feature, make_check, one_file, page_problem, read_form, remake, update_check
+from .javascript import never_used
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
@@ -494,9 +495,12 @@ class Engine:
         # A new feature can be meant to change what worked before. Only the player knows, so an agent isn't told that it is a mistake. A crash is never meant.
         wrong = [result for result in failed if not (result["earlier"] and result["now"])]
         changes = compare(before, after)
+        problems = put_into_words(wrong)
+        if problems and task["files"] == PAGE:
+            problems += [f"Nothing uses the function {name}, so it never runs. Use it where it has to run, for example in show()." for name in never_used(after) if name not in never_used(before)]
         return {
             "verdict": "failed" if failed else "passed" if own else "not tested",
-            "problems": put_into_words(wrong),
+            "problems": problems,
             "asks": bool(failed) and not wrong,
             "checks": [{key: result[key] for key in ("name", "problem", "earlier", "always", "outdated", "replaced", "screen", "was", "now")} for result in results],
             "changes": {key: changes[key] for key in ("added", "changed", "removed", "other")},

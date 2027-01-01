@@ -347,15 +347,12 @@ Section 14 names the three biggest risks of the next builds.
 - Is 16 GB RAM without a GPU a workable minimum?
 - Which operating system ships first?
 
-**Blocking build 1**
-- Can the target laptop run its browser without a window? `python -m engine.try_browser` tells
-
 **Blocking build 3**
 - Which banks' files should the finance starting point read first?
 
 ## 14. The next four builds
 
-Planned in January 2027. Only the laptop test of build 1 is built so far. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is written and waits for its test on the target laptop. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -418,18 +415,27 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
    | Delete | One is deleted. It must be gone, and the others must stay |
    | Refuse | A wrong value is entered. The page must say something and not add it |
    | Keep | The page is closed and opened again. It must look the same |
-   | Words | The page must show words that the player chose |
+   | Words | The page must show words that the player chose. They can also depend on a limit, such as "Over budget" above 500 |
+   | New field | The form must ask for something new, and the page must show what was entered |
 
-4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, and those of all earlier steps.
+   New field was added while building, because most requests for a tracker need it.
+
+4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, those of all earlier steps, and one that enters things before the change and looks for them after it.
 5. **Saving works in the locked frame.** The page uses the browser's normal `localStorage`, which a locked frame doesn't have. So the office stands in for it and keeps the data in a file in the project folder, outside of Git.
 6. **R5 and R8 stay.** The player still has to allow a project before its code runs, although a locked page can do far less than a terminal program. The warning about changes that were claimed but never made learns to read JavaScript.
 
 **What changes:** new files `engine/page.py`, `engine/page.js`, and `engine/try_browser.py`, which is the laptop test. In the engine, `core.py`, `project.py`, `agent.py`, `manager.py`, and `review.py`. In the office, `team.py`, `__main__.py`, and `web/build.js`. One new database column says what kind a project is, so saved projects keep working.
 
+`engine/pages.py`, `engine/features.py`, and `engine/javascript.py` came on top of that, and so did `engine/try_features.py`, which adds the 5 features on the target laptop.
+
 **Order of work:** the laptop test, the checker with the tracker's starting page, the engine, the Manager, the office, then 5 features on the target laptop.
 
 **Details the tests turned up**
 
+- The model can't judge where a project should run: it was right for 10 of 17 ideas. So a plain word rule suggests the place, and the player decides.
+- The model picked the right kind of check for 12 of 12 features, but the details only for 9. Plain code now reads quoted words, limits, and choices from the request itself.
+- Told only once to send just its changes, the model often sent whole files. With a reminder at the end, a small feature took 26 seconds instead of 208.
+- The first feature that a real model added showed "undefined" for everything entered before it, and all checks passed. So that is checked now.
 - It takes three locks to keep a page in. From a frame that is only marked as locked, 13 of 16 ways to send something out still worked. With rules inside the frame for what the page may load, 3 were left, all by opening another address. A rule on the page around the frame stops those too. The office's own page needs that rule before it can show a project.
 - A browser contacts its maker by itself, even when it only shows a page on this computer. The one for the checks treats every other computer as not found.
 - A frame has no size until the browser has drawn it once. Checks have to wait for that.
@@ -441,14 +447,14 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 
 **Done when**
 
-- [ ] One command on the target laptop says whether its browser can run checks, and if not, why. Nothing else is built before that
+- [x] One command on the target laptop says whether its browser can run checks, and if not, why. Nothing else is built before that. Result in January 2027: everything works in Edge 159
 - [ ] The tracker has a starting page, and its checks catch all 5 planted mistakes: it never saves, deletes nothing, sorts the wrong way, adds up wrong, or accepts -5
 - [ ] A page that only shows the expected words fails, and so does a page that reports success by itself
-- [ ] A page stuck in an endless loop is stopped within 10 seconds, and the next check still runs
+- [x] A page stuck in an endless loop is stopped within 10 seconds, and the next check still runs. On the target laptop, it took 8 seconds
 - [ ] A page can't reach the office, the player's files, or the internet
 - [ ] "That's wrong" makes a check that fails before the fix, without any AI
 - [ ] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures
-- [ ] The report card says "Not measured yet" for browser projects
+- [x] The report card says "Not measured yet" for browser projects
 - [ ] All existing tests pass unchanged
 
 **Left out:** games and drawings (build 3), more than one page, libraries, and data from the internet.

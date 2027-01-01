@@ -23,6 +23,7 @@ Reliable is 80% or higher, Shaky is 50 to 79%, and Not recommended is below 50%.
 | Build a small script | 90%, Reliable | 65%, Shaky | 55%, Shaky |
 | Edit across two files | 75%, Shaky | 60%, Shaky | 50%, Shaky |
 | Turn an idea into a plan | 100%, Reliable | 100%, Reliable | 100%, Reliable |
+| Change a web page | Not measured yet | Not measured yet | Not measured yet |
 
 ## Where they fail
 

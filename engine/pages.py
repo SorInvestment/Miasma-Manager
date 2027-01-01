@@ -72,7 +72,8 @@ TYPES = {"words": "text", "a number": "number", "a date": "date"}
 WHEN = {"the list is empty": "empty", "there are entries in the list": "entries"}
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
-QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]")
+QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
+MOST_WORDS = 8  # More than this describes the page. It is nothing that the page would show.
 
 
 def suits(idea: str) -> bool:
@@ -113,7 +114,9 @@ def find_check(ask: Callable, feature: str, form: list[dict], seed: int, fails: 
             check = make_check(kind, form, **about)
         except Refused:
             check = None
-        if check and fails([check]):
+        if not check or len(about.get("words", "").split()) > MOST_WORDS:
+            continue
+        if fails([check]):
             return [check]
         passes.append(kind)
     return []
@@ -177,7 +180,7 @@ def new_field(name: str, kind: str, choices: list[str], feature: str) -> dict:
 def shown_words(words: str, when: str, feature: str) -> dict:
     """What the feature says itself counts more than the Manager's answer: words in quotes, and a limit."""
     if quoted := QUOTED.findall(feature):
-        words = quoted[0].strip()
+        words = "".join(quoted[0]).strip()
     if limit := LIMIT.search(feature):
         return {"words": words, "when": "total" if TOGETHER.search(feature) else "entry", "limit": limit[1].replace(",", "")}
     # A count such as "5 expenses" is 3 in a check, because it adds three entries.

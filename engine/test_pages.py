@@ -1,17 +1,21 @@
 """Projects for the browser, from the idea to the finished page. The AI's answers are scripted, and the browser is real."""
+import io
 import json
 import sqlite3
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stdout
+from unittest import mock
 
-from . import pages
+from . import __main__ as terminal, pages
 from .agent import task_messages
 from .core import Engine
 from .features import KINDS, describe_feature, make_check, read_form
 from .manager import plan_problems
+from .page import find_browsers
 from .pages import START, START_CHECKS
 from .project import PAGE, SAVED, Refused
 from .test_engine import PLAN, EngineCase
+from .try_features import add_feature
 
 NOTE = """FILE: index.html
 ```html
@@ -56,6 +60,7 @@ PICKED = (json.dumps({"kind": "field"}), json.dumps({"name": "Note", "choices": 
 IDEA = "I want to track my expenses, with a note for each."
 
 
+@unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
 class PageCase(EngineCase):
     def started(self, *replies) -> Engine:
         """An engine with a browser project whose plan is approved."""
@@ -135,6 +140,12 @@ class Planning(PageCase):
         self.assertEqual((problems, step["checks"][0]["field"]), ([], "Amount"))
         self.assertTrue(engine.approve_steps("money", [step]))
 
+    def test_a_description_is_not_taken_for_words(self) -> None:
+        long = json.dumps({"words": "The page shows the word expenses whenever there is at least one.", "when": "there are entries in the list"})
+        engine = self.started(STEP, json.dumps({"kind": "words"}), long, json.dumps({"kind": "words"}), json.dumps({"words": "Welcome back", "when": "there are entries in the list"}))
+        [step], problems = engine.draft("money")
+        self.assertEqual((problems, step["checks"][0]["words"]), ([], "Welcome back"))
+
     def test_the_players_words_change_the_check(self) -> None:
         engine = self.started(STEP, *PICKED, json.dumps({"kind": "field"}), json.dumps({"name": "Shop", "choices": [], "type": "words"}))
         steps, _ = engine.draft("money")
@@ -146,6 +157,7 @@ class Planning(PageCase):
         self.assertEqual(pages.shown_words("x", "empty", 'It shows "Over budget" when the total is above $1,500.50.'), {"words": "Over budget", "when": "total", "limit": "1500.50"})
         self.assertEqual(pages.shown_words("Big", "entries", "Mark an expense over 100 as Big."), {"words": "Big", "when": "entry", "limit": "100"})
         self.assertEqual(pages.shown_words("12 expenses", "empty", "Count them."), {"words": "3 expenses", "when": "entries"})
+        self.assertEqual(pages.shown_words("It shows a count.", "entries", "It doesn't hide a message, such as '3 expenses', when there are any.")["words"], "3 expenses")
         self.assertEqual(pages.new_field("Paid", "text", ["Cash", "Card", "Coins"], "Paid with cash or card"), {"name": "Paid", "type": "choice", "choices": ["Cash", "Card"]})
         self.assertEqual(pages.new_field("Note:", "text", ["Small"], "A note"), {"name": "Note", "type": "text"})
 
@@ -188,6 +200,11 @@ class Building(PageCase):
         task = engine.work("money")
         self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
         self.assertIn('The page shows "undefined"', self.model.asked[-1]["messages"][1]["content"])
+
+    def test_an_agent_is_told_what_it_never_calls(self) -> None:
+        engine = self.working("FILE: script.js\n```javascript\nfunction showNote() {\n  say('Koala');\n}\n```\nI called it in `show`.", ADDS_NOTE)
+        self.assertEqual(engine.work("money")["state"], "needs you")
+        self.assertIn("Nothing uses the function showNote, so it never runs.", self.model.asked[-1]["messages"][1]["content"])
 
     def test_checks_are_made_again_for_a_form_that_is_different(self) -> None:
         step = {"title": "Other categories", "agent": "upgrader", "files": PAGE, "goal": "Use Groceries and Home instead of Food and Rent.", "checks": []}
@@ -297,3 +314,36 @@ class Using(PageCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Terminal(PageCase):
+    def typed(self, *answers: str):
+        return mock.patch("builtins.input", side_effect=answers)
+
+    def test_a_page_without_the_office(self) -> None:
+        engine = self.open(PLAN, PLAN, PLAN, STEP, *PICKED, ADDS_NOTE)
+        answers = ["Money", IDEA, "switch", "switch", "yes", "check 1", "9", "5", "check 1", "7", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
+        with self.typed(*answers), redirect_stdout(io.StringIO()) as screen:
+            terminal.play(engine)
+        for line in ("It runs in a terminal window, in Python.", "It runs as a page in your browser.", "does this already", "must show 'Nothing here yet'", "They are locked in", "my-money.html"):
+            self.assertIn(line, screen.getvalue())
+        self.assertEqual([task["state"] for task in engine.tasks("money")], ["start", "done"])
+
+    def test_every_kind_of_check_can_be_typed(self) -> None:
+        form = read_form(START)
+        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Over", "total", "500"]):
+            with self.typed(*answers), redirect_stdout(io.StringIO()):
+                kind, about = terminal.pick_kind()
+            self.assertEqual(make_check(kind, form, **about)["kind"], list(KINDS)[int(answers[0]) - 1])
+
+
+class TryFeatures(PageCase):
+    def test_the_result_of_each_feature_is_told(self) -> None:
+        picked = json.dumps({"kind": "order"}), json.dumps({"field": "Amount", "first": "highest"})
+        by_amount = "FILE: script.js\n```javascript\nfunction showList() {\n  find('list').replaceChildren(...[...entries].sort((a, b) => b.amount - a.amount).map(makeRow));\n}\n```\nDone."
+        engine = self.started(STEP, *PICKED, ADDS_NOTE, STEP, *picked, by_amount, STEP, *[json.dumps({"kind": kind}) for kind in ("delete", "keep", "delete")])
+        engine.allow("money")
+        self.assertEqual(add_feature(engine, "money", "A note", False)[:2], ("Passed", 0))
+        self.assertEqual(add_feature(engine, "money", "The highest amount first", True)[:2], ("Passed", 0))
+        self.assertEqual(add_feature(engine, "money", "Something else", False), ("No check found", 0, ""))
+        self.assertEqual([task["state"] for task in engine.tasks("money")], ["start", "done", "done"])

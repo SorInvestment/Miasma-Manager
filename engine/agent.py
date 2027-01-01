@@ -39,7 +39,7 @@ function show() {{
 - script.js and style.css: only the functions, lines, or rules that you add or change, each one complete. Everything you leave out stays as it is.
 - Do only what the task asks, and keep everything that works now.
 - Show messages on the page, never with alert(). Save everything with localStorage.
-- Entries that were saved before don't have a new field yet, and the page has to work with them too. A new field can stay empty, unless the task says something else.
+- Entries that were saved before don't have a new field yet, and the page has to work with them too. Show nothing for those, as in ${{entry.size ?? ''}}. A new field can stay empty, unless the task says something else.
 
 After the files, say in one or two sentences what you changed."""
 BLOCK = re.compile(r"^[ \t]*```([^\n]*)\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)

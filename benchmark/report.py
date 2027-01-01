@@ -45,6 +45,8 @@ def build_report(results: list[dict], runs_needed: int = 100) -> str:
             cells.append(f"{rating(rate(rows))} ({rate(rows):.0%})" if rows else "not run")
         lines.append(f"| {label} | " + " | ".join(cells) + " |")
 
+    lines.append("| Change a web page |" + " Not measured yet |" * len(ranked))
+
     lines += ["", "## Decision", ""]
     unfinished = [model for model in ranked if len(by_model[model]) < runs_needed]
     if unfinished:

@@ -176,6 +176,12 @@ def definitions(code: str) -> dict[str, tuple[str, int]] | None:
     return found
 
 
+def never_used(files: dict[str, str]) -> list[str]:
+    """Functions of a page that nothing else mentions, so they never run."""
+    code, everything = files.get("script.js", ""), "\n".join(files.values())
+    return [name for name in definitions(code) or {} if name.isidentifier() and len(re.findall(rf"(?<![\w$]){name}(?![\w$])", everything)) == 1]
+
+
 def is_function(statement: str) -> bool:
     plain = blank(statement).strip()
     return bool(DEFINED.match(plain) or DECLARED.match(plain) and FUNCTION.search(plain.partition("\n")[0]) or HANDLER.match(statement.strip()) and re.search(r"=>|\bfunction\b", plain))
