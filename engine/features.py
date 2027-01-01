@@ -5,6 +5,7 @@ Someone only says which kind a feature is. Plain code makes up three entries, us
 import math
 import random
 import re
+from datetime import date, timedelta
 from decimal import Decimal
 
 from .page import use_anywhere
@@ -19,11 +20,23 @@ KINDS = {
     "field": "It asks for something new and shows it in the list",
     "choice": "It adds a choice to a list",
     "words": "It shows certain words",
+    "button": "A new button does something",
 }
+DOES = {
+    "sort": "sorts the list",
+    "only": "shows only some entries",
+    "clear": "deletes all entries",
+    "copy": "adds an entry once more",
+    "undo": "brings back the entry that was deleted last",
+    "change": "changes something else on the page",
+}
+DAYS = {"before": "before today", "today": "today", "after": "after today"}
+TODAY = date(2026, 1, 15)  # While a page is checked, it is this day.
 MIXED = ("total", "field", "choice")  # For these, one entry has another choice than the others.
 # How three values from low to high are dealt out to three entries. Neither is the order of adding, and neither looks like the other one, not even backwards.
 RANKS = ([1, 2, 0], [2, 0, 1])
 TEXTS = "Apple Birch Cedar Daisy Ember Ginger Honey Ivory Jasmine Koala Lemon Mango Nutmeg Olive Pearl Quartz River Saffron Tulip Umbra Velvet Willow Zebra".split()
+EARLY = 1_767_279_600_000  # January 1, 2026, in the afternoon, as JavaScript counts time.
 STYLE = re.compile(r"""<link\b[^>]*\bhref=["']?(?:\./)?style\.css\b[^>]*>""", re.IGNORECASE)
 SCRIPT = re.compile(r"""<script\b[^>]*\bsrc=["']?(?:\./)?script\.js\b[^>]*>\s*</script>""", re.IGNORECASE)
 LINE = re.compile(r" \(line (\d+)\)$")
@@ -36,7 +49,7 @@ NEVER_RAN = {"problem": "Not checked, because the page got stuck in the checks b
 def three(field: dict, luck: random.Random) -> list[str]:
     """Three values that fit into a field, from low to high. Numbers stand in another order if a page sorts them like words: 100 before 45."""
     if field["type"] == "date":
-        return [f"2026-01-{day:02}" for day in sorted(luck.sample(range(1, 15), 3))]  # While a page is checked, it is January 15.
+        return [f"2026-01-{day:02}" for day in sorted(luck.sample(range(1, 15), 3))]  # All of them are before TODAY.
     if field["type"] == "time":
         return [f"{hour}:30" for hour in sorted(luck.sample(range(10, 20), 3))]
     if field["type"] != "number":
@@ -96,7 +109,8 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
 
     total needs a field and can have another one in each. order needs a field and whether the high or the low end comes first. refuse needs a field
     and a wrong value for it, field needs the new field, and choice needs a field and its new choice. words needs the words and when the page shows them: when it is empty, with three entries,
-    or when the total or one entry is above a limit.
+    when the total or one entry is above a limit, or when the date of an entry is before, on, or after today. button needs its name and what it does. To sort, it
+    also needs what order needs, and to show only some entries, a field and one of its choices.
     """
     form = [field for field in form if field["type"] != "tick" and field.get("choices") != []]
     if kind == "total":  # A field for words can also be meant for numbers.
@@ -104,11 +118,14 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
     fields = {field["name"]: field["type"] for field in form}
     if not key(form):
         raise Refused("This page has no form with words or numbers in it, so nothing can be entered to check it.")
-    if kind in ("total", "order", "refuse", "choice") and about["field"] not in fields:
+    does = about.get("does") if kind == "button" else None
+    if kind == "button" and (does not in DOES or not about["button"].strip()):
+        raise Refused("Write down the name of the button, and choose what it does.")
+    if (kind in ("total", "order", "refuse", "choice") or does in ("sort", "only")) and about["field"] not in fields:
         raise Refused(f"The form has no field {about['field']!r}. It has: {', '.join(fields)}.")
     if kind == "total" and fields[about["field"]] != "number":
         raise Refused(f"{about['field']} is not a number, so it can't be added up.")
-    if kind in ("order", "refuse") and fields[about["field"]] == "choice":
+    if (kind in ("order", "refuse") or does == "sort") and fields[about["field"]] == "choice":
         raise Refused(f"{about['field']} has a list of choices. Take a field with a number, a date, or words.")
     if about.get("each") and fields.get(about["each"]) != "choice":
         raise Refused(f"{about['each']} has no list of choices, so there is nothing to add up separately.")
@@ -116,6 +133,11 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
         raise Refused("Give the new field a name that the form doesn't have yet, and write down its choices if it has any.")
     if kind == "choice" and fields[about["field"]] != "choice":
         raise Refused(f"{about['field']} has no list of choices, so nothing can be added to it.")
+    if does == "only":
+        known = next(field.get("choices", []) for field in form if field["name"] == about["field"])
+        if about["choice"] not in known or len(known) < 2:
+            raise Refused(f"{about['field']} has no choice {about['choice']!r}, so the list can't show only that.")
+        form = [field | {"choices": [about["choice"], *(choice for choice in known if choice != about["choice"])]} if field["name"] == about["field"] else field for field in form]
     if kind == "choice":
         known = next(field["choices"] for field in form if field["name"] == about["field"])
         if not about["choice"].strip() or about["choice"].strip().lower() in [choice.lower() for choice in known]:
@@ -123,16 +145,22 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
         form = [field | {"choices": [known[0], about["choice"].strip(), *known[1:]]} if field["name"] == about["field"] else field for field in form]
     if kind == "field" and about["new"]["type"] not in ("text", "number", "date", "choice"):
         raise Refused("A new field is for text, a number, a date, or a choice.")
-    if kind == "words" and about["when"] not in ("empty", "entries", "total", "entry"):
-        raise Refused("Choose when the page shows the words: for an empty list, for three entries, or when the total or one entry is above a limit.")
+    if kind == "words" and about["when"] not in ("empty", "entries", "total", "entry", *DAYS):
+        raise Refused("Choose when the page shows the words: for an empty list, for three entries, when the total or one entry is above a limit, or when a date is before, on, or after today.")
     if kind == "words" and not about["words"].strip():
         raise Refused("Write down the words that the page has to show.")
-    limited = about.get("when") in ("total", "entry")
+    limited, dated = about.get("when") in ("total", "entry"), about.get("when") in DAYS
+    if dated and "date" not in fields.values():
+        raise Refused("The form has no date, so nothing can be before or after today.")
     if limited and not (number := next((field["name"] for field in form if field["type"] == "number"), None)):
         raise Refused("The form has no number, so nothing can go above a limit.")
     if limited and not (re.fullmatch(r"\d{1,9}(\.\d{1,2})?", str(about["limit"])) and float(about["limit"]) > 0):
         raise Refused("Write down the limit as a number above zero.")
-    entries = make_entries([*form, *([about["new"]] if kind == "field" else [])], kind in MIXED, luck, about=about.get("each"))
+    entries = make_entries([*form, *([about["new"]] if kind == "field" else [])], kind in MIXED or does == "only", luck, about=about["field"] if does == "only" else about.get("each"))
+    if dated:  # Only the last one counts. The other two are as close to it as they can be.
+        day = next(field["name"] for field in form if field["type"] == "date")
+        away = {"before": (luck.randint(2, 9), 0, -1), "today": (-1, 1, 0), "after": (-luck.randint(2, 9), 0, 1)}[about["when"]]
+        entries = [entry | {day: f"{TODAY + timedelta(days=days)}"} for entry, days in zip(entries, away)]
     if limited:  # The first two stay below it, or only together go above it. No entry is exactly at the limit.
         parts = (Decimal("0.4"), Decimal("0.8")) if about["when"] == "total" else (Decimal("0.6"), Decimal("0.8"), Decimal("1.2"))
         step = Decimal("0.01") if float(next(field for field in form if field["name"] == number).get("step", "1").replace("any", "0.01")) % 1 else Decimal(1)
@@ -151,7 +179,14 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
         if each := check.get("each"):
             choice = entries[0][each]
             steps.append({"do": "see", "text": added_up([entry for entry in entries if entry[each] == choice], field), "what": f"the {field} total for {choice}"})
-        return steps
+        # A total that is right at first can still stay the same forever. Without the second entry, it would be the same as the one for the choice of the others.
+        left = entries[:2]
+        return [
+            *steps, {"do": "remove", "text": entries[2][name], "maybe": True}, {"do": "see", "text": added_up(left, field), "what": f"the {field} total after one entry was deleted"},
+            {"do": "gone", "text": added_up(entries, field), "what": f"the {field} total from before an entry was deleted"},
+        ]
+    if kind == "button":
+        return [*adds, *after_click(check, entries, keys)]
     if kind == "order":
         return [*adds, {"do": "order", "texts": in_order(check, entries)}]
     if kind == "delete":
@@ -173,7 +208,30 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
     see = {"do": "see", "text": check["words"]}
     if check["when"] == "empty":
         return [see, adds[0], see | {"do": "gone"}]
-    return [*adds, see] if check["when"] == "entries" else [*adds[:-1], see | {"do": "gone"}, adds[-1], see]
+    remove, text = {"do": "remove", "text": keys[-1], "maybe": True}, {"text": check["words"]}
+    if check["when"] == "entries":
+        return [*adds, see, {"do": "reload"}, {"do": "lasting", **text}, remove, {"do": "notice", **text}, {"do": "reload"}, {"do": "steady", **text}]
+    return [*adds[:-1], see | {"do": "gone"}, adds[-1], see, remove, see | {"do": "gone"}]
+
+
+def after_click(check: dict, entries: list[dict], keys: list[str]) -> list[dict]:
+    """Click the new button, and look at what it has to do. What changes the entries has to be saved too."""
+    press, does, number = {"do": "press", "on": check["button"], "near": keys[0]}, check["does"], next((field["name"] for field in check["form"] if field["type"] == "number"), None)
+    if does == "sort":
+        return [press, {"do": "order", "texts": in_order(check, entries)}]
+    if does == "only":
+        return [press, {"do": "only", "texts": [keys[0], keys[2]], "gone": keys[1]}]
+    if does == "clear":
+        empty = {"do": "empty", "texts": [*keys, *([added_up(entries, number)] if number else [])]}
+        return [press, empty, {"do": "reload"}, empty]
+    if does == "copy":  # A total can show the same number, but not the whole entry.
+        more = {"do": "more", "on": check["button"], "texts": [entries[0][field["name"]] for field in check["form"] if field["type"] != "choice"]}
+        return [more | {"do": "notice"}, press, more, {"do": "reload"}, more]
+    if does == "undo":
+        back = {"do": "see", "text": keys[1], "what": "the entry that was deleted"}
+        return [{"do": "remove", "text": keys[1]}, press, back, {"do": "reload"}, back]
+    # A second click and opening the page again show what the first click left behind. The button can have another name by then.
+    return [{"do": "notice"}, press, {"do": "changed", "on": check["button"]}, {"do": "reload"}, press | {"near": keys[1], "maybe": True}]
 
 
 def in_order(check: dict, entries: list[dict]) -> list[str]:
@@ -196,7 +254,7 @@ def use_for(check: dict, luck: random.Random = random) -> dict:
         return {"steps": steps}
     fields = [*check["form"], *([check["new"]] if "new" in check else [])]
     other = check | {"wrong": f"-{luck.randint(2, 99)}"} if re.fullmatch(r"-\d+(\.\d+)?", check.get("wrong", "")) else check
-    return {"steps": [*steps, {"do": "restart"}, *steps_for(other, make_entries(fields, check["kind"] in MIXED, luck, turn=1, about=check.get("each")), turn=1)]}
+    return {"steps": [*steps, {"do": "restart"}, *steps_for(other, make_entries(fields, check["kind"] in MIXED or check.get("does") == "only", luck, turn=1, about=check["field"] if check.get("does") == "only" else check.get("each")), turn=1)]}
 
 
 # ---------- in words ----------
@@ -215,7 +273,7 @@ def describe_feature(check: dict) -> str:
     add = "Add " + listing([entry[name] + (f" ({', '.join(entry[other] for other in others)})" if others else "") for entry in entries])
     if kind == "total":
         group = f", and {added_up([entry for entry in entries if entry[each] == entries[0][each]], field)} for {entries[0][each]}" if each else ""
-        return f"{add}. The {field} total must be {added_up(entries, field)}{group}."
+        return f"{add}. The {field} total must be {added_up(entries, field)}{group}. After one is deleted, it must be right again."
     if kind == "order":
         return f"{add}. They must stand in this order: {', '.join(in_order(check, entries))}."
     if kind == "delete":
@@ -232,10 +290,19 @@ def describe_feature(check: dict) -> str:
     if kind == "field":
         new = check["new"]["name"]
         return f"Add three entries. Their {new} is {listing([entry[new] for entry in entries])}, and the page must show that."
+    if kind == "button":
+        then = {
+            "sort": "they must stand in this order: " + ", ".join(in_order(check, entries)) if check["does"] == "sort" else "", "only": f"the list must show only those with {field} {check.get('choice')}",
+            "clear": "all of them must be gone", "copy": f"{entries[0][name]} must be in the list once more", "undo": "it must be back", "change": "something on the page must change",
+        }[check["does"]]
+        return f"{add}{f', delete {entries[1][name]},' if check['does'] == 'undo' else ','} and click {check['button']}. Then {then}."
     if check["when"] == "empty":
         return f"The empty page must show {check['words']!r}, and no longer after the first entry."
+    if check["when"] in DAYS:
+        day = next(field["name"] for field in check["form"] if field["type"] == "date")
+        return f"Add three entries. Only the last one has a {day} {DAYS[check['when']]}, so the page must show {check['words']!r} then, not before, and not after it is deleted."
     if check["when"] != "entries":
-        return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then, and not before."
+        return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then, not before, and not after it is deleted."
     return f"{add}. The page must show {check['words']!r}."
 
 
@@ -313,7 +380,7 @@ def can_repeat(files: dict[str, str], check: dict) -> bool:
 
 def remake(check: dict, form: list[dict]) -> dict:
     """The same kind of check for a page whose form is different now."""
-    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "choice", "words", "when", "limit")})
+    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "choice", "words", "when", "limit", "button", "does")})
 
 
 def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
@@ -321,7 +388,9 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
     if problem := page_problem(files):
         return [{**check, "problem": problem, "now": None, "used": [], "screen": "", "name": describe_feature(check)} for check in checks]
     page, results, stuck = one_file(files), [], 0
-    for result in use_anywhere([{"page": page, **use_for(check)} for check in checks]):
+    # A page that doesn't accept days before today still has to accept the entries of every check, so for that page it is earlier.
+    early = any(check["kind"] == "refuse" and re.fullmatch(r"\d{4}-\d\d-\d\d", check["wrong"]) and check["wrong"] < f"{TODAY}" for check in checks)
+    for result in use_anywhere([{"page": page, **({"now": EARLY} if early else {}), **use_for(check)} for check in checks]):
         results.append(missing(result, checks[len(results)]))
         stuck = stuck + 1 if result.get("stopped") else 0
         if stuck == 2:  # Each time takes a while, and the others would get stuck too.

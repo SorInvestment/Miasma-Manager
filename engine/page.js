@@ -85,7 +85,7 @@ export function note(steps, did) {
 }
 
 /** Runs inside the frame, before any code of the page. It goes there as text, so it can't use anything from outside. */
-function inside({ steps, from, saved: kept, now: began, list: listBefore, other, secret, above, live }) {
+function inside({ steps, from, saved: kept, now: began, list: listBefore, memo = {}, other, secret, above, live }) {
   document.currentScript.remove();  // The page must not find out what will be checked.
   const outer = parent, errors = [], said = [];
   const tell = (report) => outer.postMessage({ secret, report }, '*');
@@ -188,9 +188,10 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     return Infinity;
   }
 
+  const plain = (text) => words(text).toLowerCase().replace(/[^\p{L}\p{N}$% ]+/gu, '').trim();
   /** Find something by its name. "Add" also finds "Add expense". If several things have it, near says which one is meant. */
   function find(kind, name, near) {
-    const naming = kind === FIELDS ? label : title, nodes = all(kind), plain = (text) => words(text).toLowerCase().replace(/[^\p{L}\p{N}$% ]+/gu, '').trim(), want = plain(name);
+    const naming = kind === FIELDS ? label : title, nodes = all(kind), want = plain(name);
     const ways = [(own) => own === words(name), (own) => plain(own) === want, (own) => plain(own).startsWith(want), (own) => plain(own).includes(want), (own) => plain(own).length > 2 && want.includes(plain(own))];
     const found = ways.slice(0, want ? 5 : 1).map((same) => nodes.filter((node) => same(naming(node)))).find(({ length }) => length);
     if (!found) throw new Error(`There is no ${kind === FIELDS ? 'field' : 'button'} "${name}". The page has: ${[...new Set(nodes.map(naming).filter(Boolean))].slice(0, 12).join(', ') || 'none'}.`);
@@ -318,10 +319,18 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     button.click();
   }
 
+  const look = () => [picture(document.body, true), getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color, document.body.innerHTML].join('\n');
+  const rows = (texts) => picture().split('\n').filter((line) => texts.every((text) => has(line, text))).length;
   const act = {
     add,
     type: ({ into, text, near }) => fill(find(FIELDS, into, near), text),
     click: ({ on, near }) => find(BUTTONS, on, near).click(),
+    /** Click a button that has to have this name. A click that someone really did can also mean a button with a shorter one. */
+    press({ on, near }) {
+      const button = find(BUTTONS, on, near);
+      if (!plain(title(button)).includes(plain(on))) throw new Error(`There is no button "${on}". The page has: ${[...new Set(all(BUTTONS).map(title).filter(Boolean))].slice(0, 12).join(', ')}.`);
+      button.click();
+    },
     /** Use the button that deletes an entry. It is the closest one to these words, and it can also be a picture. */
     remove({ text }) {
       const near = all(BUTTONS).filter((button) => !button.form?.querySelector(FIELDS)).map((button) => [away(button, text), button]), least = Math.min(...near.map(([up]) => up));
@@ -367,6 +376,17 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
       if (together(texts) !== list) throw new Error('The page added the wrong entry to the list.');
       if (!said.length && picture().split('\n').every((line) => line.length < 5 || lines.includes(line))) throw new Error("The page did not add the wrong entry, but it doesn't say why.");
     },
+    /** Remember how the page looks now, how often it shows an entry, and whether it shows some words. The steps after this one compare that. */
+    notice({ texts = [], text }) { Object.assign(memo, { look: look(), rows: rows(texts), shown: Boolean(text) && has(picture(), text) }); },
+    changed({ on }) { if (look() === memo.look) throw new Error(`Nothing on the page changes after a click on "${on}".`); },
+    more({ texts, on }) {
+      if (memo.rows ? rows(texts) <= memo.rows : look() === memo.look) throw new Error(`After a click on "${on}", the page doesn't show "${texts[0]}" once more.`);
+    },
+    /** Words that are gone when the page is opened again were only a message. Any others say something about the entries, so they have to be right after every change. */
+    lasting({ text }) { memo.lasts = has(picture(), text); },
+    steady({ text }) {
+      if (memo.lasts && memo.shown !== has(picture(), text)) throw new Error(`After deleting an entry, the page ${memo.shown ? 'still shows' : "doesn't show"} "${text}", but it ${memo.shown ? "doesn't" : 'does'} when the page is opened again. Work it out again every time something changes, also when it has to disappear.`);
+    },
     same({ texts }) { if (together(texts) !== listBefore) throw new Error('After closing the page and opening it again, the list is not the same.'); },
   };
 
@@ -375,12 +395,17 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     await drawn;  // Until the browser draws the page, nothing on it has a place or a size.
     await pass(50);
     for (let n = from; n < steps.length; n++) {
-      const { do: what, ...step } = steps[n], again = (next) => tell({ next: { from: n + 1, saved: Object.fromEntries(saved), now, other, ...next }, errors });
+      const { do: what, maybe, ...step } = steps[n], again = (next) => tell({ next: { from: n + 1, saved: Object.fromEntries(saved), now, other, memo, ...next }, errors });
       if (what === 'reload') return again({ list: step.texts && together(step.texts) });
       if (what === 'update') return again({ updated: true });
       if (what === 'restart') return tell({ next: { from: n + 1, saved: {}, other: true }, errors });
       onpagehide = () => again();  // The page opens itself again. Nobody minds, as long as everything is still there.
-      await act[what](step);
+      try {
+        await act[what](step);
+      } catch (error) {
+        if (!maybe) throw error;
+        while (n + 1 < steps.length && steps[n + 1].do !== 'restart') n++;  // This page can't do that, so nothing after it can be checked either.
+      }
       await pass(50);
     }
     tell({ ...seen(), errors });
