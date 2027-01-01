@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import tempfile
 import time
 import unittest
@@ -266,6 +267,9 @@ class Pages(unittest.TestCase):
             ("tracker-reset", "entries.length = 0;\n  save();", "entries.length = 0;\n  show();", "still shows"),
             ("tracker-average", "/ entries.length", "/ 2", "Average: $40.00"), ("todo-late", "< new Date()", "<= new Date()", "still shows"), ("tracker-future", "date > new Date()", "date >= new Date()", "Everything: $52.00"),
             ("tracker-undo", "deleted = null;\n  save();", "deleted = null;\n  show();", "doesn't show"), ("todo-later", "getDate() + 1", "getDate() + 2", "2026-01-06"), ("todo-sort", "byName ? ", "!byName ? ", "The order is"),
+            ("bank-group", "/market/i", "/green/i", "what went out for Food"),
+            ("bank-over", "> 50000", ">= 50000", "still shows"), ("bank-loan", "find('loan').value) * 100", "find('loan').value)", "$443.21"), ("bank-find", "payment.text.toLowerCase()", "payment.text", "Green Market"),
+            ("game-computer", "gap)));", "-gap)));", "never hits"), ("game-winner", "  stop();\n", "", "3 : 2"), ("game-faster", "* 1.05", "* 1", "has to be faster"), ("game-wall", "hit(ball.right > 0 ? -1 : 1)", "say('Wall')", "never hits"),
         ):
             with self.subTest(name):
                 files = changes[name].solution
@@ -284,6 +288,16 @@ class Pages(unittest.TestCase):
         self.assertEqual((row["accepted"], row["passed"]), (True, False))
         self.assertIn('doesn\'t show "Bread"', row["detail"])
         self.assertIn("| fake | x | 0 of 1 | 0 | 1 | 0 |", build_page_report([row | {"way": "x"}], "first"))
+
+    def test_a_request_goes_through_the_manager(self):
+        change = {change.id: change for change in SETS["starts"]}["game-sound"]
+        step = json.dumps({"steps": [{"title": "Make a sound", "kind": "change", "goal": change.goal}]})
+        solution = (WEB / "solutions" / "game-sound.md").read_text(encoding="utf-8")
+        for replies, expected in (([step, '{"kind": "sound"}', solution], (True, True, 0, "ok")), ([step, *['{"kind": "bounce"}'] * 3], (False, False, 0, "The Manager found no check"))):
+            replies = list(replies)
+            row = try_change(change, "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1, drafts=1)
+            self.assertEqual((row["accepted"], row["passed"], row["fixes"]), expected[:3])
+            self.assertIn(expected[3], row["detail"])
 
     def test_the_laptops_false_pass_is_noticed(self):
         broken = "function show() {\n  if (!entries.length) return say('Nothing here yet');\n  showList();\n  showTotals();\n}\n"
