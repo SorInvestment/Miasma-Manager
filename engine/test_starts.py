@@ -98,6 +98,7 @@ class InWords(unittest.TestCase):
         for kind, about, why in [
             ("group", {"group": "Food", "word": " "}, "Answer this first"), ("over", {"words": "Much", "limit": "a lot"}, "above zero"), ("bars", {"of": "everything"}, "Choose one of these"),
             ("pairs", {"pairs": "Haircut 30"}, "with a colon"), ("section", {"item": "Team", "texts": " , "}, "Answer this first"),
+            ("opens", {"button": "Do you take cards?", "words": "Do you take cards"}, "not what is on the button"),
         ]:
             with self.subTest(kind), self.assertRaisesRegex(Refused, why):
                 make_check(kind, [], **about)
@@ -143,6 +144,20 @@ class RealPages(unittest.TestCase):
             ("menu", ('<section id="offer">', '<section id="offers">')), ("menu", ('<section id="contact">', '<section id="contact" hidden>')),
             ("phone", ("max-width: 20rem; height: auto", "width: 40rem; height: auto")), ("described", ('alt="A picture of my place"', 'alt=""')), ("described", ('<img alt="A picture', '<img src="place.jpg" alt="A picture')),
         ])
+
+    def test_the_end_of_a_game_and_a_wall_have_to_do_something(self) -> None:
+        """On the target laptop, two wrong pages were marked as done: one only said who won, and one only drew a wall."""
+        won = "function point(player) {\n  player.score += 1;\n  if (player.score === 3) return win();\n  serve();\n}\n\nfunction win() {\n  stop();\n  say('Somebody won');\n}"
+        over = without("game", ("function point(player) {\n  player.score += 1;\n  serve();\n}", won))
+        later = make_check("later", [], words="Somebody won", then="it stops")
+        self.assertEqual(caught(over, [later]), {})
+        self.assertIn("must not move", caught(over | {"script.js": over["script.js"].replace("  stop();\n", "  serve();\n")}, [later])["later"])
+        drawn = ("  box('ball', ball.x", "  box('wall', 150, 100, 10, 200, 'red');\n  box('ball', ball.x")
+        wall = make_check("part", [], part="wall", ball="it bounces off")
+        self.assertEqual(caught(without("game", drawn), [make_check("part", [], part="wall")]), {})
+        self.assertIn("never hits", caught(without("game", drawn), [wall])["part"])
+        bounce = "  if (ball.x < 160 && ball.x + BALL > 150 && ball.y < 300 && ball.y + BALL > 100) hit(ball.right > 0 ? -1 : 1);\n"
+        self.assertEqual(caught(without("game", drawn, ("  if (touches(left)) hit(1);\n", "  if (touches(left)) hit(1);\n" + bounce)), [wall]), {})
 
     def test_prices_can_stand_in_one_sentence(self) -> None:
         check = make_check("pairs", [], pairs="Haircut: $30, Beard: $15, Coloring: $80")
@@ -212,6 +227,16 @@ class Building(EngineCase):
         engine.approve_steps("mine", steps)
         engine.allow("mine")
         return engine
+
+    def test_what_a_wish_says_goes_into_the_check(self) -> None:
+        for start, wish, kind, answers, expected in (
+            ("game", "The first player with 3 points wins. Then the game stops, and the page shows 'Left wins'.", "later", {"words": "x"}, {"words": "Left wins", "then": "it stops"}),
+            ("game", "After a minute, the page shows 'Hurry up'.", "later", {"words": "x"}, {"words": "Hurry up"}),
+            ("game", "The game draws a part called wall. The ball bounces off it.", "part", {"part": "wall"}, {"part": "wall", "ball": "it bounces off"}),
+            ("website", "A button that says 'Do you take cards?' shows the answer 'Yes, all of them' after a click.", "opens", {"button": "Do you take cards?", "words": "x"}, {"button": "Do you take cards?", "words": "Yes, all of them"}),
+        ):
+            model = FakeModel(json.dumps({"kind": kind}), json.dumps(answers))
+            self.assertEqual(pick_more(model.ask, STARTS[start], wish, 1, []), (kind, expected))
 
     def test_a_button_is_asked_for_only_if_there_is_one(self) -> None:
         answers = {"amount": "Loan", "rate": "Rate", "months": "Months"}
