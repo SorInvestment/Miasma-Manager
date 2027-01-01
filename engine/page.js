@@ -377,6 +377,21 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       await files.files[0].text();
       for (let n = 0; n < 20; n++) await breathe();
     },
+    /** The page has to say something, no matter in which words. Only looking different isn't enough, because the payments could be gone. */
+    told({ why }) { if (picture() === memo.words && !said.length) throw new Error(`${why}, the page has to say that it can't read it, but it says nothing.`); },
+    wait: ({ seconds }) => pass(seconds * 1000),
+    drawn({ part: name }) { part(name); },
+    /** Something turns around at a part. So it was hit, and didn't only fly past it. */
+    async turned({ part: name, at, seconds }) {
+      let was = part(name), way = 0;
+      for (const end = now + seconds * 1000; now < end; ) {
+        await pass(1000 / 60);
+        const is = part(name), goes = Math.sign(is.x - was.x), far = Math.abs(is.x - was.x);
+        if (way && goes && goes !== way && far < 60 && Math.abs(is.x - part(at).x) < 60) return;
+        [way, was] = [goes || way, is];
+      }
+      throw new Error(`In ${seconds} seconds, '${at}' never hits '${name}'.`);
+    },
     begin() { (all(BUTTONS).find((one) => /^(start|play|begin|new game)/i.test(title(one))) ?? { click: () => key('keydown', ' ') }).click(); },
     async hold({ key: name, seconds }) {
       key('keydown', name);
@@ -487,7 +502,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (!plain(label(field)).includes(plain(into))) throw new Error(`There is no field "${into}". The page has: ${[...new Set(all(FIELDS).map(label))].join(', ')}.`);
       fill(field, text);
     },
-    see({ text, what }) { if (!has([picture(), ...said].join('\n'), text)) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
+    see({ text, what, other = text }) { if (![text, other].some((one) => has([picture(), ...said].join('\n'), one))) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
     gone({ text, what }) { if (has(picture(), text)) throw new Error(`The page still shows ${what ? `${what}, ` : ''}"${text}".`); },
     /** What a field says now, such as the box for done in the row of a task. */
     value({ of, near, text }) {
@@ -524,7 +539,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (!said.length && picture().split('\n').every((line) => line.length < 5 || lines.includes(line))) throw new Error("The page did not add the wrong entry, but it doesn't say why.");
     },
     /** Remember how the page looks now, how often it shows an entry, and whether it shows some words. The steps after this one compare that. */
-    notice({ texts = [], text }) { Object.assign(memo, { look: look(), rows: rows(texts), shown: Boolean(text) && has(picture(), text) }); },
+    notice({ texts = [], text }) { Object.assign(memo, { look: look(), words: picture(), rows: rows(texts), shown: Boolean(text) && has(picture(), text) }); },
     changed({ on }) { if (look() === memo.look) throw new Error(`Nothing on the page changes after a click on "${on}".`); },
     more({ texts, on }) {
       if (memo.rows ? rows(texts) <= memo.rows : look() === memo.look) throw new Error(`After a click on "${on}", the page doesn't show "${texts[0]}" once more.`);

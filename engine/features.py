@@ -8,6 +8,7 @@ import re
 from datetime import date, timedelta
 from decimal import Decimal
 
+from .kinds import MORE, keeps_payments, make_more, use_more
 from .page import use_anywhere
 from .project import Refused
 
@@ -112,6 +113,8 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
     when the total or one entry is above a limit, or when the date of an entry is before, on, or after today. button needs its name and what it does. To sort, it
     also needs what order needs, and to show only some entries, a field and one of its choices.
     """
+    if kind in MORE:
+        return make_more(kind, luck, about)
     form = [field for field in form if field["type"] != "tick" and field.get("choices") != []]
     if kind == "total":  # A field for words can also be meant for numbers.
         form = [field | {"type": "number", "step": "any"} if field["name"] == about["field"] and field["type"] == "text" else field for field in form]
@@ -242,6 +245,10 @@ def in_order(check: dict, entries: list[dict]) -> list[str]:
 
 def use_for(check: dict, luck: random.Random = random) -> dict:
     """One use of the page. It does everything again with other entries, so a page that only knows the right answer for some of them fails."""
+    if check["kind"] in MORE:
+        return use_more(check)
+    if check["kind"] == "payments":
+        return keeps_payments(check["before"], check["luck"])
     if check["kind"] == "update":
         entries, name = make_entries(check["form"], False, luck), key(check["form"])
         still = [{"do": "see", "text": entry[name], "what": "an entry from before this change"} for entry in entries]
@@ -265,6 +272,10 @@ def listing(parts: list[str]) -> str:
 
 def describe_feature(check: dict) -> str:
     kind, field, each = check["kind"], check.get("field"), check.get("each")
+    if kind in MORE:
+        return MORE[kind].says(check)
+    if kind == "payments":
+        return "Open a bank file on the page from before this change, then open the page with the change. The payments must still be there."
     if kind == "update":
         return "Add three entries to the page from before this change, then open it with the change. They must still be there."
     if kind == "own":
@@ -356,6 +367,10 @@ def update_check(before: dict[str, str], form: list[dict]) -> dict:
     return {"kind": "update", "before": one_file(before), "form": form}
 
 
+def payments_check(before: dict[str, str]) -> dict:
+    return {"kind": "payments", "before": one_file(before), "luck": random.randrange(10 ** 6)}
+
+
 def empty_check(form: list[dict]) -> dict:
     """A page can work until its last entry is deleted, and then still show it."""
     return make_check("empty", form)
@@ -380,6 +395,8 @@ def can_repeat(files: dict[str, str], check: dict) -> bool:
 
 def remake(check: dict, form: list[dict]) -> dict:
     """The same kind of check for a page whose form is different now."""
+    if check["kind"] in MORE:
+        return make_check(check["kind"], form, **{name: check[name] for name in MORE[check["kind"]].asks if name in check})
     return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "choice", "words", "when", "limit", "button", "does")})
 
 
@@ -407,5 +424,5 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
         **check, "name": describe_feature(check), "used": [], "screen": result["screen"],
         "problem": "\n".join([place(error) for error in result["errors"]] + [result["problem"]] * bool(result["problem"])) or None,
         # A page that works but shows something else can be meant that way. An error never is.
-        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty") else None,
+        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty", "payments") else None,
     } for check, result in zip(checks, results)]

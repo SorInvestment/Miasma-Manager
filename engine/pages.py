@@ -5,33 +5,19 @@ It never writes a check itself. It picks the kind of check from a list, and feat
 import json
 import re
 from collections.abc import Callable
-from pathlib import Path
 
 from .features import KINDS, make_check
+from .kinds import LINES
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
+from .starts import Start
 
-START = {name: (Path(__file__).with_name("starts") / "tracker" / name).read_text(encoding="utf-8") for name in PAGE}
-START_CHECKS = [
-    ("total", {"field": "Amount", "each": "Category"}), ("order", {"field": "Date", "first": "high"}), ("delete", {}),
-    ("refuse", {"field": "Amount", "wrong": "-5"}), ("keep", {}),
-]
 START_TITLE = "The page it starts from"
-ALREADY = [
-    "You enter an expense with an amount, a category (Food, Rent, Travel, or Other), and a date.",
-    "The list shows the newest date first, and each expense can be deleted.",
-    "It shows the total of each category and of everything.",
-    "It doesn't accept an amount that is not above zero.",
-    "Everything is still there when you open the page again.",
-]
 MOST_STEPS = 4
-# Small models call anything with money in it a tracker, even a quiz. These words are right more often, and the player can switch.
-TRACKS = re.compile(r"expens|\bspen[dt]|\bbudget|\bwhere (?:\w+ )?money goes|\bi (?:buy|bought)\b", re.IGNORECASE)
-NO_TRACKER = re.compile(r"\bterminal\b|\bcommand.?line\b|\bconsole\b|\bpython\b|\bgame\b|\bquiz|\bsplit|\bconvert|\bcalculat", re.IGNORECASE)
-PLAN = f"""You help beginners plan a small web page for the browser. Do not write any code.
+PLAN = """You help beginners plan a small web page for the browser. Do not write any code.
 
 This page already exists and works, and the plan only adds to it:
-{chr(10).join(f"- {line}" for line in ALREADY)}
+{already}
 
 Reply with a short plan in under 200 words, using exactly these three headings:
 
@@ -45,15 +31,15 @@ A bullet list of 1 to 4 things that the person asks for and the page doesn't do 
 A bullet list. Each line says what someone does on the page, and what it shows then.
 
 Add nothing that the person didn't ask for. It is one page on one computer: no accounts, other websites, downloads, or charts."""
-STEPS = f"""You split the work on a web page into steps for a coding assistant. Reply with JSON only.
+STEPS = """You split the work on a web page into steps for a coding assistant. Reply with JSON only.
 
 Rules:
-- Use 1 to {MOST_STEPS} steps. Each step adds or changes one thing that a person can see on the page.
+- Use 1 to {most} steps. Each step adds or changes one thing that a person can see on the page.
 - Leave out everything that the page does already.
 - "kind" is "change" for something new or different, or "fix" to repair something that is wrong now.
 - "goal" says in one to three sentences what the page has to do, with the exact names, words, and numbers from the person. Never say how to write the code, and never add a wish of your own.
 
-Example: {json.dumps({"steps": [{"title": "Add a shop to each expense", "kind": "change", "goal": "The form asks for the shop too, in a field called Shop. Each expense in the list shows its shop."}]})}"""
+Example: {example}"""
 STEP_SHAPE = _object(steps=_list(_object(title=TEXT, kind={"type": "string", "enum": ["change", "fix"]}, goal=TEXT), minItems=1, maxItems=MOST_STEPS))
 PICK = """You sort a feature of a web page, so that plain code can check it. Answer with the one kind that fits best.
 
@@ -77,18 +63,18 @@ QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)
 MOST_WORDS = 8  # More than this describes the page. It is nothing that the page would show.
 
 
-def suits(idea: str) -> bool:
-    """Whether an idea fits the page that browser projects start from."""
-    return bool(TRACKS.search(idea)) and not NO_TRACKER.search(idea)
+def plan_rules(start: Start) -> str:
+    return PLAN.format(already="\n".join(f"- {line}" for line in start.already))
 
 
-def finished(titles: list[str]) -> str:
-    return "What the page does already:\n" + "\n".join(f"- {line}" for line in [*ALREADY, *titles])
+def finished(start: Start, titles: list[str]) -> str:
+    return "What the page does already:\n" + "\n".join(f"- {line}" for line in [*start.already, *titles])
 
 
-def draft_steps(ask: Callable, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable) -> list[dict]:
+def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable) -> list[dict]:
     """Ask for steps, and find a check for each that fails now. A step without one stays without, and the player picks it."""
-    reply = ask([{"role": "system", "content": STEPS}, {"role": "user", "content": f"{finished(titles)}\n\n{about}"}], seed=seed, schema=STEP_SHAPE)
+    rules = STEPS.format(most=MOST_STEPS, example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
+    reply = ask([{"role": "system", "content": rules}, {"role": "user", "content": f"{finished(start, titles)}\n\n{about}"}], seed=seed, schema=STEP_SHAPE)
     if reply.cut_off:
         raise Refused("The Manager's reply was too long. Try again, or ask for less at once.")
     steps = [
@@ -97,7 +83,7 @@ def draft_steps(ask: Callable, about: str, titles: list[str], form: list[dict], 
     ]
     for place, step in enumerate(steps):
         say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
-        steps[place] = step | {"checks": find_check(ask, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
+        steps[place] = step | {"checks": find_check(ask, start, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
     return steps
 
 
@@ -106,16 +92,16 @@ def with_new(form: list[dict], before: list[dict]) -> list[dict]:
     return form + [check["new"] for step in before for check in step["checks"] if "new" in check]
 
 
-def find_check(ask: Callable, feature: str, form: list[dict], seed: int, fails: Callable) -> list[dict]:
+def find_check(ask: Callable, start: Start, feature: str, form: list[dict], seed: int, fails: Callable) -> list[dict]:
     """Let the Manager pick a kind of check that fails now. One that passes already can't show that this feature was added."""
     passes = []
     for number in range(seed, seed + 3):
-        kind, about = pick(ask, feature, form, number, passes)
+        kind, about = pick_more(ask, start, feature, number, passes) if start.more else pick(ask, feature, form, number, passes)
         try:
             check = make_check(kind, form, **about)
         except Refused:
             check = None
-        if not check or len(about.get("words", "").split()) > MOST_WORDS:
+        if not check or len(check.get("words", "").split()) > MOST_WORDS:
             continue
         if fails([check]):
             return [check]
@@ -163,6 +149,31 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         found = then("Which exact words does the page show then, without any part that changes? And when does it show them?", words=TEXT, when=one_of(list(WHEN)))
         return kind, shown_words(plain(found.get("words", "")), WHEN[found.get("when", "there are entries in the list")], feature)
     return kind, {}
+
+
+def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: list[str]) -> tuple[str, dict]:
+    """The same two questions for a page without a form. Every kind says itself what it needs to know."""
+    left = [kind for kind in start.more if kind not in without]
+    messages = [{"role": "system", "content": PICK.format(kinds="\n".join(f"{kind}: {start.more[kind].means}." for kind in left))}, {"role": "user", "content": f"The feature: {feature}"}]
+
+    def answer(shape: dict, longest: int) -> dict:
+        try:
+            return json.loads(ask(messages, seed=seed, schema=_object(**shape), longest=longest).text)
+        except json.JSONDecodeError:
+            return {}
+
+    kind = answer({"kind": one_of(left)}, 30).get("kind", left[-1])
+    if not (asks := start.more[kind].asks):
+        return kind, {}
+    questions = "\n".join(f"{name}: {question}" for name, (question, _) in asks.items())
+    messages += [{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": f"Answer these about the feature, with its exact names, words, and numbers:\n{questions}"}]
+    found = answer({name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else TEXT for name, (_, shape) in asks.items()}, 200)
+    about = {name: value if isinstance(value, list) else plain(value) for name, value in found.items()}
+    if "limit" in about:
+        about["limit"] = re.sub(r"[$,\s]", "", about["limit"])
+    if "words" in about and (quoted := QUOTED.findall(feature)):
+        about["words"] = "".join(quoted[0]).strip()
+    return kind, about
 
 
 def one_of(words: list[str]) -> dict:

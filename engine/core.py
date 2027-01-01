@@ -13,14 +13,14 @@ from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 
-from . import ollama
-from . import pages
+from . import ollama, pages
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .features import can_repeat, describe_feature, empty_check, make_check, one_file, page_problem, read_form, remake, update_check
+from .features import can_repeat, describe_feature, make_check, one_file, page_problem, read_form, remake
 from .javascript import never_used, never_works
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
+from .starts import STARTS, TERMINAL, Start, suggest
 
 MOST_FIXES = 3
 SECOND_TRIES = 3  # Answers from the second model, which starts over when the first one is stuck.
@@ -57,7 +57,7 @@ class Engine:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS projects (
                     name TEXT PRIMARY KEY, title TEXT NOT NULL, allowed INTEGER DEFAULT 0,
-                    talk TEXT DEFAULT '[]', plan TEXT, approved INTEGER DEFAULT 0, draft TEXT, kind TEXT DEFAULT 'terminal'
+                    talk TEXT DEFAULT '[]', plan TEXT, approved INTEGER DEFAULT 0, draft TEXT, kind TEXT DEFAULT 'terminal', start TEXT DEFAULT 'tracker'
                 );
                 CREATE TABLE IF NOT EXISTS tasks (
                     id INTEGER PRIMARY KEY, project TEXT NOT NULL, place REAL NOT NULL, agent TEXT NOT NULL, title TEXT NOT NULL,
@@ -70,8 +70,8 @@ class Engine:
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY, time TEXT NOT NULL, project TEXT, task INTEGER, who TEXT NOT NULL, state TEXT, text TEXT NOT NULL
                 );""")
-            # Records saved by an earlier version have no drafts, and all their projects run in the terminal.
-            for table, column, what in (("projects", "draft", "TEXT"), ("tasks", "draft", "TEXT"), ("projects", "kind", "TEXT DEFAULT 'terminal'")):
+            # Records saved by an earlier version have no drafts. Their projects run in the terminal, or started from the expense tracker.
+            for table, column, what in (("projects", "draft", "TEXT"), ("tasks", "draft", "TEXT"), ("projects", "kind", "TEXT DEFAULT 'terminal'"), ("projects", "start", "TEXT DEFAULT 'tracker'")):
                 if column not in {known["name"] for known in db.execute(f"PRAGMA table_info({table})")}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {what}")
             # Work that was cut off when the engine last closed starts again from the beginning.
@@ -194,23 +194,30 @@ class Engine:
     def brainstorm(self, name: str, message: str) -> tuple[str, list[str]]:
         """Talk about the idea. Every reply is a full plan, and a changed plan has to be approved again."""
         project = self.project(name)
-        kind = "page" if not project["talk"] and pages.suits(message) else project["kind"]
-        return self.write_plan(name, [*project["talk"], {"role": "user", "content": message}], kind)
+        start = suggest(message) if not project["talk"] else self.start(name)
+        return self.write_plan(name, [*project["talk"], {"role": "user", "content": message}], start)
 
-    def switch(self, name: str) -> tuple[str, list[str]]:
-        """Let the project run in the other place, in the terminal or as a page, and plan it again."""
+    def start(self, name: str) -> str:
+        """The page that a project starts from, or the terminal."""
+        project = self.project(name)
+        return project["start"] if project["kind"] == "page" else TERMINAL
+
+    def switch(self, name: str, start: str) -> tuple[str, list[str]]:
+        """Let the project start from another page, or run in the terminal, and plan it again."""
+        if start not in (*STARTS, TERMINAL):
+            raise Refused("There is no such starting point.")
         project = self.project(name)
         if self.tasks(name) or not project["talk"]:
             raise Refused("Where a project runs can only change before its plan is approved.")
         said = "\n".join(message["content"] for message in project["talk"] if message["role"] == "user")
-        return self.write_plan(name, [{"role": "user", "content": said}], "page" if project["kind"] == "terminal" else "terminal")
+        return self.write_plan(name, [{"role": "user", "content": said}], start)
 
-    def write_plan(self, name: str, talk: list[dict], kind: str) -> tuple[str, list[str]]:
+    def write_plan(self, name: str, talk: list[dict], start: str) -> tuple[str, list[str]]:
         with self.planning(name, "Writing a plan.") as seed:
             # The first message is the idea, and the last plan already holds everything decided since.
-            rules = pages.PLAN if kind == "page" else PLAN_RULES
+            rules = pages.plan_rules(STARTS[start]) if start in STARTS else PLAN_RULES
             reply = self.chat([{"role": "system", "content": rules}, *talk[:1], *talk[1:][-2:]], seed=seed).text.strip()
-        self.update("projects", name, talk=[*talk, {"role": "assistant", "content": reply}], plan=reply, approved=0, kind=kind)
+        self.update("projects", name, talk=[*talk, {"role": "assistant", "content": reply}], plan=reply, approved=0, kind="page" if start in STARTS else TERMINAL, start=start if start in STARTS else "tracker")
         self.tell("Manager", "The plan is ready for you to read.", name, state="needs you")
         return reply, plan_problems(reply)
 
@@ -221,19 +228,20 @@ class Engine:
         if problems := plan_problems(plan):
             raise Refused(f"This plan can't be used yet. {problems[0]} Say what to change, or ask for the plan again.")
         if self.project(name)["kind"] == "page" and not self.tasks(name):
-            self.start_page(name)
+            self.start_page(name, STARTS[self.start(name)])
         self.update("projects", name, approved=1)
         self.tell("Manager", "You approved the plan.", name, state="idle")
 
-    def start_page(self, name: str, files: dict[str, str] = pages.START, kinds: list[tuple[str, dict]] = pages.START_CHECKS) -> None:
-        """Put the page into the project that every browser project starts from, with its checks. Later steps have to keep them passing."""
+    def start_page(self, name: str, start: Start) -> None:
+        """Put the page that it starts from into the project, with its checks. Later steps have to keep them passing."""
+        files = start.files
         form = read_form(files)
         self.code(name).start_page(files)
-        checks = [make_check(kind, form, **about) | {"files": PAGE} for kind, about in kinds]
+        checks = [make_check(kind, form, **about) | {"files": PAGE} for kind, about in start.checks]
         with self.database() as db:
             db.execute(
                 "INSERT INTO tasks (project, place, agent, title, goal, files, checks, state) VALUES (?, 0, 'manager', ?, ?, ?, ?, 'start')",
-                (name, pages.START_TITLE, "\n".join(pages.ALREADY), json.dumps(PAGE), json.dumps(checks)),
+                (name, pages.START_TITLE, "\n".join(start.already), json.dumps(PAGE), json.dumps(checks)),
             )
 
     def draft(self, name: str, request: str = "") -> tuple[list[dict], list[str]]:
@@ -262,12 +270,12 @@ class Engine:
         about = f"Make only this change: {request}" if done else f"The approved plan:\n\n{project['plan']}" + (f"\n\nThe person also asked: {request}" if request else "")
         self.may_open(project, files)
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps = pages.draft_steps(self.chat, about, done, read_form(files), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"))
+            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, read_form(files), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"))
         return self.offer(name, request, steps, step_problems(steps, page=True))
 
     def may_open(self, project: dict, files: dict[str, str]) -> None:
-        """The page that every project starts from is part of this app. Any other page needs the player's permission."""
-        if not project["allowed"] and files != pages.START:
+        """The pages that projects start from are part of this app. Any other page needs the player's permission."""
+        if not project["allowed"] and files != STARTS[project["start"]].files:
             raise Refused("Allow this project to run code first.")
 
     @staticmethod
@@ -306,7 +314,7 @@ class Engine:
         step = add_words(steps[number - 1], change)
         self.may_open(self.project(name), files)
         with self.planning(name, f"Changing step {number}.") as seed:
-            checks = pages.find_check(self.chat, f"{step['title']}. {step['goal']}", pages.with_new(read_form(files), steps[:number - 1]), seed, self.fails_on(files))
+            checks = pages.find_check(self.chat, STARTS[self.start(name)], f"{step['title']}. {step['goal']}", pages.with_new(read_form(files), steps[:number - 1]), seed, self.fails_on(files))
         steps = [*steps[:number - 1], step | {"checks": checks}, *steps[number:]]
         return self.offer(name, (self.project(name)["draft"] or {}).get("request", ""), steps, step_problems(steps, page=True))
 
@@ -512,11 +520,8 @@ class Engine:
         own = [{**check, "step": task["id"]} for check in task["checks"]]
         # Checks from finished work must keep passing.
         earlier = [{**check, "step": row["id"]} for row in self.finished(task["project"]) for check in row["checks"]]
-        # What the player has entered has to survive a change too, and a page without entries has to be empty. These checks are always the last ones, and nobody can remove them.
-        always = []
-        if task["files"] == PAGE and not page_problem(before):
-            form = next(check["form"] for check in reversed(earlier) if "form" in check)
-            always = [update_check(before, form), empty_check(form)]
+        # These checks are always the last ones, and nobody can remove them.
+        always = STARTS[self.project(task["project"])["start"]].always(before, earlier) if task["files"] == PAGE else []
         results = run_checks(after, own + earlier + always)
         # What a step replaced doesn't count, unless that step was thrown away or undone. It still runs, because the next checks can build on what it saves.
         replacing = {task["id"], *(row["id"] for row in self.tasks(task["project"]) if row["state"] in ("done", "kept"))}
@@ -647,7 +652,7 @@ class Engine:
         files = self.code(project["name"]).files() | (task["result"] or {})
         if project["kind"] == "page":
             with self.planning(project["name"], "Turning that into a check.") as seed:
-                checks = pages.find_check(self.chat, problem, read_form(files), seed, self.fails_on(files))
+                checks = pages.find_check(self.chat, STARTS[project["start"]], problem, read_form(files), seed, self.fails_on(files))
             return self.prove_with(task, why, [check | {"files": PAGE} for check in checks])
         with self.planning(project["name"], "Turning that into a check.") as seed:
             used = [check for check in task["checks"] if "typed" in check]
