@@ -16,10 +16,10 @@ export async function work() {
 }
 
 /** Do the steps in order, up to the first problem. Opening the page again gives it a new frame, but keeps what it saved. Until the step "update", it is the page before. */
-export async function use({ page, before = page, steps, saved = {}, now = BEGAN }, limit) {
+export async function use({ page, before = page, steps, saved = {}, now = BEGAN, width = 1000 }, limit) {
   const late = performance.now() + limit * 1000, errors = new Set();
   for (let start = { steps, from: 0, saved, now }; ;) {
-    const report = await visit(before, start, late - performance.now());
+    const report = await visit(before, start, late - performance.now(), width);
     for (const error of report.errors ?? []) errors.add(error);
     if (report.next?.updated) {
       before = page;
@@ -43,7 +43,7 @@ function write(page, given) {
   return `${top}${JSON.stringify({ ...given, above: top.split('\n').length - 1 }).replaceAll('<', '\\u003c')})</script>${page}`;
 }
 
-function visit(page, start, left) {
+function visit(page, start, left, width) {
   return new Promise((finish) => {
     const secret = crypto.randomUUID(), frame = lock();  // A page that doesn't know the secret can't report a result itself.
     const end = (report) => {
@@ -58,7 +58,7 @@ function visit(page, start, left) {
     const late = setTimeout(() => end({ problem: 'It was still busy when its time was up, so it was stopped. Look for a loop that never ends.', stopped: true }), left);
     addEventListener('message', hear);
     addEventListener('securitypolicyviolation', leave);
-    frame.style.cssText = 'position: fixed; left: 0; top: 4em; width: 1000px; height: 700px; border: 0; background: white';
+    frame.style.cssText = `position: fixed; left: 0; top: 4em; width: ${width}px; height: 700px; border: 0; background: white`;
     frame.srcdoc = write(page, { ...start, secret });
     document.body.append(frame);
   });
@@ -112,6 +112,35 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   Object.defineProperty(window, 'localStorage', { value: storage(saved, () => live && tell({ saved: Object.fromEntries(saved) })) });
   Object.defineProperty(window, 'sessionStorage', { value: storage(new Map(), () => {}) });  // This one is lost when a page is closed.
 
+  /* ---------- what a game draws, and whether it can be heard ---------- */
+
+  // Nothing can read a drawing. So every part that gets a name, every text, and every sound is written down on its way out.
+  const drawings = new Map();
+  let sounds = 0;
+  if (!live) {
+    const Pen = CanvasRenderingContext2D.prototype, watch = (object, name, see) => { const real = object[name]; object[name] = function (...given) { see(this, ...given); return real.apply(this, given); }; };
+    const on = (pen) => drawings.get(pen.canvas) ?? drawings.set(pen.canvas, { parts: {}, texts: new Map() }).get(pen.canvas);
+    const mark = (pen, x, y, width, height) => {
+      if (x <= 0 && y <= 0 && x + width >= pen.canvas.width && y + height >= pen.canvas.height) drawings.set(pen.canvas, { parts: {}, texts: new Map() });
+      else if (pen.part) on(pen).parts[pen.part] = { x: x + width / 2, y: y + height / 2 };
+      pen.part = '';
+    };
+    watch(Pen, 'fillRect', mark);
+    watch(Pen, 'clearRect', mark);
+    watch(Pen, 'arc', (pen, x, y, size) => mark(pen, x - size, y - size, size * 2, size * 2));
+    watch(Pen, 'fillText', (pen, text, x, y) => on(pen).texts.set(`${Math.round(x)} ${Math.round(y)}`, `${text}`));
+    watch(AudioScheduledSourceNode.prototype, 'start', () => sounds++);
+    HTMLMediaElement.prototype.play = async () => void sounds++;
+    let luck = 7;
+    Math.random = () => (luck = (luck * 16807) % 2147483647) / 2147483647;  // The same game every time.
+  }
+  const parts = () => Object.assign({}, ...[...drawings.values()].map((one) => one.parts));
+  function part(name) {
+    const found = parts()[name];
+    if (!found) throw new Error(`The game doesn't draw a part called '${name}'. It draws: ${Object.keys(parts()).join(', ') || 'nothing with a name'}. Draw it with box('${name}', ...).`);
+    return found;
+  }
+
   /* ---------- the page the way a person sees it ---------- */
 
   const FIELDS = 'input:not([type=hidden], [type=button], [type=submit], [type=reset], [type=image]), select, textarea';
@@ -146,7 +175,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (block || node.matches('br')) rows.push('');
       if (node.matches(FIELDS)) add(everything ? ` [${rows.at(-1).replace(/[\s:*]+$/, '').endsWith(label(node)) ? '' : `${label(node)}: `}${value(node)}] ` : ' ');
       else if (node.matches('button, input')) add(` (${title(node)}) `);
-      else if (node.matches('canvas')) add(' [a drawing] ');
+      else if (node.matches('canvas')) { add(' [a drawing] '); rows.push(...drawings.get(node)?.texts.values() ?? [], ''); }
       else node.childNodes.forEach(walk);
       if (block) rows.push('');
       else if (inRow || display === 'table-cell') add(' ');
@@ -199,7 +228,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   }
 
   const choices = (field) => [...field.options].filter((option) => option.value && !option.disabled).map((option) => words(option.text));
-  const type = (field) => (field.matches('select') ? 'choice' : ticks(field) ? 'tick' : field.type === 'range' ? 'number' : ['number', 'date', 'time', 'email', 'url'].includes(field.type) ? field.type : 'text');
+  const type = (field) => (field.matches('select') ? 'choice' : ticks(field) ? 'tick' : field.type === 'file' ? 'file' : field.type === 'range' ? 'number' : ['number', 'date', 'time', 'email', 'url'].includes(field.type) ? field.type : 'text');
   /** The fields that a person fills in to add an entry. If there are more forms, such as one for a budget, it is the one with the most fields. */
   function form() {
     const fields = (one) => all(FIELDS).filter((field) => field.form === one), [most] = all('form').filter((one) => one.querySelector(SENDS)).sort((a, b) => fields(b).length - fields(a).length);
@@ -235,7 +264,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   /* ---------- a clock that only moves when a step waits ---------- */
 
   // So 20 seconds take a moment, and a slow computer gets the same result as a fast one.
-  let now = began, last = 0, drawings = new Map();
+  let now = began, last = 0, frames = new Map();
   const timers = new Map(), drawn = new Promise(requestAnimationFrame), { port1, port2 } = new MessageChannel();
   const timer = (again) => (run, wait, ...values) => {
     const gap = Math.max(Number(wait) || 0, again ? 4 : 1);  // Browsers have shortest times like these too.
@@ -245,7 +274,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   const forget = (id) => void timers.delete(id);
   Object.assign(window, {
     setTimeout: timer(false), setInterval: timer(true), clearTimeout: forget, clearInterval: forget,
-    requestAnimationFrame: (draw) => (drawings.set(++last, draw), last), cancelAnimationFrame: (id) => void drawings.delete(id),
+    requestAnimationFrame: (draw) => (frames.set(++last, draw), last), cancelAnimationFrame: (id) => void frames.delete(id),
     Date: new Proxy(Date, {
       construct: (Real, parts) => new Real(...(parts.length ? parts : [now])), apply: (Real) => `${new Real(now)}`,
       get: (Real, key) => (key === 'now' ? () => Math.floor(now) : Real[key]),
@@ -265,8 +294,8 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
         safely(one.run);
       }
       now = next;
-      const due = drawings;
-      drawings = new Map();
+      const due = frames;
+      frames = new Map();
       for (const draw of due.values()) safely(draw, now - began);
       await breathe();
     }
@@ -321,8 +350,120 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
 
   const look = () => [picture(document.body, true), getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color, document.body.innerHTML].join('\n');
   const rows = (texts) => picture().split('\n').filter((line) => texts.every((text) => has(line, text))).length;
+  /* A game. Keys go to the whole page, the way they do from a keyboard. */
+  const key = (kind, name) => document.body.dispatchEvent(new KeyboardEvent(kind, { key: name, code: name === ' ' ? 'Space' : name.length === 1 ? `Key${name.toUpperCase()}` : name, bubbles: true, cancelable: true }));
+  const ways = { up: (x, y) => y < -3, down: (x, y) => y > 3, left: (x) => x < -3, right: (x) => x > 3, any: (x, y) => Math.abs(x) + Math.abs(y) > 3, still: (x, y) => Math.abs(x) + Math.abs(y) < 0.01 };
+  /** How far a part moves in one picture of the game. A jump back to the middle doesn't count. */
+  async function speed(name) {
+    let most = 0;
+    for (let n = 0, was = part(name); n < 20; n++) {
+      await pass(1000 / 60);
+      const at = part(name), far = Math.hypot(at.x - was.x, at.y - was.y);
+      if (far < 60) most = Math.max(most, far);
+      was = at;
+    }
+    return most;
+  }
+
   const act = {
     add,
+    /** Choose a file, the way a person does. Reading it takes a moment that isn't on the page's clock. */
+    async load({ text, name = 'payments.csv' }) {
+      const field = all(FIELDS).find((one) => one.type === 'file'), files = new DataTransfer();
+      if (!field) throw new Error('There is no field for a file.');
+      files.items.add(new File([text], name, { type: 'text/csv' }));
+      field.files = files.files;
+      for (const kind of ['input', 'change']) field.dispatchEvent(new Event(kind, { bubbles: true }));
+      await files.files[0].text();
+      for (let n = 0; n < 20; n++) await breathe();
+    },
+    begin() { (all(BUTTONS).find((one) => /^(start|play|begin|new game)/i.test(title(one))) ?? { click: () => key('keydown', ' ') }).click(); },
+    async hold({ key: name, seconds }) {
+      key('keydown', name);
+      await pass(seconds * 1000);
+      key('keyup', name);
+    },
+    mark() { memo.parts = structuredClone(parts()); },
+    moved({ part: name, way, why }) {
+      const at = part(name), was = memo.parts[name] ?? at;
+      if (!ways[way](at.x - was.x, at.y - was.y)) throw new Error(`${why}, '${name}' ${way === 'still' ? 'must not move, but it does' : way === 'any' ? 'has to move, but it stays where it is' : `has to move ${way}, but it ${ways.still(at.x - was.x, at.y - was.y) ? 'stays where it is' : 'moves another way'}`}.`);
+    },
+    /** Play along: hold the keys that keep each paddle where the ball is. */
+    async play({ seconds, sides }) {
+      const held = new Set(), set = (name, down) => { if (down !== held.has(name)) { key(down ? 'keydown' : 'keyup', name); held[down ? 'add' : 'delete'](name); } };
+      for (const end = now + seconds * 1000; now < end;) {
+        for (const { part: name, up, down } of sides) {
+          const gap = part('ball').y - part(name).y;
+          set(up, gap < -8);
+          set(down, gap > 8);
+        }
+        await pass(1000 / 60);
+      }
+      for (const name of [...held]) set(name, false);
+    },
+    async until({ text, seconds }) {
+      for (const end = now + seconds * 1000; now < end;) {
+        if (has(picture(), text)) return;
+        await pass(250);
+      }
+      throw new Error(`After ${seconds} seconds, the page still doesn't show "${text}".`);
+    },
+    async pace({ part: name }) { memo.speed = await speed(name); },
+    async faster({ part: name }) {
+      const fast = await speed(name);
+      if (fast < memo.speed * 1.05) throw new Error(`After playing for a while, '${name}' has to be faster than at the start. It moved ${memo.speed.toFixed(1)} each time, and now ${fast.toFixed(1)}.`);
+    },
+    heard({ why }) { if (!sounds) throw new Error(`${why}, there has to be a sound, but there is none.`); },
+    /** Every item in the menu has to lead to a part of this page that shows something. */
+    menu() {
+      const links = all('a[href^="#"]');
+      if (!links.length) throw new Error('The page has no menu. A menu item is a link such as <a href="#about">About</a>.');
+      for (const link of links) {
+        link.click();
+        const id = decodeURIComponent(link.hash.slice(1)), target = document.getElementById(id);
+        if (!target) throw new Error(`The menu item "${title(link)}" leads nowhere. Nothing on the page has the id "${id}".`);
+        if (!visible(target) || !picture(target)) throw new Error(`The menu item "${title(link)}" leads to a part of the page that shows nothing.`);
+      }
+    },
+    part({ name, texts }) {
+      const link = all('a[href^="#"]').find((one) => plain(title(one)) === plain(name));
+      if (!link) throw new Error(`The menu has no item "${name}". It has: ${all('a[href^="#"]').map(title).join(', ') || 'none'}.`);
+      link.click();
+      const target = document.getElementById(decodeURIComponent(link.hash.slice(1))), box = target && (picture(target).length > name.length + 2 ? target : target.parentElement);
+      const missing = [...(target ? [] : [name]), ...texts].find((text) => !box || !has(picture(box), text));
+      if (missing) throw new Error(`The menu item "${name}" has to lead to a part of the page that shows "${missing}".`);
+    },
+    fits() {
+      const over = (node) => node.getBoundingClientRect().right > innerWidth + 1, wide = [...document.body.querySelectorAll('*')].find((node) => visible(node) && over(node) && ![...node.children].some(over));
+      if (document.documentElement.scrollWidth > innerWidth + 1) throw new Error(`On a phone, the page is ${document.documentElement.scrollWidth} wide, but the screen only ${innerWidth}.${wide ? ` <${wide.localName}>${words(wide.innerText) ? ` with "${words(wide.innerText).slice(0, 40)}"` : ''} sticks out.` : ''}`);
+    },
+    described() {
+      const pictures = all('img'), name = (one) => words(one.alt), dark = pictures.find((one) => !name(one));
+      if (dark) throw new Error('A picture has no description. Write what it shows into alt, such as <img alt="Our shop">.');
+      const broken = pictures.find((one) => one.complete && !one.naturalWidth);
+      if (broken) throw new Error(`The picture "${name(broken)}" can't be shown, because there is no such file. Leave out src, and the page draws one: <img alt="${name(broken)}">.`);
+    },
+    pictures({ names }) {
+      const shown = all('img, svg, [role=img]').filter((one) => one.getBoundingClientRect().width > 20).map((one) => plain(one.alt ?? one.ariaLabel ?? ''));
+      const missing = names.find((name) => !shown.some((one) => one.includes(plain(name))));
+      if (missing) throw new Error(`There is no picture with the description "${missing}".`);
+    },
+    /** Things that belong together, such as a service and its price, have to stand next to each other. */
+    pairs({ pairs }) {
+      for (const [one, two] of pairs) {
+        const box = together([one, two]), other = pairs.find(([name]) => name !== one && has(box, name));
+        if (other) throw new Error(`"${two}" has to stand next to "${one}", and not next to "${other[0]}".`);
+      }
+    },
+    /** Three bars, of which each is as long or as high as its number says. */
+    bars({ values }) {
+      const sizes = [...document.body.querySelectorAll('*')].filter((node) => visible(node) && !node.matches('canvas')).map((node) => node.getBoundingClientRect());
+      for (const [long, thick] of [['width', 'height'], ['height', 'width']]) {
+        const most = Math.max(...values), found = sizes.filter((size) => size[long] > 2 && size[thick] > 2);
+        for (const top of found) if (values.every((value) => found.some((size) => Math.abs(size[thick] - top[thick]) < 2 && Math.abs(size[long] / top[long] - value / most) < 0.04))) return;
+      }
+      throw new Error(`There are no bars that are as long as these numbers say: ${values.join(', ')}. The longest one has to be for ${Math.max(...values)}.`);
+    },
     type: ({ into, text, near }) => fill(find(FIELDS, into, near), text),
     click: ({ on, near }) => find(BUTTONS, on, near).click(),
     /** Click a button that has to have this name. A click that someone really did can also mean a button with a shorter one. */
@@ -340,6 +481,12 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       button.click();
     },
     wait: ({ seconds }) => pass(seconds * 1000),
+    /** Like type, but the field has to have this name. */
+    enter({ into, text }) {
+      const field = find(FIELDS, into);
+      if (!plain(label(field)).includes(plain(into))) throw new Error(`There is no field "${into}". The page has: ${[...new Set(all(FIELDS).map(label))].join(', ')}.`);
+      fill(field, text);
+    },
     see({ text, what }) { if (!has([picture(), ...said].join('\n'), text)) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
     gone({ text, what }) { if (has(picture(), text)) throw new Error(`The page still shows ${what ? `${what}, ` : ''}"${text}".`); },
     /** What a field says now, such as the box for done in the row of a task. */
@@ -410,6 +557,6 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
     }
     tell({ ...seen(), errors });
   }
-  const seen = () => ({ screen: [picture(document.body, true), ...said.map((text) => `Message: ${text}`)].join('\n'), ...(!steps.length && { form: form() }) });
+  const seen = () => ({ screen: [picture(document.body, true), ...said.map((text) => `Message: ${text}`)].join('\n'), ...(!steps.length && { form: form(), parts: Object.keys(parts()) }) });
   addEventListener('load', () => run().catch(({ message }) => tell({ ...seen(), problem: other ? `With other entries: ${message}` : message, errors })));
 }
