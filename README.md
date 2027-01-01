@@ -71,7 +71,7 @@ This is an early preview.
 
 - **No beginner has tested it yet.** That comes next.
 - **It is not a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long.
-- **It builds small programs for the terminal.** Websites and programs with their own windows are not possible yet.
+- **It builds small programs for the terminal.** Websites and programs with their own windows are not possible yet. They are [planned next](SPEC.md#14-the-next-four-builds).
 - **The AI makes mistakes.** Before it builds a program, it writes a sample of the screen for you to read. In our last check, 2 of 10 samples had a wrong line.
 - **It has run on Windows and Linux.** Nobody has tried it on a Mac.
 

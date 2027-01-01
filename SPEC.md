@@ -1,7 +1,7 @@
 # Product Spec: Homegrown
 
 **Name:** Homegrown software is software you build yourself instead of buying it. Here, the AI runs at home too.
-**Status:** Draft v0.2, adds the 3D office
+**Status:** Draft v0.3, adds the plan for the next four builds (section 14)
 **Scope:** Version 1, beginner edition
 
 ## 1. Problem
@@ -42,7 +42,7 @@ Take a beginner from zero to **building real, working projects with AI agents th
 - **Multiplayer or character customization.** Neither helps a beginner finish a project.
 - **Terminal version.** Comes after the beginner app proves itself.
 - **Cloud models.** Local only, unless the benchmark fails its gate (section 9).
-- **Languages other than Python.** One language keeps tests and quests dependable.
+- **Languages beyond Python and those of web pages.** Terminal projects use Python, and browser projects (section 14) use HTML, CSS, and JavaScript. Fewer languages keep tests and quests dependable.
 - **Training or fine-tuning models.** Effort goes into the harness around the model.
 - **Accounts, leaderboards, or payments.** They add a backend without testing the core idea.
 - **Large or existing codebases.** Small local models are weakest there.
@@ -266,7 +266,7 @@ These thresholds are starting assumptions, not industry standards.
 | 2. Engine | Task queue, events, R3, R4, R5, R8, driven by a simple script | One small project finished end to end |
 | 3. Office computer | R1, R2, R6, R7, R11 | One quest finished using only the computer screens |
 | 4. The office | R9, R10, R12 | Beginner test in section 11 passes |
-| 5. Expand | Developer mode, more agents and quests, then terminal | Testers return in week two |
+| 5. Expand | The four builds in section 14. After them, developer mode, more agents and quests, then terminal | Testers return in week two |
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
@@ -339,9 +339,219 @@ Five people with little or no coding experience each install the app on their ow
 | Slow responses on laptops without a GPU | Measure speed during setup and set expectations up front |
 | Generated code causes damage | Approval, folder limits, time limits, checkpoints, and a clear warning |
 
+Section 14 names the three biggest risks of the next builds.
+
 ## 13. Open questions
 
-**Blocking phase 3**
+**Blocking the beginner test**
 - Is 16 GB RAM without a GPU a workable minimum?
 - Which operating system ships first?
-- What is the final name?
+
+**Blocking build 1**
+- Can the target laptop run its browser without a window?
+
+**Blocking build 3**
+- Which banks' files should the finance starting point read first?
+
+## 14. The next four builds
+
+Planned in January 2027. Nothing here is built yet. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+
+| Build | What the player gets | Size |
+|---|---|---|
+| 1. Browser projects with real checks | Projects with their own page. The Reviewer types and clicks like a person before the player sees the work | Large |
+| 2. Second model and one-function edits | Fewer steps that get stuck | Medium |
+| 3. Starting points | Finance, website, and game projects that work from the first minute | Medium |
+| 4. Milestones, then the night shift | Projects with more than 5 steps, and a team that works while the player is away | Large |
+
+Rules for all four:
+
+- Each build is one pull request. The next one starts when every box under "Done when" is checked.
+- A build that misses its numbers gets smaller, not bigger.
+- The beginner test (section 11) is still open. It has to happen before build 2 starts.
+- Terminal projects keep working as they do now, and their tests don't change.
+- No new 3D work. New states use the signs and screens the office already has.
+
+### What the tests showed
+
+Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, on a computer with 4 processor cores and no graphics card. Most ran only once, so they show what can work, not how often.
+
+| Question | Result |
+|---|---|
+| Can the model build a whole project from one request? | No. Pong passed 6 of 9 checks, a loan calculator 5 of 9, and an expense tracker 7 of 8. The tracker forgot everything when its page was closed |
+| Can it add one feature at a time to a small working page? | With help. Pong got to 9 of 9. `qwen3.5:4b` managed 2 of the 5 features, and `qwen2.5-coder:7b` the 3 it got stuck on |
+| Do long functions hurt? | Yes. The same change was right after 28 seconds in a page with short functions, and wrong after 195 seconds in one with long functions |
+| Can a page be checked without installing anything? | Yes. Python starts the browser that is already there, without a window. A check takes about 1.5 seconds, even when it plays 20 seconds of Pong |
+| Can the model write such checks? | No. Written freely, 1 of 5 was usable. With a strict form to fill in, 0 of 5 |
+| Can it choose checks from a list? | Yes. It only said what kind of feature it is and which field it is about, and plain code did the rest. The 5 checks for a tracker passed on a correct one and caught all 5 planted mistakes. For 20 features from 4 different apps, it chose right 17 times, in 2 to 9 seconds each |
+| Can the player's own clicks become a check? | Yes, without any AI |
+| Can a page be locked in? | Yes. It could not reach the office, saved data, the local server, or the internet. A page stuck in an endless loop was stopped after 8 seconds |
+
+### Three ways this can fail
+
+1. **Checks pass while the page is wrong.** This is the biggest risk. A fake Pong that only printed a menu passed all 3 checks the Manager had written for it. So for a page, the AI chooses checks but never writes them, and a check counts only if it fails before the step.
+2. **The laptop doesn't allow it.** Managed laptops can [forbid a browser without a window](https://learn.microsoft.com/deployedge/microsoft-edge-policies/headlessmodeenabled). Build 1 starts by testing that on the target laptop. If it is blocked, the open office page runs the same checks.
+3. **It grows while nobody uses it.** No beginner has tried the app yet. That is why the beginner test comes before builds 2, 3, and 4.
+
+### Build 1: Browser projects with real checks
+
+**Goal:** the player asks for an expense tracker with its own page, and it still has everything the next day.
+
+**What the player sees**
+
+- The plan says where the project will run: in the terminal or on its own page. The Manager suggests one, and the player can switch.
+- Each step shows its checks as plain sentences, such as "Add three expenses. The total must be 847.75, and Food must be 47.25." If the Manager misunderstood the feature, the player picks the right kind of check from a list.
+- "Try it out" opens the page inside the office computer.
+- "That's wrong" keeps what the player just did on the page. They only add what should be there instead, and that becomes a check the fix has to pass.
+- "Save as one file" makes a page that opens with a double-click, without this app. The page is no longer locked in then, and the app says so.
+
+**How it works**
+
+1. **A project is for the terminal or for the browser.** Each kind has its own rules for the AI, allowed files, and way to run checks. A browser project has three files: `index.html` for what is on the page, `style.css` for how it looks, and `script.js` for what it does. No libraries, and nothing from the internet.
+2. **Checks use the page.** The engine opens it in a locked frame, in the installed browser, without a window, and with an empty profile. It fills in fields, clicks, holds keys, waits, and reloads, then reads what a person would see. Its own clock lets it skip the waiting. The engine does this itself, so it also works from `python -m engine`.
+3. **The Manager chooses, plain code checks.** The Manager only says what kind of feature it is. Plain code makes up three entries, uses the page, and works out the right result itself:
+
+   | Kind | What happens after the three entries |
+   |---|---|
+   | Total | Code adds them up, also for each category |
+   | Order | Code sorts them and compares |
+   | Delete | One is deleted. It must be gone, and the others must stay |
+   | Refuse | A wrong value is entered. The page must say something and not add it |
+   | Keep | The page is closed and opened again. It must look the same |
+   | Words | The page must show words that the player chose |
+
+4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, and those of all earlier steps.
+5. **Saving works in the locked frame.** The page uses the browser's normal `localStorage`, which a locked frame doesn't have. So the office stands in for it and keeps the data in a file in the project folder, outside of Git.
+6. **R5 and R8 stay.** The player still has to allow a project before its code runs, although a locked page can do far less than a terminal program. The warning about changes that were claimed but never made learns to read JavaScript.
+
+**What changes:** new files `engine/page.py` and `engine/page.js`. In the engine, `core.py`, `project.py`, `agent.py`, `manager.py`, and `review.py`. In the office, `team.py`, `__main__.py`, and `web/build.js`. One new database column says what kind a project is, so saved projects keep working.
+
+**Order of work:** the laptop test, the checker with the tracker's starting page, the engine, the Manager, the office, then 5 features on the target laptop.
+
+**Details the tests turned up**
+
+- A frame has no size until the browser has drawn it once. Checks have to wait for that.
+- A locked frame can't take the keyboard focus by itself, so the checker has to remember which field it used last.
+- Words the check typed are still in their fields. They must not count as seen.
+- Numbers are compared by value, so 10 and $10.00 are the same.
+- Entries must never be in sorted order, and one category has to come twice. Otherwise, a page that can't sort or group passes.
+- The amounts have to be new every time, so that a page with fixed words can't pass.
+
+**Done when**
+
+- [ ] One command on the target laptop says whether its browser can run checks, and if not, why. Nothing else is built before that
+- [ ] The tracker has a starting page, and its checks catch all 5 planted mistakes: it never saves, deletes nothing, sorts the wrong way, adds up wrong, or accepts -5
+- [ ] A page that only shows the expected words fails, and so does a page that reports success by itself
+- [ ] A page stuck in an endless loop is stopped within 10 seconds, and the next check still runs
+- [ ] A page can't reach the office, the player's files, or the internet
+- [ ] "That's wrong" makes a check that fails before the fix, without any AI
+- [ ] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures
+- [ ] The report card says "Not measured yet" for browser projects
+- [ ] All existing tests pass unchanged
+
+**Left out:** games and drawings (build 3), more than one page, libraries, and data from the internet.
+
+### Build 2: Second model and one-function edits
+
+**Goal:** fewer stuck steps. Today, 91% of the benchmark's coding answers pass with up to 3 fixes. If project steps do equally well, 63% of projects with 5 steps get through without a stuck one. At 95%, it would be 77%.
+
+**One-function edits**
+
+1. The agent says in one or two sentences what has to change.
+2. It picks the place from a list of parts that really exist, such as a function, a value, or a key handler. It can't answer anything else.
+3. It gets that part, the checks, and a map of the project: one line for every function, made by plain code. It returns only that part, and may add one new function.
+4. Plain code puts the part in by name and runs all checks on the whole project.
+
+Python code can already be split into parts (`pieces()` in `engine/agent.py`). JavaScript needs the same. New files are still written whole.
+
+**Second model**
+
+1. The engine gets a list of models instead of one. After 3 failed fixes, it goes back to the code from before the step, and the second model gets 3 tries.
+2. Only one model is in memory at a time. Switching took about a minute in the tests.
+3. The first choice is `qwen2.5-coder:7b`, a 4.7 GB download. In the benchmark, it solved two tasks every time that `qwen3.5:4b` never solved on its first try.
+4. It is optional. Without it, a stuck step waits for the player, as it does today.
+5. The desk shows which model is working, and the Secretary can say which one solved a step.
+
+**What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
+
+**Done when**
+
+- [ ] The benchmark has 10 changes to two small pages, with checks written by a person, each tried 3 times
+- [ ] The report card shows a rating for browser projects from those results
+- [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
+- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, up from 73, and no right answer gets broken. First, its practice tests get the cases they were missing, such as an empty list
+- [ ] Without the second model, everything works as before
+
+**Left out:** a bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
+
+### Build 3: Starting points
+
+**Goal:** the AI changes something that already works, instead of starting with an empty page.
+
+A starting point is a small working project with its own checks and its own kinds of checks to choose from, as in build 1. Each of these rules comes from a test that failed without it:
+
+- **It works from the first second,** so every step starts from something that runs.
+- **It is made of short functions with clear names,** none longer than 30 lines.
+- **Whatever a function does shows up right away.** On the first Pong page, a text only appeared at the next redraw, and the step "say who won" failed 11 times.
+- **It is code, not a list of commands to learn.** With only a list, the AI made up a command that didn't exist and passed 1 of 8 checks.
+
+| Starting point | Works on the first day | What people will ask for | Kinds of checks it adds |
+|---|---|---|---|
+| Finance | Reads a CSV file from a bank and shows totals for each month | Categories, budget limits, a chart, paying off a loan | Right to the cent, odd rows, an empty file |
+| Website | Three sections, a menu, and contact details | A price list, opening hours, a gallery | Every menu item leads somewhere, it fits on a phone, every picture has a description |
+| Game | Two paddles, a ball, a score, start, stop, and restart | A computer opponent, levels, sounds | A key moves the right part, the ball bounces, a restart clears everything |
+
+- **Finance:** money is counted in whole cents. Rounding and interest come from finished functions with their own tests, so the AI uses them instead of writing the formulas. The bank file is read inside the locked frame, so it can't leave the laptop.
+- **Game:** a check can't read a drawing. So the game draws everything with two helper functions that also note the name and place of each part. A check can then say: "Hold W for half a second. The left paddle must move up."
+
+**What changes:** a new folder `engine/starts/` with one folder for each starting point, the checker in `engine/page.js`, and the Manager, which suggests one.
+
+**Done when**
+
+- [ ] Each starting point passes its own checks, and they catch 5 planted mistakes
+- [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work
+- [ ] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one
+- [ ] All three work without an internet connection
+- [ ] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch
+
+**Left out:** live prices, bank connections, publishing a website, and 3D games.
+
+### Build 4: Milestones, then the night shift
+
+**Goal:** finish projects with 10 to 20 steps. This is the chance that no step gets stuck, calculated, not measured:
+
+| Steps that work | 5 steps | 10 steps | 20 steps |
+|---|---|---|---|
+| 91%, as today | 63% | 40% | 16% |
+| 95% | 77% | 60% | 36% |
+| 98% | 90% | 82% | 67% |
+
+Even at 98%, a long project gets stuck sooner or later. So one stuck step must not stop everything else.
+
+**Milestones**
+
+1. The Manager splits a big idea into milestones of up to 5 steps. Each one ends with something the player can use.
+2. Only the next milestone is planned step by step. After it, the player tries the project, and the Manager plans on from the real code.
+3. All questions come before the first step of a milestone.
+4. Every step says which earlier steps it needs. If one gets stuck, the team goes on with those that don't need it.
+5. A stuck step is split into two smaller ones once, without the player having to ask.
+
+**The night shift**
+
+1. The player approves up to 10 steps and leaves. More would build on things nobody has looked at.
+2. The team works on a copy. The real project doesn't change.
+3. A step counts as done only if its check failed before and passes now.
+4. In the morning, the player goes through the steps one at a time, sees each change and its checks, and accepts or rejects it. Rejecting a step also drops the ones that need it. There is no "accept all" (principle 4).
+5. The app asks the computer to stay awake until the work is done, and says up front that the laptop has to be plugged in and open.
+
+**What changes:** a new table for milestones, and two new columns for steps: their milestone and what they need. In `core.py`, `work()` no longer stops at the first stuck step. The copy is a second Git folder of the same project.
+
+**Done when**
+
+- [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop
+- [ ] When one step is made to get stuck, every step that doesn't need it still gets done
+- [ ] After a night, the real project is unchanged until the player accepts a step
+- [ ] Rejecting a step removes the ones that need it, and the checks of the rest still pass
+- [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
+
+**Left out:** several agents at the same time, and work that starts by itself.
