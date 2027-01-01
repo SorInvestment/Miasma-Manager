@@ -161,6 +161,8 @@ class Planning(PageCase):
         found |= {"words": "expenses", "works_out": "the sum", "counts": "all of them"}
         self.assertEqual(self.picked("When no expenses exist, the page shows 'Nothing here yet'. The list displays a total count of expenses like '3 expenses'.", {"kind": "result"}, found), {"kind": "result", "label": "expenses", "works": "count", "counts": "all"})
         self.assertEqual(self.picked("The page shows how much was spent on a number of trips, such as Trips: $40.00.", {"kind": "result"}, found)["works"], "sum")
+        for goal, works in (("The page shows the amount of the largest expense in the list, formatted as 'Biggest: $X.XX'.", "high"), ("The average of all amounts is shown.", "average"), ("The biggest category and its sum are shown.", "sum"), ("It shows the sum of the amounts.", "sum")):
+            self.assertEqual(self.picked(goal, {"kind": "result"}, found)["works"], works)
         self.assertEqual(self.picked("The page greets me.", {"kind": "result"}, found | {"works_out": "something else"}, {"words": "Hello", "when": "there are entries in the list"})["words"], "Hello")
 
     def test_nothing_is_added_twice(self) -> None:

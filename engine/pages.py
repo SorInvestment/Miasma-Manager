@@ -74,7 +74,8 @@ WHEN = {"the list is empty": "empty", "there are entries in the list": "entries"
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
 EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]?([^\"'\u201c\u201d]+?)[\"'\u201d]?(?:\.(?!\d)|,(?!\d)|$)")
-COUNTED = re.compile(r"\b(?:how many|count|number of)\b", re.IGNORECASE)
+# A small model often answers "the sum", whatever the feature says. These words say it plainly.
+NO_SUM = {"average": r"\baverage\b", "high": r"\b(?:biggest|largest|highest)\b", "low": r"\b(?:smallest|lowest|cheapest)\b", "count": r"\b(?:how many|count|number of)\b"}
 MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
@@ -194,8 +195,8 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         shape = {"words": TEXT, "works_out": one_of([*works, ELSE]), "counts": one_of(list(only)), **({"number": one_of(fields["number"])} if fields["number"] else {}), **({"choice_of": one_of(fields["choice"])} if fields["choice"] else {})}
         found = then("Which words stand right next to it on the page, without the number or name that changes? What does the page work out, of which number, and which entries count?", **shape)
         if (works := found.get("works_out", ELSE)) != ELSE:
-            if RESULTS[works] == "sum" and COUNTED.search(feature) and not MONEY.search(feature):
-                works = WORKS["count"]
+            if RESULTS[works] == "sum":
+                works = WORKS[not_a_sum(feature, fields["choice"])]
             counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
             about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
             return kind, about | ({} if RESULTS[works] in ("count", "early", "late") else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})
@@ -259,6 +260,14 @@ def new_field(name: str, kind: str, choices: list[str], feature: str) -> dict:
     """A new field for a check. Choices count only if the feature names at least two."""
     named = list(dict.fromkeys(choice.strip() for choice in choices if choice.strip() and choice.strip().lower() in feature.lower()))
     return {"name": name.strip().strip(":"), **({"type": "choice", "choices": named} if len(named) > 1 else {"type": kind})}
+
+
+def not_a_sum(feature: str, choices: list[str]) -> str:
+    """What the page works out instead of a sum, if the feature says so. The biggest category is the one with the highest sum, so that stays."""
+    found = [works for works, words in NO_SUM.items() if re.search(words, feature, re.IGNORECASE)]
+    if not found or (found[0] == "count" and MONEY.search(feature)) or (found[0] in ("high", "low") and any(name.lower() in feature.lower() for name in choices)):
+        return "sum"
+    return found[0]
 
 
 def label_in(words: str, feature: str, form: list[dict]) -> str:
