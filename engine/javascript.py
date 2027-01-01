@@ -10,6 +10,7 @@ DEFINED = re.compile(rf"(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\s*
 DECLARED = re.compile(r"(?:export\s+)?(?:const|let|var)\s+(.*)", re.DOTALL)
 HANDLER = re.compile(r"(.+?)\.(?:on([a-z]+)\s*=(?!=)|addEventListener\(\s*['\"`](\w+)['\"`])", re.DOTALL)
 DEFINES = re.compile(rf"\b(?:function\s*\*?|class|const|let|var)\s+({WORD})")
+TAKES = re.compile(rf"\bfunction\b[^(]*\(([^()]*)\)|\(([^()]*)\)\s*=>|({WORD})\s*=>")  # What a function is given.
 FUNCTION = re.compile(rf"=\s*(?:async\s*)?(?:function\b|\([^()]*(?:\([^()]*\)[^()]*)*\)\s*=>|{WORD}\s*=>)")
 
 
@@ -180,6 +181,16 @@ def never_used(files: dict[str, str]) -> list[str]:
     """Functions of a page that nothing else mentions, so they never run."""
     code, everything = files.get("script.js", ""), "\n".join(files.values())
     return [name for name in definitions(code) or {} if name.isidentifier() and len(re.findall(rf"(?<![\w$]){name}(?![\w$])", everything)) == 1]
+
+
+def never_works(code: str) -> list[str]:
+    """Constants that get a new value somewhere, which always fails. Left out if the same name can also mean something else there."""
+    plain, found = blank(code), []
+    for part in split(code) or []:
+        for name in names(part) if re.match(r"\s*const\b", blank(part)) else []:
+            if name.isidentifier() and DEFINES.findall(plain).count(name) == 1 and not any(re.search(rf"(?<![\w$]){name}(?![\w$])", "".join(one)) for one in TAKES.findall(plain)):
+                found += [name] * bool(re.search(rf"(?:^|[\n{{;)>])\s*{name}\s*=(?![=>])", plain))
+    return found
 
 
 def is_function(statement: str) -> bool:

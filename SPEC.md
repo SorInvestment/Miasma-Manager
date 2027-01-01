@@ -256,7 +256,7 @@ This is built first because the report card, quests, and model choice depend on 
 
 These thresholds are starting assumptions, not industry standards.
 
-**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. When `qwen3.5:4b` could see its errors and try up to 3 fixes, its coding score rose from 79% to 91%. See the [full results](benchmark/RESULTS.md). The 3D speed test in R12 is still to come.
+**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. When `qwen3.5:4b` could see its errors and try up to 3 fixes, its coding score rose from 79% to 91%, and to 95% in January 2027, with better practice tests. See the [full results](benchmark/RESULTS.md). The 3D speed test in R12 is still to come.
 
 ## 10. Phases
 
@@ -383,7 +383,7 @@ Section 14 names the three biggest risks of the next builds.
 
 ## 14. The next four builds
 
-Planned in January 2027. Build 1 is written and tested on the target laptop. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 is finished too, except for one check that was missed by one answer and moved to build 4. Build 3 has begun. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -511,22 +511,24 @@ On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 
 
 ### Build 2: Second model and one-function edits
 
-**Goal:** fewer stuck steps. Today, 91% of the benchmark's coding answers pass with up to 3 fixes. If project steps do equally well, 63% of projects with 5 steps get through without a stuck one. At 95%, it would be 77%.
+**Order:** the ten changes first, because nothing else can be judged without them. Then best of 3, then the second model. One-function edits were planned as the last step, but are skipped: build 1 already asks for only the functions that change, and no failure came from sending too much. The last step is a check for buttons instead.
+
+**Goal:** more changes to web pages that are right, and fewer wrong ones that are marked as done. When this was planned, 91% of the benchmark's coding answers passed with up to 3 fixes. Better practice tests alone made it 95%. If project steps did equally well, 77% of projects with 5 steps would get through without a stuck one. Changes to web pages don't: of the first 30 tries, 18 were right, 7 were wrong but marked as done, and 5 got stuck. So that is where this build is measured.
 
 **One-function edits**
 
 1. The agent says in one or two sentences what has to change.
-2. It picks the place from a list of parts that really exist, such as a function, a value, or a key handler. It can't answer anything else.
-3. It gets that part, the checks, and a map of the project: one line for every function, made by plain code. It returns only that part, and may add one new function.
-4. Plain code puts the part in by name and runs all checks on the whole project.
+2. It picks 1 to 3 places from a list of parts that really exist, such as a function, a value, or a key handler. It can't answer anything else. One place is not enough: a new field needs the form, the function that adds, and the one that shows.
+3. It gets those parts, the checks, and a map of the project: one line for every function, made by plain code. It returns only those parts, and may add one new function.
+4. Plain code puts them in by name and runs all checks on the whole project.
 
-Python code can already be split into parts (`pieces()` in `engine/agent.py`). JavaScript needs the same. New files are still written whole.
+Python code can already be split into parts (`pieces()` in `engine/agent.py`). JavaScript can too, since build 1. New files are still written whole.
 
 **Second model**
 
 1. The engine gets a list of models instead of one. After 3 failed fixes, it goes back to the code from before the step, and the second model gets 3 tries.
 2. Only one model is in memory at a time. Switching took about a minute in the tests.
-3. The first choice is `qwen2.5-coder:7b`, a 4.7 GB download. In the benchmark, it solved two tasks every time that `qwen3.5:4b` never solved on its first try.
+3. Two candidates are measured: `qwen2.5-coder:7b`, a 4.7 GB download, and `nemotron-3.5-bolt:e2b`. In the benchmark, the first one solved two tasks every time that `qwen3.5:4b` never solved on its first try.
 4. It is optional. Without it, a stuck step waits for the player, as it does today.
 5. The desk shows which model is working, and the Secretary can say which one solved a step.
 
@@ -535,22 +537,95 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 1. The agent gives up to 3 answers to the same step, with more randomness than today. It stops at the first one that passes.
 2. The checks pick the answer, not the AI.
 3. Only then do the fixes start, from the best answer.
-4. It costs time: up to 3 answers before the first fix. So it stays only if it gains at least 2 points in the benchmark.
+4. It costs time: up to 3 answers before the first fix. So it stays only if it gains on the fresh page changes.
+
+**Measured on the fresh set** (`qwen3.5:4b` on the development computer, 30 tries each)
+
+| Engine | Right | Wrongly marked done | Stuck | Median time |
+|---|---|---|---|---|
+| Before the fixes from the first set | 17 | 5 | 8 | 128 s |
+| With all five of them | 18 | 5 | 7 | 123 s |
+| With the three that stayed | 17 | 5 | 8 | 123 s |
+| The same, with best of 3 | 19 | 3 | 8 | 169 s |
+| Then `qwen2.5-coder:7b` | 23 | 5 | 2 | 174 s |
+| Then `nemotron-3.5-bolt:e2b` | 22 | 5 | 3 | 174 s |
+
+One more right answer out of 30 is too little to call a gain. So only the three fixes that catch a wrong page stay: a constant that gets a new value, a total that is missing for a second choice, and "null" on the page. The first one also explains the extra right answer. Two others changed no result and were taken out again: a longer explanation when a value hides a function of the same name, and another rule for when a reply replaces the whole script.
+
+Best of 3 stays, but only for web pages. It got more right and fewer wrong ones marked as done. Nobody has measured it for the terminal, so nothing changes there. Two more right answers out of 30 are a small gain, within the noise of running the same thing again, and not a proven one. A step takes about 40% longer.
+
+The fresh set has now decided which fixes stay, whether best of 3 stays, and whether a second model does. So it isn't untouched anymore, and a later build needs a new one.
+
+Tries that a change can't affect were not run again: with best of 3, a step whose first answer passes goes exactly the same way.
+
+The second model stays in the code, but turned off. Both candidates got more steps right, and both also marked more wrong ones as done. Nobody notices those, while a stuck step says so. In two of those four, the step asked for a button, and the model only wrote the button's name into a message.
+
+**Check for buttons, tried and taken out again:** when a step calls something a button, such as "a button called Undo", and its check looks for those words, the page needed a real button with that name. It was scored on a third set of ten changes, written before the check and before anything was measured with it. Best of 3 ran there with and without the check, and then `qwen2.5-coder:7b` got one more chance.
+
+**Measured on the third set** (`qwen3.5:4b` on the development computer, 30 tries each)
+
+| Engine | Right | Wrongly marked done | Stuck | Median time |
+|---|---|---|---|---|
+| Best of 3, without the check for buttons | 20 | 5 | 5 | 123 s |
+| The same, with the check | 19 | 5 | 6 | 119 s |
+| Then `qwen2.5-coder:7b` | 21 | 6 | 3 | not comparable |
+
+The check gained nothing here. It also changes what the agent is told, so the model writes different code, and one try more or less is noise. The fairer test is to run the check on pages that were already accepted without it:
+
+| Pages accepted without the check, where the step asks for a button | Wrong ones it refuses | Right ones it refuses |
+|---|---|---|
+| Third set | 0 of 2 | 0 of 6 |
+| Fresh set | 2 of 3 | 0 of 7 |
+
+Both pages that it refuses came from second models, and it was designed from them. The wrong pages of `qwen3.5:4b` do have a real button, but the button does the wrong thing. So the check was taken out. What is missing is a check of what a button does, not of whether it is there. That is a lead for build 3.
+
+**Measured on the target laptop** (January 2027, `qwen3.5:4b`, the third set, 10 tries each, plugged in except for 48 seconds at the start)
+
+| Engine | Right | Wrongly marked done | Stuck | Mean time | Median time | Longest | Peak memory |
+|---|---|---|---|---|---|---|---|
+| One answer, then up to 3 fixes | 4 | 4 | 2 | 146 s | 89 s | 413 s | 5.5 GB |
+| Best of 3, then up to 3 fixes | 5 | 5 | 0 | 122 s | 88 s | 298 s | 5.5 GB |
+
+Best of 3 isn't too slow there, so it stays on. These tries can't show that it is faster or better: 7 of the 10 passed the app's checks with the first answer, where both ways do the same. Of the 2 that got stuck with one answer, best of 3 got one right and turned the other into a wrong one marked as done.
+
+**Wrong but marked as done: 5 of 10 on the laptop, and 5 of 30 on the development computer.** Four changes were wrong both times on the laptop: marking late tasks, showing what is due tomorrow, sorting by name, and asking before deleting. Most of them go wrong only after a second entry, a tick, or a delete, which the app's checks don't try. That is the number that build 3 has to bring down.
+
+The second model stays off. It solved 2 more steps, and marked 1 more wrong one as done.
+
+**Memory:** while a model is loaded, Ollama keeps the state of earlier questions, up to 8 GB. After 30 questions, `qwen3.5:4b` needed 12 GB instead of 3, and the development computer ran out of memory when the second model was loaded. So the app unloads a model after 10 questions, and always before it loads another one.
+
+Measured with 24 real questions to `qwen3.5:4b`, with short answers:
+
+| Way | Most memory | Time for all |
+|---|---|---|
+| As Ollama does it | 7.1 GB, and still growing | not comparable, because other tests ran at the same time |
+| Unloading after 10 questions | 5.7 GB | 803 s |
+| Ollama started without this cache | 4.6 GB | 781 s |
+
+With real steps, whose questions and answers are longer, it takes more: in 12 tries of the third set, the peak was between 4.9 and 7.1 GB, with the unloading.
+
+Loading the model again cost 5 and 17 seconds, so about 4 seconds for an average step. Starting Ollama with `LLAMA_ARG_CACHE_RAM=0` would be even better, but Homegrown doesn't start Ollama, and a beginner would have to set that up on their own computer. So the app unloads.
+
+On the laptop, the peak was 5.5 GB, so unloading after 10 questions stays. Above 8 GB, it would have been 5.
 
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
 
-- [ ] The benchmark has 10 changes to two small pages, with checks written by a person, each tried 3 times
-- [ ] The report card shows a rating for browser projects from those results
-- [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
+- [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
+- [x] The report card shows a rating for browser projects from those results. It is Shaky: 20 of 30 on the development computer, and 5 of 10 on the target laptop
+- [x] One-function edits pass more often there than whole files. Otherwise, they are not used. They are skipped, because there was no failure that they would have fixed
+- **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 19 right and 5 wrongly marked done with it, 20 and 5 without it. So it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
-- [ ] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained
-- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, and no right answer gets broken
-- [ ] Best of 3 gains at least 2 points there. Otherwise, it is not used
-- [ ] Without the second model, everything works as before
+- [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
+- **Missed by one, and moved to build 4, still open:** in the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaced the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left were all one task, `format_duration`. Fixing that one would be tuning to the benchmark. The last run on the target laptop got 75, and no right answer was broken. The question isn't the same each time, because the errors shown to the model say how many seconds the tests took. That probably explains the one answer more or less, but it isn't proven. So the 76 before was partly luck. This benchmark also has its own loop for fixes, so it never showed whether build 2 kept the coding steps of the app working
+- [x] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
+- [x] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off. It isn't: 88 s with it and 89 s without, for a typical step
+- [x] Without the second model, everything works as before. It is off, and a step that gets stuck stops where it did
 
-**Left out:** a bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
+**Known limit:** the app has no check for how something looks, such as crossing out tasks that are done. Such a step is marked "Not tested".
+
+**Left out:** the graphics chip, because it was no faster on the target laptop (11.1 tokens per second instead of 11.6). A bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
 
 ### Build 3: Starting points
 
@@ -590,7 +665,7 @@ A starting point is a small working project with its own checks and its own kind
 
 | Steps that work | 5 steps | 10 steps | 20 steps |
 |---|---|---|---|
-| 91%, as today | 63% | 40% | 16% |
+| 91%, as in December 2026 | 63% | 40% | 16% |
 | 95% | 77% | 60% | 36% |
 | 98% | 90% | 82% | 67% |
 
@@ -621,6 +696,7 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 - [ ] After a night, the real project is unchanged until the player accepts a step
 - [ ] Rejecting a step removes the ones that need it, and the checks of the rest still pass
 - [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
+- [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says
 
 **Left out:** several agents at the same time, and work that starts by itself.
 
@@ -632,8 +708,8 @@ The rules of section 14 apply here too: one pull request for each phase, every b
 
 | Target | Today | Goal |
 |---|---|---|
-| Coding answers in the benchmark that pass, with fixes | 91% | 95 to 97% |
-| Projects with 5 steps and no stuck one | 63%, calculated | 75 to 85% |
+| Coding answers in the benchmark that pass, with fixes | 95% | 95 to 97% |
+| Projects with 5 steps and no stuck one | 77%, calculated from that | 75 to 85% |
 | Longest finished project | 5 steps | 30 or more, in modules |
 
 ### Phase 6: Libraries stored locally

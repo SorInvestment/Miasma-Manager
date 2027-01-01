@@ -1,0 +1,302 @@
+"""Three sets of ten changes to two small web pages. The app's own engine makes them, the same way it does for a player.
+
+The agent sees the checks that the app would use. Whether a change is really right is decided by other ones, which it never sees.
+
+The engine was improved by looking at what went wrong in the first set. The fresh one decided what stays in build 2, and its answers led to
+the check for buttons. So only the third one is fair: it was written before that check, and before anything was measured with it.
+"""
+import hashlib
+import json
+import random
+import tempfile
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from engine.agent import keep_rest, read_reply
+from engine.core import Engine
+from engine.features import NOTHING_THERE, make_check, one_file, page_problem, read_form
+from engine.page import use_anywhere
+from engine.pages import START, START_CHECKS, with_new
+from engine.project import PAGE
+
+WEB = Path(__file__).parent / "web"
+PLACES = {"one": "In one place", "several": "In several places", "looks": "How it looks", "older": "Without breaking an older feature"}
+STARTS = {
+    "tracker": (START, START_CHECKS),
+    "todo": (
+        {name: (WEB / "todo" / name).read_text(encoding="utf-8") for name in PAGE},
+        [("order", {"field": "Due", "first": "low"}), ("delete", {}), ("refuse", {"field": "Task", "wrong": ""}), ("keep", {})],
+    ),
+}
+RELOAD = {"do": "reload"}
+
+
+def spend(amount: str, category: str = "Food", date: str = "2026-01-05", **more: str) -> dict:
+    return {"do": "add", "entry": {"Amount": amount, "Category": category, "Date": date, **{name.replace("_", " "): text for name, text in more.items()}}, "exact": True}
+
+
+def plan(task: str, due: str, **more: str) -> dict:
+    return {"do": "add", "entry": {"Task": task, "Due": due, **more}, "exact": True}
+
+
+def see(*texts: str) -> list[dict]:
+    return [{"do": "see", "text": text} for text in texts]
+
+
+def gone(*texts: str) -> list[dict]:
+    return [{"do": "gone", "text": text} for text in texts]
+
+
+def delete(text: str) -> dict:
+    return {"do": "remove", "text": text}
+
+
+def tick(task: str, done: str = "yes") -> dict:
+    return {"do": "type", "into": "Done", "text": done, "near": task}
+
+
+def crossed(text: str, no: bool = False) -> dict:
+    return {"do": "look", "text": text, "style": "textDecorationLine", "has": "line-through", "no": no}
+
+
+@dataclass(frozen=True)
+class Change:
+    id: str
+    places: str
+    title: str
+    goal: str
+    checks: list[tuple[str, dict]]  # The kinds the app has. It has none for how something looks.
+    hidden: list[list[dict]] = field(repr=False)
+
+    @property
+    def page(self) -> str:
+        return self.id.partition("-")[0]
+
+    @property
+    def start(self) -> dict[str, str]:
+        return STARTS[self.page][0]
+
+    @property
+    def solution(self) -> dict[str, str]:
+        """The right answer, written the way an agent replies: only what changes."""
+        files, _ = read_reply((WEB / "solutions" / f"{self.id}.md").read_text(encoding="utf-8"), PAGE)
+        return self.start | {name: keep_rest(self.start[name], code, name)[0] for name, code in files.items()}
+
+    def make_checks(self) -> list[dict]:
+        made = []
+        for kind, about in self.checks:
+            made.append(make_check(kind, with_new(read_form(self.start), [{"checks": made}]), **about) | {"files": PAGE})
+        return made
+
+
+THREE = [plan("Milk", "2026-01-07"), plan("Bread", "2026-01-05"), plan("Eggs", "2026-01-09")]
+CHANGES = [
+    Change(
+        "tracker-count", "one", "Count the expenses", "The page shows how many expenses there are, such as 3 expenses.",
+        [("words", {"words": "3 expenses", "when": "entries"})],
+        [[spend("40"), spend("7.25", "Rent"), spend("300"), *see("3 expenses", "40", "7.25", "300"), delete("7.25"), *see("2 expenses"), *gone("3 expenses"), RELOAD, *see("2 expenses"), spend("12"), *see("3 expenses")]],
+    ),
+    Change(
+        "tracker-empty", "one", "Say when there is nothing yet", "While there are no expenses, the page shows: Nothing here yet",
+        [("words", {"words": "Nothing here yet", "when": "empty"})],
+        [[*see("Nothing here yet"), spend("40"), *gone("Nothing here yet"), *see("40"), delete("40"), *see("Nothing here yet"), *gone("40"), spend("12"), *gone("Nothing here yet"), *see("12"), RELOAD, *gone("Nothing here yet"), *see("12")]],
+    ),
+    Change(
+        "tracker-games", "one", "Add Games as a category", "A person can also pick Games as the category, and the list shows it.",
+        [("choice", {"field": "Category", "choice": "Games"})],
+        [[spend("40", "Games"), spend("12"), spend("5", "Other"), *see("Games: $40.00", "Food: $12.00", "Other: $5.00", "Everything: $57.00"), RELOAD, *see("Games: $40.00"), delete("40"), *see("Games: $0.00"), *gone("40")]],
+    ),
+    Change(
+        "todo-left", "one", "Count what is left", "The page shows how many tasks are not done yet, such as 3 tasks left.",
+        [("words", {"words": "3 tasks left", "when": "entries"})],
+        [[*THREE, *see("3 tasks left"), tick("Milk"), *see("2 tasks left", "Milk"), *gone("3 tasks left"), RELOAD, *see("2 tasks left"), tick("Milk", "no"), *see("3 tasks left"), delete("Eggs"), *see("2 tasks left"), *gone("Eggs")]],
+    ),
+    Change(
+        "tracker-note", "several", "Add a note to each expense", "The form asks for a note too, in a field called Note. It can stay empty. Each expense in the list shows its note.",
+        [("field", {"new": {"name": "Note", "type": "text"}})],
+        [[spend("40", Note="Pizza"), spend("12", Note=""), *see("Pizza", "12", "Everything: $52.00"), RELOAD, *see("Pizza"), delete("40"), *gone("Pizza"), *see("12")]],
+    ),
+    Change(
+        "tracker-paid", "several", "Keep track of cash and card",
+        "The form asks how it was paid, in a field called Paid with, with the choices Cash and Card. Each expense in the list shows it. The totals also show how much was paid with Cash, and how much with Card.",
+        [("field", {"new": {"name": "Paid with", "type": "choice", "choices": ["Cash", "Card"]}}), ("total", {"field": "Amount", "each": "Paid with"})],
+        [[spend("40", Paid_with="Cash"), spend("15", Paid_with="Card"), spend("8", "Rent", Paid_with="Cash"), spend("5", "Travel", Paid_with="Card"), *see("48", "20", "Food: $55.00", "Rent: $8.00", "Everything: $68.00"), RELOAD, *see("48", "20"), delete("15"), *see("48", "Everything: $53.00"), *gone("15", "20")]],
+    ),
+    Change(
+        "todo-priority", "several", "Give each task a priority", "The form asks for a priority too, in a field called Priority, with the choices High, Normal, and Low. Each task in the list shows its priority.",
+        [("field", {"new": {"name": "Priority", "type": "choice", "choices": ["High", "Normal", "Low"]}})],
+        [[plan("Milk", "2026-01-07", Priority="Low"), *see("Low"), *gone("High"), plan("Bread", "2026-01-05", Priority="High"), *see("High"), {"do": "order", "texts": ["Bread", "Milk"]}, tick("Milk"), RELOAD, *see("High", "Low"), delete("Bread"), *gone("High"), *see("Low", "Milk")]],
+    ),
+    Change(
+        "todo-clear", "several", "Delete everything that is done", "A button called Clear done deletes every task that is done. All the others stay.",
+        [("words", {"words": "Clear done", "when": "entries"})],
+        [[*THREE, tick("Milk"), tick("Eggs"), {"do": "click", "on": "Clear done"}, *gone("Milk", "Eggs"), *see("Bread"), RELOAD, *gone("Milk", "Eggs"), *see("Bread"), {"do": "click", "on": "Clear done"}, *see("Bread"), *THREE[:1], *see("Milk")]],
+    ),
+    Change(
+        "todo-crossed", "looks", "Cross out what is done", "The name of a task that is done is crossed out in the list. The others are not.",
+        [],
+        [[*THREE[:2], crossed("Milk", no=True), tick("Milk"), crossed("Milk"), crossed("Bread", no=True), RELOAD, crossed("Milk"), tick("Milk", "no"), crossed("Milk", no=True)]],
+    ),
+    Change(
+        "tracker-budget", "older", "Warn about the budget", "The page shows the words Over budget while all expenses together are above 500.",
+        [("words", {"words": "Over budget", "when": "total", "limit": "500"})],
+        [[spend("300"), spend("200", "Rent"), *gone("Over budget"), spend("1"), *see("Over budget", "300", "200", "Everything: $501.00"), RELOAD, *see("Over budget", "300"), delete("300"), *gone("Over budget", "300"), *see("200", "Everything: $201.00")]],
+    ),
+]
+
+
+FRESH = [
+    Change(
+        "tracker-biggest", "one", "Show the biggest expense", "The page shows the amount of the biggest expense, such as Biggest: $300.00",
+        [("words", {"words": "Biggest", "when": "entries"})],
+        [[*gone("Infinity"), spend("40"), spend("300", "Rent"), spend("7.25"), *see("Biggest: $300.00", "40", "7.25"), RELOAD, *see("Biggest: $300.00"), delete("300"), *see("Biggest: $40.00"), *gone("300"), spend("100"), *see("Biggest: $100.00"), delete("100"), delete("40"), delete("7.25"), *gone("Infinity")]],
+    ),
+    Change(
+        "tracker-share", "one", "Share the costs", "Two people share all expenses equally. The page shows what each of them pays, such as Each pays: $30.00",
+        [("words", {"words": "Each pays", "when": "entries"})],
+        [[spend("40"), spend("21", "Rent"), *see("Each pays: $30.50", "Everything: $61.00"), RELOAD, *see("Each pays: $30.50"), delete("21"), *see("Each pays: $20.00", "40"), spend("300"), *see("Each pays: $170.00")]],
+    ),
+    Change(
+        "tracker-limit", "one", "Refuse very large amounts", "An amount above 1000 is not added. The page says why instead. Exactly 1000 is fine.",
+        [("refuse", {"field": "Amount", "wrong": "1500"})],
+        [[spend("40"), spend("12"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("1000.50")["entry"], "exact": True}, *see("Everything: $52.00"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("-5")["entry"], "exact": True}, spend("1000"), *see("Everything: $1052.00"), RELOAD, *see("Everything: $1052.00")]],
+    ),
+    Change(
+        "todo-next", "one", "Show what comes next", "The page shows the task that is due first and not done yet, such as Next: Bread. When everything is done, it doesn't show Next.",
+        [("words", {"words": "Next", "when": "entries"})],
+        [[*THREE, *see("Next: Bread"), tick("Bread"), *see("Next: Milk"), *gone("Next: Bread"), RELOAD, *see("Next: Milk"), delete("Milk"), *see("Next: Eggs", "Bread"), tick("Eggs"), *gone("Next"), *see("Eggs")]],
+    ),
+    Change(
+        "tracker-shop", "several", "Ask for the shop", "The form asks for the shop too, in a field called Shop. Without a shop, the expense is not added, and the page says why. Each expense in the list shows its shop.",
+        [("field", {"new": {"name": "Shop", "type": "text"}}), ("refuse", {"field": "Shop", "wrong": ""})],
+        [[spend("40", Shop="Corner"), spend("12", Shop="Market"), *see("Corner", "Market"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("5", Shop="")["entry"], "exact": True}, *see("Everything: $52.00"), RELOAD, *see("Corner", "Market"), delete("40"), *gone("Corner"), *see("Market")]],
+    ),
+    Change(
+        "tracker-reset", "several", "Start over", "A button called Start over deletes all expenses.",
+        [("words", {"words": "Start over", "when": "entries"})],
+        [[spend("40"), spend("12", "Rent"), {"do": "click", "on": "Start over"}, *gone("40", "12", "52"), *see("Everything: $0.00"), RELOAD, *gone("40", "12", "52"), spend("7.25"), *see("Everything: $7.25")]],
+    ),
+    Change(
+        "todo-minutes", "several", "Plan the time", "The form asks how many minutes a task takes, in a field called Minutes. Each task in the list shows its minutes. The page also shows the minutes of all tasks together, such as Together: 75",
+        [("field", {"new": {"name": "Minutes", "type": "number"}}), ("total", {"field": "Minutes"})],
+        [[plan("Milk", "2026-01-07", Minutes="40"), plan("Bread", "2026-01-05", Minutes="35"), plan("Eggs", "2026-01-09", Minutes="100"), *see("40", "35", "100", "Together: 175"), RELOAD, *see("40", "Together: 175"), delete("Milk"), *see("Together: 135"), *gone("175")]],
+    ),
+    Change(
+        "todo-hide", "several", "Hide what is done", "A button called Hide done hides all tasks that are done. Then the button is called Show done, and a click on it shows them again.",
+        [("words", {"words": "Hide done", "when": "entries"})],
+        [[*THREE, tick("Milk"), *see("Milk"), {"do": "click", "on": "Hide done"}, *gone("Milk"), *see("Bread", "Eggs"), {"do": "click", "on": "Show done"}, *see("Milk", "Bread", "Eggs", "Hide done"), delete("Milk"), *gone("Milk"), RELOAD, *gone("Milk"), *see("Bread", "Eggs")]],
+    ),
+    Change(
+        "tracker-added", "older", "Say that it worked", "After an expense was added, the message under the form says Added. After a wrong one, it says what is wrong, as before.",
+        [("words", {"words": "Added", "when": "entries"})],
+        [[spend("40"), *see("Added", "40"), {"do": "refuse", "texts": ["40"], "entry": spend("-5")["entry"], "exact": True}, *gone("Added"), spend("12"), *see("Added", "Everything: $52.00"), *gone("above zero")]],
+    ),
+    Change(
+        "todo-busy", "older", "Warn when there is a lot to do", "The page shows the word Busy while at least 3 tasks are not done yet.",
+        [("words", {"words": "Busy", "when": "entries"})],
+        [[*THREE[:2], *gone("Busy"), {"do": "refuse", "texts": ["Milk", "Bread"], "entry": plan("", "2026-01-05")["entry"], "exact": True}, THREE[2], *see("Busy"), tick("Milk"), *gone("Busy"), RELOAD, *gone("Busy"), tick("Milk", "no"), *see("Busy"), delete("Eggs"), *gone("Busy"), *see("Milk")]],
+    ),
+]
+
+THIRD = [
+    Change(
+        "tracker-average", "one", "Show the average", "The page shows the average amount of all expenses, such as Average: $20.00",
+        [("words", {"words": "Average", "when": "entries"})],
+        [[*gone("Infinity"), spend("40"), spend("21", "Rent"), *see("Average: $30.50", "Everything: $61.00"), RELOAD, *see("Average: $30.50"), delete("21"), *see("Average: $40.00"), spend("5"), *see("Average: $22.50"), delete("40"), delete("5"), *gone("Infinity")]],
+    ),
+    Change(
+        "todo-progress", "one", "Show the progress", "The page shows how many tasks are done, such as 0 of 3 done.",
+        [("words", {"words": "0 of 3 done", "when": "entries"})],
+        [[*THREE, *see("0 of 3 done"), tick("Milk"), *see("1 of 3 done", "Milk"), RELOAD, *see("1 of 3 done"), delete("Milk"), *see("0 of 2 done"), tick("Bread"), tick("Eggs"), *see("2 of 2 done")]],
+    ),
+    Change(
+        "todo-late", "one", "Point out late tasks", "A task shows the word Late while its due date is before today and it is not done yet.",
+        [("words", {"words": "Late", "when": "entries"})],
+        [[plan("Milk", "2026-01-20"), plan("Eggs", "2026-01-15"), *gone("Late"), plan("Bread", "2026-01-10"), *see("Late"), tick("Bread"), *gone("Late"), RELOAD, *gone("Late"), *see("Bread"), tick("Bread", "no"), *see("Late"), delete("Bread"), *gone("Late"), *see("Milk", "Eggs")]],
+    ),
+    Change(
+        "tracker-future", "one", "Refuse days in the future", "An expense with a date after today is not added. The page says why instead. Today is fine.",
+        [("refuse", {"field": "Date", "wrong": "2030-01-01"})],
+        [[spend("40"), {"do": "refuse", "texts": ["40"], "entry": spend("5", date="2026-01-16")["entry"], "exact": True}, spend("12", date="2026-01-15"), *see("Everything: $52.00"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("-5")["entry"], "exact": True}, RELOAD, *see("Everything: $52.00")]],
+    ),
+    Change(
+        "tracker-copy", "several", "Copy an expense", "Each expense has a button called Copy. It adds the same expense once more.",
+        [("words", {"words": "Copy", "when": "entries"})],
+        [[spend("40", "Rent"), spend("12"), {"do": "click", "on": "Copy", "near": "40"}, *see("Rent: $80.00", "Everything: $92.00"), RELOAD, *see("Rent: $80.00", "Everything: $92.00"), delete("40"), *see("Rent: $40.00", "Everything: $52.00", "12")]],
+    ),
+    Change(
+        "tracker-undo", "several", "Bring back what was deleted", "The page has a button called Undo. It brings back the expense that was deleted last.",
+        [("words", {"words": "Undo", "when": "entries"})],
+        [[spend("40"), spend("12", "Rent"), delete("40"), *gone("40"), {"do": "click", "on": "Undo"}, *see("40", "Everything: $52.00"), delete("12"), *gone("12"), {"do": "click", "on": "Undo"}, *see("12", "Everything: $52.00"), RELOAD, *see("40", "12", "Everything: $52.00")]],
+    ),
+    Change(
+        "todo-place", "several", "Say where it has to be done", "The form asks for a place too, in a field called Place. It can stay empty. Each task in the list shows its place.",
+        [("field", {"new": {"name": "Place", "type": "text"}})],
+        [[plan("Milk", "2026-01-07", Place="Market"), plan("Bread", "2026-01-05", Place=""), *see("Market", "Bread"), {"do": "order", "texts": ["Bread", "Milk"]}, RELOAD, *see("Market"), tick("Milk"), *see("Market"), delete("Milk"), *gone("Market"), *see("Bread")]],
+    ),
+    Change(
+        "todo-later", "several", "Move a task to the next day", "Each task has a button called One day later. It moves the due date of that task by one day.",
+        [("words", {"words": "One day later", "when": "entries"})],
+        [[*THREE[:2], {"do": "click", "on": "One day later", "near": "Bread"}, *see("2026-01-06", "2026-01-07"), *gone("2026-01-05"), *[{"do": "click", "on": "One day later", "near": "Bread"}] * 2, *see("2026-01-08", "2026-01-07"), {"do": "order", "texts": ["Milk", "Bread"]}, RELOAD, *see("2026-01-08"), plan("Eggs", "2026-01-31"), {"do": "click", "on": "One day later", "near": "Eggs"}, *see("2026-02-01")]],
+    ),
+    Change(
+        "todo-sort", "older", "Sort by name", "A button called Sort by name puts the tasks in order from A to Z. Until someone clicks on it, the task that is due first stays at the top.",
+        [("words", {"words": "Sort by name", "when": "entries"})],
+        [[*THREE, {"do": "order", "texts": ["Bread", "Milk", "Eggs"]}, {"do": "click", "on": "Sort by name"}, {"do": "order", "texts": ["Bread", "Eggs", "Milk"]}, delete("Eggs"), *gone("Eggs"), *see("Bread", "Milk")]],
+    ),
+    Change(
+        "tracker-careful", "older", "Warn about one big expense", "The page shows the word Careful while at least one expense is above 200.",
+        [("words", {"words": "Careful", "when": "entry", "limit": "200"})],
+        [[spend("200"), spend("150", "Rent"), *gone("Careful"), spend("200.50", "Travel"), *see("Careful", "Everything: $550.50"), RELOAD, *see("Careful"), delete("200.50"), *gone("Careful"), *see("200", "150", "Everything: $350.00")]],
+    ),
+]
+SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD}
+NEWEST = "third"  # An engine that is tuned to the answers of a set gets scores there that are too good.
+
+
+def changes_id(changes: list[Change] = CHANGES) -> str:
+    """Changes whenever a page, a request, or a check does, so old results are never mixed in."""
+    parts = [*STARTS.values(), *[(change.id, change.title, change.goal, change.checks, change.hidden) for change in changes]]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:10]
+
+
+def judge(change: Change, files: dict[str, str]) -> str | None:
+    """Use the finished page in ways that the agent was never told about. Returns the first problem."""
+    if problem := page_problem(files):
+        return problem
+    for result in use_anywhere([{"page": one_file(files), "steps": steps} for steps in change.hidden]):
+        if result["problem"] or result["errors"]:
+            return "; ".join([*result["errors"], *filter(None, [result["problem"]])])
+        if found := NOTHING_THERE.search(result["screen"]):
+            return f'The page shows "{found[0]}".'
+    return None
+
+
+def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 3, second: str | None = None) -> dict:
+    """Let the app's agent make one change in a new project, and judge what the player would get."""
+    def ask(name: str, messages: list[dict], seed: int = 0, **options):
+        return chat(name, messages, seed=seed + number * 1000, **options)
+
+    random.seed(f"{change.id} {number}")  # The checks' entries are random. With the same ones, two ways of working get the same question.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        engine = Engine(Path(folder), model, ask)
+        engine.drafts, engine.second = drafts, second
+        name = engine.start_project("Page")
+        engine.update("projects", name, kind="page", approved=1, allowed=1)
+        engine.start_page(name, *STARTS[change.page])
+        step = engine.queue(name, "upgrader", change.title, change.goal, PAGE, change.make_checks())
+        began = time.monotonic()
+        task = engine.work(name)
+        if task["report"]["asks"]:  # None of these changes is meant to change what the page did before.
+            engine.again(step)
+            task = engine.work(name)
+        seconds, report, answers = time.monotonic() - began, task["report"], engine.answers(step)
+        accepted = task["state"] == "needs you"
+        problem = judge(change, change.start | (task["result"] or {})) if accepted else engine.briefly(report) if report["problems"] else "Something from before is different now."
+    return {
+        "change": change.id, "run": number, "model": model, "solved_by": task["model"], "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
+        "fixes": len(answers) - 1, "seconds": round(seconds, 1), "changed": [line for key in ("added", "changed", "removed", "other") for line in report["changes"][key]],
+        "answers": [answer["text"] for answer in answers], "result": task["result"],
+    }

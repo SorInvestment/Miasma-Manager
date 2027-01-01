@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from .agent import read_reply
-from .javascript import blank, definitions, keep_rest, names, never_used, outside, rules, selector, split
+from .javascript import blank, definitions, keep_rest, names, never_used, never_works, outside, rules, selector, split
 from .project import PAGE
 from .review import compare, false_claims
 
@@ -113,6 +113,18 @@ class NeverUsed(unittest.TestCase):
         self.assertEqual(never_used(page), ["showCount"])
         self.assertEqual(never_used(page | {"script.js": page["script.js"] + "showCount();\n"}), [])
         self.assertEqual(never_used(page | {"script.js": "function open() {"}), [])
+
+
+class NeverWorks(unittest.TestCase):
+    def test_a_constant_that_gets_a_new_value(self) -> None:
+        for code in ("function clear() {\n  tasks = tasks.filter((task) => !task.done);\n}", "if (full) tasks = [];", "find('x').onclick = () => { tasks = []; };"):
+            self.assertEqual(never_works(f"const tasks = [];\nsave(JSON.stringify(tasks));\n{code}\n"), ["tasks"], code)
+
+    def test_what_is_fine(self) -> None:
+        for code in ("function f(tasks) {\n  tasks = [];\n}", "function f() {\n  let tasks = 1;\n  tasks = 2;\n}", "function f(tasks = []) {}", "if (tasks == 1) page.tasks = 3;", "// tasks = 3\nsay('tasks = 3');", "find('x').onclick = tasks => {\n  tasks = 1;\n};"):
+            self.assertEqual(never_works(f"const tasks = [];\n{code}\n"), [], code)
+        self.assertEqual(never_works("let tasks = [];\ntasks = [1];\n"), [])
+        self.assertEqual(never_works("const tasks = ["), [])
 
 
 class Replies(unittest.TestCase):

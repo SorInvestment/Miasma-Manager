@@ -88,6 +88,14 @@ class Entries(unittest.TestCase):
         self.assertEqual([three({"type": kind}, random.Random(1))[0] for kind in ("email", "time")], ["cedar@example.com", "11:30"])
         self.assertRegex(three({"type": "url"}, random.Random(1))[0], r"^https://\w+\.example\.com$")
 
+    def test_a_total_for_one_choice_is_not_the_total_for_another_field(self) -> None:
+        form = [*FORM, {"name": "Paid with", "type": "choice", "choices": ["Cash", "Card"]}]
+        for each, other in (("Paid with", "Category"), ("Category", "Paid with")):
+            entries = make_check("total", form, field="Amount", each=each)["entries"]
+            groups = [[entry["Amount"] for entry in entries if entry[name] == entries[0][name]] for name in (each, other)]
+            self.assertEqual([len(group) for group in groups], [2, 2])
+            self.assertNotEqual(*groups)
+
     def test_money_is_added_up_exactly(self) -> None:
         self.assertEqual(added_up([{"Amount": "0.1"}, {"Amount": "0.2"}, {"Amount": "900"}], "Amount"), "900.3")
         self.assertEqual(added_up([{"Amount": "400"}, {"Amount": "800"}], "Amount"), "1200")
@@ -256,6 +264,16 @@ class RealPages(unittest.TestCase):
         self.assertEqual(list(self.caught(totals, [check])), ["empty"])
         told = without("  entries.splice(entries.indexOf(entry), 1);", "  entries.splice(entries.indexOf(entry), 1);\n  say(`Deleted ${money(entry.amount)}.`);")
         self.assertEqual(self.caught(told, [check]), {})
+
+    def test_a_new_choice_needs_its_own_total(self) -> None:
+        paid = '<label>Paid with <select id="paid"><option>Cash</option><option>Card</option></select></label> <button>Add</button>'
+        files = FILES | {"index.html": FILES["index.html"].replace("<button>Add</button>", paid)}
+        self.assertEqual(list(self.caught(files, checks_for(read_form(files), [("total", {"field": "Amount", "each": "Paid with"})]))), ["total"])
+
+    def test_null_on_the_page_is_a_mistake(self) -> None:
+        # A real answer. It puts a button on the page that was never found.
+        files = FILES | {"script.js": FILES["script.js"] + "find('form').append(find('button'), 'Clear done');\n"}
+        self.assertIn('The page shows "null".', self.caught(files, checks_for(FORM, [("words", {"words": "Clear done", "when": "entries"})]))["words"])
 
     def test_it_adds_a_choice(self) -> None:
         [check] = checks_for(FORM, [("choice", {"field": "Category", "choice": "Games"})])

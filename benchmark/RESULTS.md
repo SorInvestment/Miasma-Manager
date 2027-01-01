@@ -2,7 +2,7 @@
 
 Measured on a 16 GB laptop with no GPU, running Ollama 0.40.26 on Windows, in December 2026. Each model answered 20 tasks 5 times. Unless it says otherwise, a score is one attempt with no error feedback.
 
-**Decision: continue to phase 2 with `qwen3.5:4b` as the default model.** It passed 83 of 100, and the spec asks for at least 60. With error feedback, it passes 93.
+**Decision: continue to phase 2 with `qwen3.5:4b` as the default model.** With up to 3 fixes, which is how the app works, 75 of its 80 coding answers passed in the last run, and 76 in the one before. At the first try, 63 do. Counting the planning tasks too, 83 of 100 pass at the first try, and the spec asks for at least 60.
 
 | Model | All tasks | Coding only | Typical answer | Tasks passed all 5 times |
 |---|---|---|---|---|
@@ -11,6 +11,29 @@ Measured on a 16 GB laptop with no GPU, running Ollama 0.40.26 on Windows, in De
 | `granite4:tiny-h` | 71 of 100 | 51 of 80 (64%) | 11 seconds | 13 of 20 |
 
 "Typical answer" is the median of passes 2 to 5. Pass 1 was a separate, slower run, so its times are left out.
+
+## Newer results, January 2027
+
+Measured on the same laptop, with more cases in the practice tests and one newer model. The other two models were not tested again, so their scores with fixes, further down, are from the older practice tests.
+
+| Model | Coding, first try | Coding, up to 3 fixes | Wrongly marked done | All tasks, first try | Memory |
+|---|---|---|---|---|---|
+| **`qwen3.5:4b`** | 63 of 80 (79%) | **76 of 80 (95%)** | 0 | 83 of 100 | 3.1 GB |
+| `nemotron-3.5-bolt:e2b` | 68 of 80 (85%) | 71 of 80 (89%) | 2 | 87 of 100 | 4.2 GB |
+
+The test with fixes ran once more for `qwen3.5:4b` at the end of build 2, on the same laptop with nothing else running:
+
+| Run | First try | Up to 3 fixes | Fixed | Right answers broken | Wrongly marked done | Median extra time | Still wrong |
+|---|---|---|---|---|---|---|---|
+| The one above | 63 of 80 | 76 of 80 (95%) | 13 | 0 | 0 | not noted | `format_duration` 4 times |
+| At the end of build 2 | 63 of 80 | **75 of 80 (94%)** | 12 | 0 | 0 | 74 s | `format_duration` 4 times, `word_count` once |
+
+By type, the last run got 80% of the functions right, 100% of the bug fixes, 95% of the small scripts, and 100% of the edits across two files. The goal was 76, so it was missed by one. The errors shown to the model say how many seconds the tests took, so the question is a little different in every run. That probably explains the one answer, but it isn't proven.
+
+- **The practice tests made the difference.** With the older ones, `qwen3.5:4b` got to 73 of 80, and 3 wrong answers were marked as done. All 3 were `low_stock`, where the case with an empty list was missing. All 4 `format_duration` failures are caught by the practice tests.
+- **The newer model is better at the first try, but worse at fixing.** Both leads rest on 2 or 3 tasks, and 5 runs of one task are not 5 independent results.
+- **Both wrongly marked answers** were `guessing_game` with two wrong inputs in a row. The practice tests have that case now, so the next run is not fully comparable.
+- **The graphics chip didn't help.** On an Intel Iris Xe, the same 5 tasks took 110 seconds at 11.1 tokens per second, and 102 seconds at 11.6 on the processor. Both got 4 of 5 right. The app stays on the processor.
 
 ## Report card
 
@@ -23,7 +46,16 @@ Reliable is 80% or higher, Shaky is 50 to 79%, and Not recommended is below 50%.
 | Build a small script | 90%, Reliable | 65%, Shaky | 55%, Shaky |
 | Edit across two files | 75%, Shaky | 60%, Shaky | 50%, Shaky |
 | Turn an idea into a plan | 100%, Reliable | 100%, Reliable | 100%, Reliable |
-| Change a web page | Not measured yet | Not measured yet | Not measured yet |
+| Change a web page | 67%, Shaky | Not measured yet | Not measured yet |
+
+The last row is measured differently: 10 changes to two small pages, 3 tries each, with the app's own engine, up to 3 answers, and up to 3 fixes. The rating comes from the development computer, because the laptop did only one try of each:
+
+| Computer | Tries | Right | Wrong, but marked as done | Stuck |
+|---|---|---|---|---|
+| Development computer | 30 | 20 | 5 | 5 |
+| Laptop | 10 | 5 | 5 | 0 |
+
+On the laptop, half of the changes were wrong although the app said they were done. So look at every change to a page yourself before you keep it. [SPEC.md](../SPEC.md) has the details under build 2.
 
 ## Where they fail
 
@@ -41,7 +73,7 @@ Passes out of 5. The other 11 tasks were passed every time by every model.
 | `expenses` | 5 | 4 | 3 | Printed the total first, or added an extra line |
 | `guessing_game` | 5 | 4 | 3 | Counted invalid guesses |
 
-## With error feedback
+## With error feedback, December 2026
 
 Every saved answer to a coding task was checked with practice tests. If one failed, the model saw the errors and got up to 3 fixes. The score still comes from the hidden tests, which it never sees.
 
@@ -84,4 +116,4 @@ Every saved answer to a coding task was checked with practice tests. If one fail
 - 4 tasks per type is a small sample, and 5 runs of one task are not 5 independent results. The 100% for fixing bugs comes down to one task, `cold_weather`.
 - Every model passed every planning task, and the plan check only looks at structure. Coding only is the fairer score.
 - In a real project, the checks come from the Manager and the player instead of these practice tests, so expect smaller gains.
-- Memory use and tokens per second are not included yet.
+- Memory use and tokens per second were only measured for the two models of January 2027.

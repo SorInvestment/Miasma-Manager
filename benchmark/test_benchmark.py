@@ -1,18 +1,38 @@
 import contextlib
 import io
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from engine.ollama import Reply
+from engine.page import find_browsers
+
 from . import __main__ as command
+from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
 from .grade import extract_files, grade
-from .report import build_chip_report, build_report, build_retry_report, is_chip_better
+from .memory import Peak, read_tasklist
+from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
 
 TASKS = {task.id: task for task in load_tasks()}
+
+
+class Memory(unittest.TestCase):
+    def test_windows_list_of_programs(self):
+        listed = '"ollama.exe","101","Console","1","52,000 K"\n"llama-server.exe","102","Console","1","4,500,000 K"\n"chrome.exe","103","Console","1","900,000 K"\n'
+        self.assertEqual(read_tasklist(listed), 4_552_000 * 1024)
+        self.assertEqual(read_tasklist(listed.replace(",000 K", ".000 K").replace("4,500", "4.500")), 4_552_000 * 1024)
+        self.assertEqual(read_tasklist("INFO: No tasks are running.\n"), 0)
+
+    def test_the_most_is_kept(self):
+        sizes = iter([1e9, 5.64e9, 2e9])
+        with mock.patch("benchmark.memory.taken", lambda: next(sizes, 2e9)), mock.patch("benchmark.memory.SECONDS", 0.01), Peak() as peak:
+            time.sleep(0.2)
+        self.assertEqual(peak.gb, 5.6)
 
 
 class ExtractFiles(unittest.TestCase):
@@ -157,6 +177,19 @@ class Report(unittest.TestCase):
         for passed, text in ((60, "Continue to phase 2"), (59, "Narrow"), (40, "Narrow"), (39, "Stop and revisit")):
             self.assertIn(text, build_report(self.rows(passed, 100)))
 
+    def test_the_score_with_fixes_decides(self):
+        results = [row | {"model": model} for model in "ab" for row in self.rows(80 if model == "a" else 70, 100)]
+        coding = sum(not row["task"].startswith("plan/") for row in self.rows(0, 100))
+        fixed = [{"model": model, "first_passed": number < 40, "passed": number < passes} for model, passes in (("a", 60), ("b", 70)) for number in range(coding)]
+        text = build_report(results, retries=fixed)
+        self.assertIn("Best model: b. Of its coding answers, 50% pass at the first try and 88% with up to 3 fixes", text)
+        self.assertNotIn("Left out", text)
+        # A model whose fixes are not complete can't win with half a score.
+        text = build_report(results, retries=fixed[:-1])
+        self.assertIn("Best model: a.", text)
+        self.assertIn("Left out, because their fixes were not measured with the current practice tests: b.", text)
+        self.assertIn("Best model: a at 80%, without any fixes.", build_report(results))
+
     def test_incomplete(self):
         self.assertIn("No decision yet", build_report(self.rows(20, 20)))
 
@@ -209,6 +242,72 @@ class Chip(unittest.TestCase):
         self.assertIn("**the chip**", report)
         self.assertEqual(build_chip_report([]), "")
         build_chip_report(self.rows("processor", 30, count=5))
+
+
+@unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+class Pages(unittest.TestCase):
+    CHANGES = {change.id: change for change in CHANGES}
+
+    def made(self, name: str, *replies: str) -> dict:
+        replies = list(replies)
+        return try_change(self.CHANGES[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1, drafts=1)
+
+    def test_every_solution_is_right_and_no_start_is(self):
+        for change in sum(SETS.values(), []):
+            with self.subTest(change.id):
+                self.assertIsNone(judge(change, change.solution))
+                self.assertIsNotNone(judge(change, change.start))
+
+    def test_mistakes_that_the_app_would_miss(self):
+        changes = {change.id: change for change in sum(SETS.values(), [])}
+        for name, right, wrong, problem in (
+            ("tracker-biggest", "entries.length ? ", "true ? ", "Infinity"), ("tracker-share", " / 2", "", "Each pays: $30.50"), ("tracker-limit", "amount > 1000", "amount >= 1000", "Everything: $1052.00"),
+            ("todo-next", "= tasks.filter((task) => !task.done)", "= [...tasks]", "Next: Milk"), ("todo-busy", ".filter((task) => !task.done)", "", "still shows"),
+            ("tracker-reset", "entries.length = 0;\n  save();", "entries.length = 0;\n  show();", "still shows"),
+            ("tracker-average", "/ entries.length", "/ 2", "Average: $40.00"), ("todo-late", "< new Date()", "<= new Date()", "still shows"), ("tracker-future", "date > new Date()", "date >= new Date()", "Everything: $52.00"),
+            ("tracker-undo", "deleted = null;\n  save();", "deleted = null;\n  show();", "doesn't show"), ("todo-later", "getDate() + 1", "getDate() + 2", "2026-01-06"), ("todo-sort", "byName ? ", "!byName ? ", "The order is"),
+        ):
+            with self.subTest(name):
+                files = changes[name].solution
+                self.assertEqual(files["script.js"].count(right), 1)
+                self.assertIn(problem, judge(changes[name], files | {"script.js": files["script.js"].replace(right, wrong)}) or "")
+
+    def test_the_engine_accepts_a_solution(self):
+        for name in ("tracker-paid", "todo-crossed"):
+            row = self.made(name, (WEB / "solutions" / f"{name}.md").read_text(encoding="utf-8"))
+            self.assertEqual((row["accepted"], row["passed"], row["fixes"], row["detail"]), (True, True, 0, "ok"))
+
+    def test_a_wrong_change_that_the_engine_accepts_is_noticed(self):
+        # The button is there, so the app's check passes. It also deletes what isn't done.
+        solution = (WEB / "solutions" / "todo-clear.md").read_text(encoding="utf-8")
+        row = self.made("todo-clear", solution.replace("tasks.filter((task) => !task.done)", "[]"))
+        self.assertEqual((row["accepted"], row["passed"]), (True, False))
+        self.assertIn('doesn\'t show "Bread"', row["detail"])
+        self.assertIn("| fake | x | 0 of 1 | 0 | 1 | 0 |", build_page_report([row | {"way": "x"}], "first"))
+
+    def test_the_laptops_false_pass_is_noticed(self):
+        broken = "function show() {\n  if (!entries.length) return say('Nothing here yet');\n  showList();\n  showTotals();\n}\n"
+        start = self.CHANGES["tracker-empty"].start
+        script = start["script.js"].replace("function show() {\n  showList();\n  showTotals();\n}\n", broken)
+        self.assertNotEqual(script, start["script.js"])
+        self.assertIn("still shows", judge(self.CHANGES["tracker-empty"], start | {"script.js": script}))
+
+    def test_the_same_try_gets_the_same_question(self):
+        asked = []
+        for number in (1, 1, 2):
+            try_change(self.CHANGES["tracker-note"], "fake", lambda model, messages, **options: asked.append(messages) or Reply("No.", False), number, drafts=1)
+        self.assertEqual(asked[:4], asked[4:8])
+        self.assertNotEqual(asked[:4], asked[8:])
+
+    def test_a_step_that_gets_stuck(self):
+        row = self.made("tracker-count", *["I can't do that."] * 4)
+        self.assertEqual((row["accepted"], row["passed"], row["fixes"]), (False, False, 3))
+
+    def test_the_report_card_rates_pages(self):
+        row = {"suite": "s", "model": "m", "task": "function/a", "run": 1, "passed": True, "detail": "ok", "seconds": 1, "tokens_per_second": 1, "memory_gb": 1, "quantization": "Q4"}
+        self.assertIn("| Change a web page | Not measured yet |", build_report([row]))
+        pages = [{"model": "m", "passed": passed} for passed in (True, True, False)]
+        self.assertIn("| Change a web page | Shaky (67%) |", build_report([row], pages=pages))
 
 
 if __name__ == "__main__":

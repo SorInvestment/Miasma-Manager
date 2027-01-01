@@ -10,6 +10,8 @@ You need Python 3.10 or newer, Git, and [Ollama](https://ollama.com). Download t
 ollama pull qwen3.5:4b
 ```
 
+Ollama keeps earlier questions in memory, so the engine unloads the model after every 10 questions. Optional: if you start Ollama yourself, `LLAMA_ARG_CACHE_RAM=0 ollama serve` keeps its memory from growing at all.
+
 Then, from the project's main folder:
 
 ```bash

@@ -20,3 +20,6 @@ class Practice(unittest.TestCase):
 
     def test_words_do_not_count(self):
         self.assertEqual(run("guess.py", "20", text="dog\n20\n").stdout, "Not a number\nCorrect! Guesses: 1\n")
+
+    def test_two_wrong_inputs_in_a_row(self):
+        self.assertEqual(run("guess.py", "20", text="dog\ncat\n20\n").stdout, "Not a number\nNot a number\nCorrect! Guesses: 1\n")

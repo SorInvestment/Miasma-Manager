@@ -42,7 +42,7 @@ class FakeModel:
         self.asked = []
 
     def __call__(self, model: str, messages: list[dict], **options) -> Reply:
-        self.asked.append({"messages": messages, **options})
+        self.asked.append({"model": model, "messages": messages, **options})
         reply = self.replies.pop(0)
         if isinstance(reply, BaseException):
             raise reply
@@ -558,6 +558,55 @@ class Building(EngineCase):
             engine.work("calc")
         with self.assertRaises(Refused):
             engine.accept(1)
+
+    def test_more_than_one_answer_before_the_first_fix(self) -> None:
+        engine = self.ready(answer(BAD), answer(GOOD))
+        engine.drafts = 3
+        task = engine.work("calc")
+        self.assertEqual((task["report"]["verdict"], task["report"]["fixes"], task["tries"]), ("passed", 0, 2))
+        self.assertEqual(self.model.asked[0]["messages"], self.model.asked[1]["messages"])
+        self.assertEqual([asked["temperature"] for asked in self.model.asked], [0.2, 0.6])
+
+    def test_fixes_start_from_the_best_answer(self) -> None:
+        worst, half = BAD.replace("a - b", "7"), BAD
+        engine = self.ready(answer(worst), answer(half), answer(worst), *[answer(worst)] * 3)
+        engine.drafts = 3
+        task = engine.work("calc")
+        fix = self.model.asked[3]["messages"]
+        self.assertIn(answer(half), [message["content"] for message in fix])
+        self.assertIn("add(2, 3) gave -1", fix[-1]["content"])
+        self.assertNotIn("gave 7", fix[-1]["content"])
+        self.assertEqual((task["state"], task["tries"], task["result"]), ("stopped", 6, {"calc.py": half}))
+
+    def helped(self, *replies: str | Exception, has: list[str] = ["other-model"]) -> dict:
+        """The first model gets stuck. Then the second one gives these answers."""
+        engine = self.ready(*[answer(BAD)] * 4, *replies)
+        engine.second = "other-model"
+        with mock.patch.object(ollama, "installed", return_value=has):
+            return engine.work("calc")
+
+    def test_a_second_model_starts_over(self) -> None:
+        task = self.helped(answer(MORE), answer(GOOD))
+        self.assertEqual((task["state"], task["model"], task["tries"], task["result"]), ("needs you", "other-model", 6, {"calc.py": GOOD}))
+        self.assertEqual([asked["model"] for asked in self.model.asked], ["test-model"] * 4 + ["other-model"] * 2)
+        # It gets the same question as the first model did, and nothing that one wrote.
+        self.assertEqual(self.model.asked[4]["messages"], self.model.asked[0]["messages"])
+        self.assertIn(answer(MORE), [message["content"] for message in self.model.asked[5]["messages"]])
+
+    def test_two_models_can_be_stuck(self) -> None:
+        task = self.helped(*[answer(MORE)] * 3)
+        self.assertEqual((task["state"], task["tries"], self.model.replies), ("stopped", 7, []))
+        self.assertIn("Two models are stuck.", [event["text"] for event in self.heard][-1])
+
+    def test_without_the_second_model_a_step_stops_as_before(self) -> None:
+        task = self.helped(has=[])
+        self.assertEqual((task["state"], task["model"], task["tries"]), ("stopped", "test-model", 4))
+        self.assertIn("Stopped after 3 fixes.", self.heard[-1]["text"])
+
+    def test_a_second_model_that_cannot_run_changes_nothing(self) -> None:
+        task = self.helped(ModelError("Ollama could not do that: not enough memory"))
+        self.assertEqual((task["state"], task["model"], task["tries"], task["result"]), ("stopped", "test-model", 4, {"calc.py": BAD}))
+        self.assertIn("other-model could not help. Ollama could not do that: not enough memory", [event["text"] for event in self.heard])
 
     def test_every_wrong_answer_is_kept_outside_git(self) -> None:
         engine = self.ready(answer(BAD), answer(GOOD))
@@ -1340,12 +1389,16 @@ class Checks(unittest.TestCase):
 
 
 class OllamaClient(unittest.TestCase):
+    def setUp(self) -> None:
+        self.requests, ollama.loaded[:] = [], [None, 0]
+
     def serve(self, status: int, *lines: dict) -> None:
         test = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 test.sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                test.requests.append((self.path, test.sent["model"]))
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(b"".join(json.dumps(line).encode() + b"\n" for line in lines))
@@ -1366,6 +1419,14 @@ class OllamaClient(unittest.TestCase):
         pieces = []
         self.assertEqual(ollama.chat("m", [{"role": "user", "content": "hi"}], on_text=pieces.append), Reply("Hello", cut_off=True))
         self.assertEqual((pieces, self.sent["think"], self.sent["options"]["num_ctx"]), (["Hel", "lo"], False, ollama.CONTEXT))
+
+    def test_a_model_is_unloaded_before_it_takes_too_much_memory(self) -> None:
+        self.serve(200, {"message": {"content": "Hi"}, "done": True})
+        for model in ["m"] * (ollama.MOST_QUESTIONS + 1) + ["other"]:
+            ollama.chat(model, [{"role": "user", "content": "hi"}])
+        answer, unload = ("/api/chat", "m"), ("/api/generate", "m")
+        self.assertEqual(self.requests, [answer] * ollama.MOST_QUESTIONS + [unload, answer, unload, ("/api/chat", "other")])
+        self.assertEqual(ollama.loaded, ["other", 1])
 
     def test_an_answer_that_ends_early_is_an_error(self) -> None:
         self.serve(200, {"message": {"content": "Hel"}, "done": False})
