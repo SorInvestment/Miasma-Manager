@@ -26,6 +26,7 @@ TEXTS = "Apple Birch Cedar Daisy Ember Ginger Honey Ivory Jasmine Koala Lemon Ma
 STYLE = re.compile(r"""<link\b[^>]*\bhref=["']?(?:\./)?style\.css\b[^>]*>""", re.IGNORECASE)
 SCRIPT = re.compile(r"""<script\b[^>]*\bsrc=["']?(?:\./)?script\.js\b[^>]*>\s*</script>""", re.IGNORECASE)
 LINE = re.compile(r" \(line (\d+)\)$")
+NOTHING_THERE = re.compile(r"\bundefined\b|\bNaN\b|\[object Object\]|\bInvalid Date\b")
 NEVER_RAN = {"problem": "Not checked, because the page got stuck in the checks before this one.", "screen": "", "errors": [], "stopped": True}
 
 
@@ -90,7 +91,8 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
     """Turn the choice of a kind into a check.
 
     total needs a field and can have another one in each. order needs a field and whether the high or the low end comes first. refuse needs a field
-    and a wrong value for it, field needs the new field, and words needs the words and whether the empty page or one with entries shows them.
+    and a wrong value for it, and field needs the new field. words needs the words and when the page shows them: when it is empty, with three entries,
+    or when the total or one entry is above a limit.
     """
     form = [field for field in form if field["type"] != "tick" and field.get("choices") != []]
     if kind == "total":  # A field for words can also be meant for numbers.
@@ -108,15 +110,29 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
         raise Refused(f"{about['each']} has no list of choices, so there is nothing to add up separately.")
     if kind == "field" and (not about["new"]["name"] or about["new"]["name"] in fields or about["new"]["type"] == "choice" and not about["new"].get("choices")):
         raise Refused("Give the new field a name that the form doesn't have yet, and write down its choices if it has any.")
+    if kind == "field" and about["new"]["type"] not in ("text", "number", "date", "choice"):
+        raise Refused("A new field is for text, a number, a date, or a choice.")
+    if kind == "words" and about["when"] not in ("empty", "entries", "total", "entry"):
+        raise Refused("Words can show for an empty list, for three entries, or when the total or one entry is above a limit.")
     if kind == "words" and not about["words"].strip():
         raise Refused("Write down the words that the page has to show.")
-    return {"kind": kind, **about, "form": form, "entries": make_entries([*form, *([about["new"]] if kind == "field" else [])], kind in MIXED, luck)}
+    limited = about.get("when") in ("total", "entry")
+    if limited and not (number := next((field["name"] for field in form if field["type"] == "number"), None)):
+        raise Refused("The form has no number, so nothing can go above a limit.")
+    if limited and not (re.fullmatch(r"\d{1,9}(\.\d{1,2})?", str(about["limit"])) and float(about["limit"]) > 0):
+        raise Refused("Write down the limit as a number above zero.")
+    entries = make_entries([*form, *([about["new"]] if kind == "field" else [])], kind in MIXED, luck)
+    if limited:  # The first two stay below it, or only together go above it. No entry is exactly at the limit.
+        parts = (Decimal("0.4"), Decimal("0.8")) if about["when"] == "total" else (Decimal("0.6"), Decimal("0.8"), Decimal("1.2"))
+        step = Decimal("0.01") if float(next(field for field in form if field["name"] == number).get("step", "1").replace("any", "0.01")) % 1 else Decimal(1)
+        entries = [entry | {number: f"{math.ceil(Decimal(about['limit']) * part / step) * step:f}"} for entry, part in zip(entries, parts)]
+    return {"kind": kind, **about, "form": form, "entries": entries}
 
 
 def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
     """What to do on the page, and what it has to show then."""
     kind, form, field = check["kind"], check["form"], check.get("field")
-    adds = [{"do": "add", "entry": entry, "form": form} for entry in entries]
+    adds = [{"do": "add", "entry": entry, "form": form, "exact": "each" in check} for entry in entries]
     name, number = key(form), next((field["name"] for field in form if field["type"] == "number"), None)
     keys = [entry[name] for entry in entries]
     if kind == "total":
@@ -139,7 +155,9 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
         new = check["new"]["name"]
         return [*adds, *({"do": "see", "text": text, "what": f"the {new} of an entry"} for text in dict.fromkeys(entry[new] for entry in entries))]
     see = {"do": "see", "text": check["words"]}
-    return [see, adds[0], see | {"do": "gone"}] if check["when"] == "empty" else [*adds, see]
+    if check["when"] == "empty":
+        return [see, adds[0], see | {"do": "gone"}]
+    return [*adds, see] if check["when"] == "entries" else [*adds[:-1], see | {"do": "gone"}, adds[-1], see]
 
 
 def in_order(check: dict, entries: list[dict]) -> list[str]:
@@ -150,6 +168,10 @@ def in_order(check: dict, entries: list[dict]) -> list[str]:
 
 def use_for(check: dict, luck: random.Random = random) -> dict:
     """One use of the page. It does everything again with other entries, so a page that only knows the right answer for some of them fails."""
+    if check["kind"] == "update":
+        entries, name = make_entries(check["form"], False, luck), key(check["form"])
+        still = [{"do": "see", "text": entry[name], "what": "an entry from before this change"} for entry in entries]
+        return {"before": check["before"], "steps": [*({"do": "add", "entry": entry, "form": check["form"]} for entry in entries), {"do": "update"}, *still]}
     if check["kind"] == "own":
         end = [{"do": "see" if check["shown"] else "gone", "text": check["words"]}]
         return {"saved": check["saved"], "now": check["now"], "steps": [*check["steps"], *end]}
@@ -169,6 +191,8 @@ def listing(parts: list[str]) -> str:
 
 def describe_feature(check: dict) -> str:
     kind, field, each = check["kind"], check.get("field"), check.get("each")
+    if kind == "update":
+        return "Add three entries to the page from before this change, then open it with the change. They must still be there."
     if kind == "own":
         return f"{in_words(check)} the page {'must show' if check['shown'] else 'must not show'} {check['words']!r}."
     entries, (name, *others) = check["entries"], list(dict.fromkeys(filter(None, [key(check["form"]), field, each])))
@@ -190,6 +214,8 @@ def describe_feature(check: dict) -> str:
         return f"Add three entries. Their {new} is {listing([entry[new] for entry in entries])}, and the page must show that."
     if check["when"] == "empty":
         return f"The empty page must show {check['words']!r}, and no longer after the first entry."
+    if check["when"] != "entries":
+        return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then, and not before."
     return f"{add}. The page must show {check['words']!r}."
 
 
@@ -238,13 +264,37 @@ def read_form(files: dict[str, str]) -> list[dict]:
     return result["form"]
 
 
+def update_check(before: dict[str, str], form: list[dict]) -> dict:
+    """Entries from before a change have to survive it. No other check can notice that, because they all start with an empty page."""
+    return {"kind": "update", "before": one_file(before), "form": form}
+
+
+def missing(result: dict, expected: str) -> dict:
+    """Code that uses something that isn't there often causes no error. It only shows words that no person would write."""
+    found = NOTHING_THERE.search(result["screen"])
+    if result["problem"] or result["errors"] or not found or found[0] in expected:
+        return result
+    return result | {"errors": [f'The page shows "{found[0]}". Its code uses something that is not there, such as a field that an older entry does not have.']}
+
+
+def can_repeat(files: dict[str, str], check: dict) -> bool:
+    """Whether the page lets someone do again what the player did. If not, a check made of it would fail for the wrong reason."""
+    [result] = use_anywhere([{"page": one_file(files), **{name: check[name] for name in ("saved", "now", "steps")}}])
+    return not result["problem"] or bool(result.get("stopped"))
+
+
+def remake(check: dict, form: list[dict]) -> dict:
+    """The same kind of check for a page whose form is different now."""
+    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "words", "when", "limit")})
+
+
 def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
     """Use the page once for every check, always from the beginning. Only call this after the player has allowed it."""
     if problem := page_problem(files):
         return [{**check, "problem": problem, "now": None, "used": [], "screen": "", "name": describe_feature(check)} for check in checks]
     page, results, stuck = one_file(files), [], 0
     for result in use_anywhere([{"page": page, **use_for(check)} for check in checks]):
-        results.append(result)
+        results.append(missing(result, checks[len(results)].get("words", "")))
         stuck = stuck + 1 if result.get("stopped") else 0
         if stuck == 2:  # Each time takes a while, and the others would get stuck too.
             break
@@ -260,5 +310,5 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
         **check, "name": describe_feature(check), "used": [], "screen": result["screen"],
         "problem": "\n".join([place(error) for error in result["errors"]] + [result["problem"]] * bool(result["problem"])) or None,
         # A page that works but shows something else can be meant that way. An error never is.
-        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") else None,
+        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] != "update" else None,
     } for check, result in zip(checks, results)]

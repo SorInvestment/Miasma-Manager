@@ -8,8 +8,10 @@ from pathlib import Path
 
 from . import ollama
 from .agent import NAMES
-from .core import PERMISSION, Engine, claim
+from .core import PAGE_PERMISSION, PERMISSION, Engine, claim
+from .features import KINDS
 from .manager import open_ended
+from .pages import ALREADY
 from .project import Refused
 from .review import describe, shorten
 
@@ -107,6 +109,12 @@ def plan(engine: Engine, name: str) -> None:
     while True:
         if written:
             print(f"\n{written}\n")
+            page = engine.project(name)["kind"] == "page"
+            if page:
+                print("It runs as a page in your browser. It starts from one that already works:\n" + "\n".join(f"  - {line}" for line in ALREADY))
+            else:
+                print("It runs in a terminal window, in Python.")
+            print(f"Type switch to {'let it run in the terminal' if page else 'make it a page'} instead.\n")
         message = input("Type yes to approve this plan, or say what to change: " if written else "What should it do? ").strip()
         if written and message.lower() == "yes":
             try:
@@ -114,26 +122,65 @@ def plan(engine: Engine, name: str) -> None:
                 return
             except Refused as error:
                 print(f"\n{error}")
+        elif written and message.lower() == "switch":
+            written = engine.switch(name)
         elif message:
             written, _ = engine.brainstorm(name, message)
+
+
+def pick_kind() -> tuple[str, dict]:
+    """A check for a page that the player picks. The engine says so if an answer doesn't fit the page."""
+    for number, text in enumerate(KINDS.values(), start=1):
+        print(f"  {number}. {text}")
+    while not (answer := input("Type the number of what to check: ").strip()).isdigit() or not 1 <= int(answer) <= len(KINDS):
+        pass
+    kind = list(KINDS)[int(answer) - 1]
+
+    def ask(question: str) -> str:
+        return input(f"{question} ").strip()
+
+    if kind == "total":
+        about = {"field": ask("Which number, such as Amount?")}
+        each = ask("Also separately for each of something, such as Category? Press Enter for no.")
+        return kind, about | ({"each": each} if each else {})
+    if kind == "order":
+        return kind, {"field": ask("Sorted by what, such as Date?"), "first": "low" if ask("Type low if the lowest or oldest stands at the top, or press Enter for the highest or newest.").lower() == "low" else "high"}
+    if kind == "refuse":
+        return kind, {"field": ask("Which field, such as Amount?"), "wrong": ask("Type a wrong value for it, or press Enter if an empty field is wrong.")}
+    if kind == "field":
+        new = {"name": ask("What is the new field called?"), "type": ask("What goes in there? Type text, number, date, or choice.").lower()}
+        return kind, {"new": new | ({"choices": [one.strip() for one in ask("Its choices, such as Cash, Card:").split(",") if one.strip()]} if new["type"] == "choice" else {})}
+    if kind == "words":
+        about = {"words": ask("Which words?"), "when": ask("When does it show them? Type empty (an empty list), entries (three entries), total (the total is above a limit), or entry (one entry is above a limit).").lower()}
+        return kind, about | ({"limit": ask("What is the limit?")} if about["when"] in ("total", "entry") else {})
+    return kind, {}
 
 
 def steps(engine: Engine, name: str, request: str = "") -> None:
     saved = engine.project(name)["draft"]
     drafted, problems = (saved["steps"], saved["problems"]) if saved and not request else engine.draft(name, request)
+    page = engine.project(name)["kind"] == "page"
     while True:
         show_steps(drafted)
         if problems:
             print("\nThese steps can't be used yet:\n" + "\n".join(f"  - {problem}" for problem in problems))
         else:
-            print("\nRead the checks and the sample screen. The AI worked them out, and it can be wrong. The agents are judged by them.")
+            print(f"\nRead the checks{'' if page else ' and the sample screen'}. The AI {'picked' if page else 'worked'} them{'' if page else ' out'}, and it can be wrong. The agents are judged by them.")
+        if page:
+            print("To pick another check for a step, type check and its number, such as: check 1")
         print("To change one step, type its number and what to change, such as: 2 ask for the name first" + ("\nTo leave one out, type drop and its number, such as: drop 2" if len(drafted) > 1 else ""))
         answer = input("Press Enter to try again, or say what to change: " if problems else "Type yes to start, or say what to change: ").strip()
         if answer.lower() == "yes" and not problems:
             engine.approve_steps(name, drafted)
             return
         one, drop = re.fullmatch(r"(\d+)\W* (.+)", answer), re.fullmatch(r"drop (\d+)", answer.lower())
-        if drop and 1 <= int(drop[1]) <= len(drafted) > 1:
+        other = re.fullmatch(r"check (\d+)", answer.lower()) if page else None
+        if other and 1 <= int(other[1]) <= len(drafted):
+            try:
+                drafted, problems = engine.pick_check(name, int(other[1]), *pick_kind())
+            except Refused as error:
+                print(f"\n{error}")
+        elif drop and 1 <= int(drop[1]) <= len(drafted) > 1:
             drafted, problems = engine.drop_step(name, int(drop[1]))
         elif one and 1 <= int(one[1]) <= len(drafted):
             drafted, problems = engine.change_step(name, drafted, int(one[1]), one[2])
@@ -196,7 +243,7 @@ def build(engine: Engine, name: str) -> None:
                 decide(engine, waiting[0])
                 continue
             if not engine.project(name)["allowed"]:
-                print(f"\n{PERMISSION}")
+                print(f"\n{PAGE_PERMISSION if engine.project(name)['kind'] == 'page' else PERMISSION}")
                 if input("Type yes to allow this project to run code: ").strip().lower() != "yes":
                     sys.exit("Nothing was run. Your plan is saved.")
                 engine.allow(name)
@@ -209,15 +256,20 @@ def play(engine: Engine) -> None:
     name = choose(engine)
     if not engine.project(name)["approved"]:
         plan(engine, name)
-    if not engine.tasks(name) or engine.project(name)["draft"]:
+    if all(task["state"] == "start" for task in engine.tasks(name)) or engine.project(name)["draft"]:
         steps(engine, name)
     while True:
         build(engine, name)
         print(f"\nNothing is waiting. The project is in {engine.code(name).root}")
+        page = engine.project(name)["kind"] == "page"
+        if page:
+            print("Open the page in the office to use it with what you entered. Type save to make one file of it that opens with a double-click.")
         answer = input("Say what to add or fix next, type undo to take back the last change, or press Enter to stop: ").strip()
         if not answer:
             return
-        if answer.lower() == "undo":
+        if page and answer.lower() == "save":
+            print(f"Saved as {engine.export(name)}. It works without this app and starts empty. It is no longer locked in then: like any page you open, it could use the internet.")
+        elif answer.lower() == "undo":
             try:
                 print(f"Undone: {engine.undo(name)}")
             except Refused as error:
@@ -227,7 +279,7 @@ def play(engine: Engine) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m engine", description="Build a small Python project with AI agents that run on this computer.")
+    parser = argparse.ArgumentParser(prog="python -m engine", description="Build a small Python program or an expense tracker with its own page, with AI agents that run on this computer.")
     parser.add_argument("--model", default=ollama.DEFAULT_MODEL)
     parser.add_argument("--folder", type=Path, default=FOLDER, help="where projects are saved (default: my_office)")
     args = parser.parse_args()

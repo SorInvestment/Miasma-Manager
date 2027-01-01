@@ -1,4 +1,5 @@
 """A project folder: safe file access, checkpoints, and undo."""
+import json
 import re
 import shutil
 import subprocess
@@ -7,6 +8,9 @@ from pathlib import Path
 
 APP = ("Homegrown", "office@localhost")
 PLAYER = ("Player", "player@localhost")
+PAGE = ["index.html", "style.css", "script.js"]  # A project for the browser has exactly these files.
+SAVED = "saved.json"  # What the player has entered on their page. It never goes into Git.
+MOST_SAVED = 5_000_000  # A browser stops a page at about the same size.
 
 
 class Refused(Exception):
@@ -21,8 +25,10 @@ def safe_name(name: str) -> str:
     return f"my_{name}" if name.removesuffix(".py").lower() in PART_OF_PYTHON else name
 
 
-def file_problem(name: str) -> str | None:
+def file_problem(name: str, page: bool = False) -> str | None:
     """Say what is wrong with a file name an agent wants to use, or None if it is fine."""
+    if page:
+        return None if name in PAGE else f"{name!r} is not one of the page's files: {', '.join(PAGE)}."
     if not re.fullmatch(r"[A-Za-z_]\w*\.py", name, re.ASCII):
         return f"{name!r} is not a plain Python file name, such as game.py."
     if safe_name(name) != name:
@@ -30,9 +36,17 @@ def file_problem(name: str) -> str | None:
     return None
 
 
+def texts(saved: object) -> dict[str, str]:
+    """Make sure that this is what a page can save."""
+    if not isinstance(saved, dict) or not all(isinstance(value, str) for value in saved.values()):
+        raise ValueError("A page saves only texts.")
+    return saved
+
+
 class Project:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, page: bool = False) -> None:
         self.root = root
+        self.page = page
 
     def git(self, *args: str, check: bool = True) -> str:
         # Name the repository exactly. Otherwise Git could pick one from a folder above this one.
@@ -55,17 +69,42 @@ class Project:
         (self.root / ".gitignore").write_text("__pycache__/\n", encoding="utf-8", newline="\n")
         self.commit("Start the project", APP)
 
+    def start_page(self, files: dict[str, str]) -> None:
+        """Write the page that a project for the browser starts from. What the player enters or exports stays out of Git."""
+        (self.root / ".gitignore").write_text(f"{SAVED}\n{SAVED}.new\nmy-*.html\n", encoding="utf-8", newline="\n")
+        self.apply(files, "Start with a page that works", APP)
+
+    def saved(self) -> dict[str, str]:
+        """What the page has saved, the way a browser keeps it: texts by name."""
+        path = self.root / SAVED
+        if path.is_symlink() or not path.is_file():
+            return {}
+        try:
+            return texts(json.loads(path.read_text(encoding="utf-8")))
+        except ValueError:
+            raise Refused(f"{path} can't be read, so your page was not opened. Repair that file, or move it away to start empty.") from None
+
+    def save(self, saved: dict[str, str]) -> None:
+        path, text = self.root / SAVED, json.dumps(texts(saved), ensure_ascii=False, indent=1)
+        if path.is_symlink() or len(text) > MOST_SAVED:
+            raise Refused("This is too much to save for one page." if not path.is_symlink() else f"{path} leads somewhere else, so nothing was saved.")
+        # A half written file would lose everything, so only a complete one takes its place.
+        new = path.with_name(f"{SAVED}.new")
+        new.write_text(text, encoding="utf-8")
+        new.replace(path)
+
     def path(self, name: str) -> Path:
         """Turn a file name into a path that is certain to be inside this project."""
         path = self.root / name
         inside = path.resolve().parent == self.root.resolve()
-        if file_problem(name) or path.is_symlink() or not inside:
+        if file_problem(name, self.page) or path.is_symlink() or not inside:
             raise Refused(f"{name!r} is outside this project, so it was not opened.")
         return path
 
     def files(self) -> dict[str, str]:
-        """Every Python file directly in the project. Links that lead somewhere else are left out."""
-        found = sorted(path for path in self.root.glob("*.py") if path.is_file() and not path.is_symlink())
+        """Every Python file directly in the project, or the files of its page. Links that lead somewhere else are left out."""
+        paths = [self.root / name for name in PAGE] if self.page else sorted(self.root.glob("*.py"))
+        found = [path for path in paths if path.is_file() and not path.is_symlink()]
         return {path.name: path.read_text(encoding="utf-8") for path in found}
 
     def commit(self, message: str, author: tuple[str, str] | None = None) -> str:

@@ -15,12 +15,16 @@ export async function work() {
   close();
 }
 
-/** Do the steps in order, up to the first problem. Opening the page again gives it a new frame, but keeps what it saved. */
-export async function use({ page, steps, saved = {}, now = BEGAN }, limit) {
+/** Do the steps in order, up to the first problem. Opening the page again gives it a new frame, but keeps what it saved. Until the step "update", it is the page before. */
+export async function use({ page, before = page, steps, saved = {}, now = BEGAN }, limit) {
   const late = performance.now() + limit * 1000, errors = new Set();
   for (let start = { steps, from: 0, saved, now }; ;) {
-    const report = await visit(page, start, late - performance.now());
+    const report = await visit(before, start, late - performance.now());
     for (const error of report.errors ?? []) errors.add(error);
+    if (report.next?.updated) {
+      before = page;
+      errors.clear();
+    }
     if (!report.next) return { problem: null, screen: '', ...report, errors: [...errors] };
     start = { steps, now, ...report.next };
   }
@@ -289,14 +293,20 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     for (const kind of ['input', 'change']) field.dispatchEvent(new Event(kind, { bubbles: true }));
   }
 
-  /** Fill in the form and send it. A field with a new name is found by its type, and one that wasn't there before gets anything that fits. */
-  function add({ entry, form: known = [] }) {
+  /**
+   * Fill in the form and send it. A field with a new name is found by its type, and one that wasn't there before gets anything that fits.
+   * exact is for a check that depends on the choice. For the others, any choice will do if the one they know is gone.
+   */
+  function add({ entry, form: known = [], exact }) {
     const filled = new Map();
     for (const [name, text] of Object.entries(entry)) {
       const field = known.find((one) => one.name === name), same = field && all(FIELDS).filter((one) => type(one) === field.type && !filled.has(one));
       const renamed = same?.length && !same.some((one) => label(one) === name) && same.find((one) => !known.some((other) => other.name === label(one)));
       if (renamed) filled.set(renamed, field.type === 'choice' ? choices(renamed)[field.choices.indexOf(text)] ?? text : text);
-      else filled.set(find(FIELDS, name), text);
+      else {
+        const found = find(FIELDS, name), other = found.matches('select') && !exact && !choices(found).includes(text);
+        filled.set(found, other ? choices(found)[field?.choices?.indexOf(text)] ?? choices(found)[0] ?? text : text);
+      }
     }
     const [first] = filled.keys(), fits = { number: '1', date: '2026-01-10', time: '12:00', email: 'someone@example.com', url: 'https://example.com', text: 'Something' };
     for (const field of all(FIELDS)) if (first.form && field.form === first.form && !filled.has(field) && !field.value) filled.set(field, field.min || (fits[type(field)] ?? choices(field)[0]));
@@ -347,6 +357,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     for (let n = from; n < steps.length; n++) {
       const { do: what, ...step } = steps[n], again = (next) => tell({ next: { from: n + 1, saved: Object.fromEntries(saved), now, other, ...next }, errors });
       if (what === 'reload') return again({ list: step.texts && together(step.texts) });
+      if (what === 'update') return again({ updated: true });
       if (what === 'restart') return tell({ next: { from: n + 1, saved: {}, other: true }, errors });
       onpagehide = () => again();  // The page opens itself again. Nobody minds, as long as everything is still there.
       await act[what](step);

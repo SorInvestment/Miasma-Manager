@@ -1,0 +1,299 @@
+"""Projects for the browser, from the idea to the finished page. The AI's answers are scripted, and the browser is real."""
+import json
+import sqlite3
+import unittest
+from contextlib import closing
+
+from . import pages
+from .agent import task_messages
+from .core import Engine
+from .features import KINDS, describe_feature, make_check, read_form
+from .manager import plan_problems
+from .pages import START, START_CHECKS
+from .project import PAGE, SAVED, Refused
+from .test_engine import PLAN, EngineCase
+
+NOTE = """FILE: index.html
+```html
+{html}```
+
+FILE: script.js
+```javascript
+function add(event) {{
+  event.preventDefault();
+  const amount = Number(find('amount').value);
+  const category = find('category').value;
+  const date = find('date').value;
+  const note = find('note').value;
+  if (!(amount > 0)) return say('The amount has to be a number above zero.');
+  if (!date) return say('Choose a date.');
+  {needed}
+  say('');
+  entries.push({{ amount, category, date, note }});
+  save();
+}}
+
+function makeRow(entry) {{
+  const row = document.createElement('li');
+  row.textContent = `${{entry.date}} ${{entry.category}} ${{money(entry.amount)}} ${{entry.note ?? ''}}`;
+  const button = document.createElement('button');
+  button.textContent = 'Delete';
+  button.onclick = () => remove(entry);
+  row.append(button);
+  return row;
+}}
+```
+I added a note."""
+HTML = START["index.html"].replace("    <button>Add</button>", '    <label>Note <input id="note"></label>\n    <button>Add</button>')
+ADDS_NOTE = NOTE.format(html=HTML, needed="")
+FORGETS_OLD = ADDS_NOTE.replace("${entry.note ?? ''}", "${entry.note}")
+OTHER_CHOICES = f"""FILE: index.html
+```html
+{START["index.html"].replace("Food", "Groceries").replace("Rent", "Home")}```"""
+NO_NOTE = "FILE: script.js\n```javascript\nfunction say(text) {\n  find('message').textContent = ` ${text}`;\n}\n```\nI added the function `showNotes`."
+STEP = json.dumps({"steps": [{"title": "Add a note", "kind": "change", "goal": "The form asks for a note, and the list shows it."}]})
+PICKED = (json.dumps({"kind": "field"}), json.dumps({"name": "Note", "choices": [], "type": "words"}))
+IDEA = "I want to track my expenses, with a note for each."
+
+
+class PageCase(EngineCase):
+    def started(self, *replies) -> Engine:
+        """An engine with a browser project whose plan is approved."""
+        engine = self.open(PLAN, *replies)
+        engine.start_project("Money")
+        engine.brainstorm("money", IDEA)
+        engine.approve_plan("money")
+        return engine
+
+    def working(self, *replies) -> Engine:
+        """The same, with one approved step that adds a note, and permission."""
+        engine = self.started(STEP, *PICKED, *replies)
+        steps, problems = engine.draft("money")
+        self.assertEqual(problems, [])
+        engine.approve_steps("money", steps)
+        engine.allow("money")
+        return engine
+
+
+class Planning(PageCase):
+    def test_which_ideas_become_a_page(self) -> None:
+        for idea in ("I want to track my expenses.", "Help me keep a budget.", "See what I spent per category.", "Something that shows where my money goes.", "Keep a list of everything I buy."):
+            self.assertTrue(pages.suits(idea), idea)
+        for idea in ("An expense tracker for the terminal.", "A number guessing game.", "A budget game.", "Split expenses between friends.", "A to-do list.", "a calculator", "A quiz about what things cost."):
+            self.assertFalse(pages.suits(idea), idea)
+
+    def test_the_player_can_switch_until_the_plan_is_approved(self) -> None:
+        engine = self.open(PLAN, PLAN, PLAN, PLAN)
+        engine.start_project("Money")
+        with self.assertRaises(Refused):
+            engine.switch("money")
+        engine.brainstorm("money", IDEA)
+        self.assertEqual(engine.project("money")["kind"], "page")
+        engine.brainstorm("money", "Call it Coins.")
+        engine.switch("money")
+        project, asked = engine.project("money"), self.model.asked[-1]["messages"]
+        self.assertEqual((project["kind"], len(project["talk"]), asked[1]["content"]), ("terminal", 2, f"{IDEA}\nCall it Coins."))
+        self.assertIn("terminal", asked[0]["content"])
+        engine.switch("money")
+        engine.approve_plan("money")
+        with self.assertRaises(Refused):
+            engine.switch("money")
+
+    def test_a_page_project_starts_from_a_page_that_works(self) -> None:
+        engine = self.started()
+        self.assertEqual(engine.code("money").files(), START)
+        [start] = engine.tasks("money")
+        self.assertEqual((start["state"], [check["kind"] for check in start["checks"]]), ("start", [kind for kind, _ in START_CHECKS]))
+        self.assertEqual(engine.projects()[0]["done"], 0)
+        self.assertEqual(engine.code("money").git("status", "--porcelain"), "")
+        self.assertIsNone(engine.work("money"))
+        with self.assertRaisesRegex(Refused, "nothing to undo"):
+            engine.undo("money")
+
+    def test_every_kind_has_a_question(self) -> None:
+        self.assertEqual(pages.MEANS.keys(), KINDS.keys())
+        self.assertEqual(plan_problems(PLAN), [])
+
+    def test_a_step_gets_a_check_that_fails_now(self) -> None:
+        engine = self.started(STEP, json.dumps({"kind": "delete"}), *PICKED)
+        [step], problems = engine.draft("money")
+        self.assertEqual((problems, step["files"], step["agent"], step["checks"][0]["new"]), ([], PAGE, "upgrader", {"name": "Note", "type": "text"}))
+        # Deleting works already, so it was left out of the second question.
+        self.assertNotIn("delete", self.model.asked[-2]["schema"]["properties"]["kind"]["enum"])
+        self.assertIn(pages.ALREADY[0], self.model.asked[1]["messages"][1]["content"])
+
+    def test_without_a_check_the_player_picks_one(self) -> None:
+        engine = self.started(STEP, *[json.dumps({"kind": kind}) for kind in ("delete", "keep", "delete")])
+        [step], problems = engine.draft("money")
+        self.assertEqual(step["checks"], [])
+        self.assertTrue(problems)
+        with self.assertRaisesRegex(Refused, "does this already"):
+            engine.pick_check("money", 1, "delete", {})
+        with self.assertRaisesRegex(Refused, "no field 'Shop'"):
+            engine.pick_check("money", 1, "order", {"field": "Shop", "first": "high"})
+        [step], problems = engine.pick_check("money", 1, "order", {"field": "Amount", "first": "high"})
+        self.assertEqual((problems, step["checks"][0]["field"]), ([], "Amount"))
+        self.assertTrue(engine.approve_steps("money", [step]))
+
+    def test_the_players_words_change_the_check(self) -> None:
+        engine = self.started(STEP, *PICKED, json.dumps({"kind": "field"}), json.dumps({"name": "Shop", "choices": [], "type": "words"}))
+        steps, _ = engine.draft("money")
+        [step], problems = engine.change_step("money", steps, 1, "Call it Shop.")
+        self.assertEqual((problems, step["checks"][0]["new"]["name"]), ([], "Shop"))
+        self.assertIn("also said: Call it Shop.", step["goal"])
+
+    def test_details_come_from_the_feature_itself(self) -> None:
+        self.assertEqual(pages.shown_words("x", "empty", 'It shows "Over budget" when the total is above $1,500.50.'), {"words": "Over budget", "when": "total", "limit": "1500.50"})
+        self.assertEqual(pages.shown_words("Big", "entries", "Mark an expense over 100 as Big."), {"words": "Big", "when": "entry", "limit": "100"})
+        self.assertEqual(pages.shown_words("12 expenses", "empty", "Count them."), {"words": "3 expenses", "when": "entries"})
+        self.assertEqual(pages.new_field("Paid", "text", ["Cash", "Card", "Coins"], "Paid with cash or card"), {"name": "Paid", "type": "choice", "choices": ["Cash", "Card"]})
+        self.assertEqual(pages.new_field("Note:", "text", ["Small"], "A note"), {"name": "Note", "type": "text"})
+
+    def test_an_earlier_version_had_no_kinds(self) -> None:
+        self.folder.mkdir(exist_ok=True)
+        with closing(sqlite3.connect(self.folder / "engine.db")) as db, db:
+            db.execute("CREATE TABLE projects (name TEXT PRIMARY KEY, title TEXT NOT NULL, allowed INTEGER DEFAULT 0, talk TEXT DEFAULT '[]', plan TEXT, approved INTEGER DEFAULT 0, draft TEXT)")
+            db.execute("INSERT INTO projects (name, title) VALUES ('old', 'Old')")
+        self.assertEqual(self.open().project("old")["kind"], "terminal")
+
+
+class Building(PageCase):
+    def test_a_step_is_built_checked_and_saved(self) -> None:
+        engine = self.working(NO_NOTE, ADDS_NOTE)
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["fixes"], task["report"]["problems"]), ("needs you", 1, []))
+        asked = self.model.asked[-1]["messages"]
+        # Its first answer had one function, so it gets the page as it is now, and not that answer.
+        self.assertEqual([message["role"] for message in asked], ["system", "user"])
+        self.assertIn("find('message').textContent = ` ${text}`;", asked[1]["content"])
+        self.assertIn("FILE: style.css\n```css\n", asked[1]["content"])
+        self.assertRegex(asked[1]["content"], "these fail now:\n\n.*Note")
+        self.assertIn("showTotals", task["result"]["script.js"])
+        self.assertEqual(task["report"]["changes"]["changed"], ["script.js: say", "script.js: add", "script.js: makeRow"])
+        self.assertEqual((task["report"]["untested"], {row["screen"] for row in task["report"]["checks"]}), ([], {""}))
+        self.assertEqual(len(task["report"]["checks"]), 1 + len(START_CHECKS) + 1)
+        engine.accept(task["id"])
+        self.assertIn('id="note"', engine.code("money").files()["index.html"])
+        self.assertEqual(engine.projects()[0]["done"], 1)
+        engine.undo("money")
+        self.assertEqual(engine.code("money").files(), START)
+
+    def test_false_claims_about_a_page_are_found(self) -> None:
+        engine = self.working(*[NO_NOTE] * 4)
+        report = engine.work("money")["report"]
+        self.assertEqual((report["verdict"], report["false_claims"]), ("failed", ["showNotes"]))
+
+    def test_entries_from_before_have_to_survive(self) -> None:
+        engine = self.working(FORGETS_OLD, ADDS_NOTE)
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
+        self.assertIn('The page shows "undefined"', self.model.asked[-1]["messages"][1]["content"])
+
+    def test_checks_are_made_again_for_a_form_that_is_different(self) -> None:
+        step = {"title": "Other categories", "agent": "upgrader", "files": PAGE, "goal": "Use Groceries and Home instead of Food and Rent.", "checks": []}
+        engine = self.started(OTHER_CHOICES)
+        engine.allow("money")
+        form = read_form(START)
+        engine.approve_steps("money", [step | {"checks": [make_check("words", form, words="Groceries", when="entries")]}])
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["asks"]), ("stopped", True))
+        engine.replace(task["id"])
+        task = engine.task(task["id"])
+        self.assertEqual((task["state"], task["report"]["verdict"]), ("needs you", "passed"))
+        self.assertEqual([check["kind"] for check in task["checks"]], ["words", "total"])
+        engine.accept(task["id"])
+
+    def test_a_changed_page_needs_permission(self) -> None:
+        engine = self.started(STEP, *PICKED)
+        code = engine.code("money")
+        code.path("script.js").write_text("// Mine\n" + START["script.js"], encoding="utf-8")
+        for blocked in (lambda: engine.draft("money"), lambda: engine.open_page("money"), lambda: engine.export("money")):
+            with self.assertRaisesRegex(Refused, "Allow this project"):
+                blocked()
+
+    def test_an_agent_gets_all_three_files_and_the_rules_for_pages(self) -> None:
+        task = {"title": "T", "goal": "G", "files": PAGE, "checks": [], "note": "", "agent": "fixer"}
+        system, asked = (message["content"] for message in task_messages(task, START, [], []))
+        self.assertIn("with no libraries and nothing from the internet", system)
+        self.assertNotIn("Python", system)
+        for name in PAGE:
+            self.assertIn(f"FILE: {name}", asked)
+
+
+class Using(PageCase):
+    def test_what_the_player_enters_is_kept_outside_of_git(self) -> None:
+        engine = self.working(ADDS_NOTE)
+        self.assertEqual(engine.open_page("money")["saved"], {})
+        engine.save_page("money", {"entries": "[1]"})
+        self.assertEqual(engine.open_page("money")["saved"], {"entries": "[1]"})
+        self.assertEqual(engine.code("money").git("status", "--porcelain"), "")
+        task = engine.work("money")
+        opened = engine.open_page("money")
+        self.assertEqual((opened["keeps"], opened["saved"], 'id="note"' in opened["page"]), (False, {"entries": "[1]"}, True))
+        engine.save_page("money", {"entries": "[2]"})  # Only for trying out the change.
+        self.assertEqual(engine.code("money").saved(), {"entries": "[1]"})
+        engine.accept(task["id"])
+        engine.undo("money")
+        self.assertEqual(engine.code("money").saved(), {"entries": "[1]"})
+
+    def test_saved_data_is_checked(self) -> None:
+        engine = self.started()
+        for wrong in ({"a": 1}, ["a"], {"a": "x" * 6_000_000}):
+            with self.assertRaises((Refused, ValueError)):
+                engine.save_page("money", wrong)
+        path = engine.code("money").root / SAVED
+        self.assertFalse(path.exists())
+        path.write_text("{", encoding="utf-8")
+        with self.assertRaisesRegex(Refused, "can't be read"):
+            engine.open_page("money")
+        self.assertEqual(path.read_text(encoding="utf-8"), "{")
+
+    def test_one_file_that_works_without_the_app(self) -> None:
+        engine = self.started()
+        engine.allow("money")
+        path = engine.export("money")
+        page = path.read_text(encoding="utf-8")
+        self.assertEqual(path.name, "my-money.html")
+        self.assertIn("function showTotals", page)
+        self.assertNotIn('src="script.js"', page)
+        self.assertEqual(engine.code("money").git("status", "--porcelain"), "")
+
+    def test_a_mistake_the_player_shows_becomes_a_check(self) -> None:
+        engine = self.started()
+        engine.allow("money")
+        code = engine.code("money")
+        broken = START["script.js"].replace("sum + entry.amount", "sum + Math.round(entry.amount)")
+        code.apply({"script.js": broken}, "Break it", ("Test", "test@localhost"))
+        did = [{"do": "type", "into": "Amount", "text": "2.50"}, {"do": "click", "on": "Add"}]
+        now = 1768478400000
+        with self.assertRaisesRegex(Refused, "the page shows '2.50'"):
+            engine.show_wrong("money", {}, now, did, "2.50", True)
+        with self.assertRaisesRegex(Refused, "could not do the same"):
+            engine.show_wrong("money", {}, now, [{"do": "click", "on": "Nowhere"}], "2.50", True)
+        check = engine.show_wrong("money", {}, now, did, "Everything: $2.50", True)
+        self.assertEqual(describe_feature(check), "Enter 2.50 as Amount and click Add. Then the page must show 'Everything: $2.50'.")
+        [step] = engine.project("money")["draft"]["steps"]
+        self.assertEqual((step["agent"], step["checks"]), ("fixer", [check]))
+        engine.approve_steps("money", [step])
+        self.model.replies.append("```javascript\nfunction total(some) {\n  return some.reduce((sum, entry) => sum + entry.amount, 0);\n}\n```\nFixed.")
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["problems"]), ("needs you", []))
+
+    def test_a_mistake_in_a_change_that_waits(self) -> None:
+        engine = self.working(ADDS_NOTE, *PICKED)
+        number = engine.work("money")["id"]
+        check = engine.show_wrong("money", {}, 1768478400000, [], "No notes yet", True)
+        self.assertEqual(engine.task(number)["draft"]["checks"], [check])
+        with self.assertRaisesRegex(Refused, "does this already"):
+            engine.pick_proof(number, "keep", {})
+        [picked] = engine.pick_proof(number, "order", {"field": "Note", "first": "low"})
+        self.assertEqual(engine.task(number)["draft"]["checks"], [picked])
+        engine.reject(number, engine.task(number)["draft"]["why"], [picked])
+        self.assertEqual([check["kind"] for check in engine.task(number)["checks"]], ["field", "order"])
+
+    def test_the_starting_form(self) -> None:
+        self.assertEqual([field["name"] for field in read_form(START)], ["Amount", "Category", "Date"])
+
+
+if __name__ == "__main__":
+    unittest.main()
