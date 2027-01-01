@@ -161,6 +161,19 @@ class Report(unittest.TestCase):
         for passed, text in ((60, "Continue to phase 2"), (59, "Narrow"), (40, "Narrow"), (39, "Stop and revisit")):
             self.assertIn(text, build_report(self.rows(passed, 100)))
 
+    def test_the_score_with_fixes_decides(self):
+        results = [row | {"model": model} for model in "ab" for row in self.rows(80 if model == "a" else 70, 100)]
+        coding = sum(not row["task"].startswith("plan/") for row in self.rows(0, 100))
+        fixed = [{"model": model, "first_passed": number < 40, "passed": number < passes} for model, passes in (("a", 60), ("b", 70)) for number in range(coding)]
+        text = build_report(results, retries=fixed)
+        self.assertIn("Best model: b. Of its coding answers, 50% pass at the first try and 88% with up to 3 fixes", text)
+        self.assertNotIn("Left out", text)
+        # A model whose fixes are not complete can't win with half a score.
+        text = build_report(results, retries=fixed[:-1])
+        self.assertIn("Best model: a.", text)
+        self.assertIn("Left out, because their fixes were not measured with the current practice tests: b.", text)
+        self.assertIn("Best model: a at 80%, without any fixes.", build_report(results))
+
     def test_incomplete(self):
         self.assertIn("No decision yet", build_report(self.rows(20, 20)))
 

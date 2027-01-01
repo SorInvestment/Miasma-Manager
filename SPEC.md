@@ -256,7 +256,7 @@ This is built first because the report card, quests, and model choice depend on 
 
 These thresholds are starting assumptions, not industry standards.
 
-**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. When `qwen3.5:4b` could see its errors and try up to 3 fixes, its coding score rose from 79% to 91%. See the [full results](benchmark/RESULTS.md). The 3D speed test in R12 is still to come.
+**Result, December 2026:** `qwen3.5:4b` passed 83% (79% on coding tasks alone), so the project continues to phase 2 with it as the default model. `qwen2.5-coder:7b` passed 76% and `granite4:tiny-h` passed 71%. When `qwen3.5:4b` could see its errors and try up to 3 fixes, its coding score rose from 79% to 91%, and to 95% in January 2027, with better practice tests. See the [full results](benchmark/RESULTS.md). The 3D speed test in R12 is still to come.
 
 ## 10. Phases
 
@@ -513,7 +513,7 @@ On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 
 
 **Order:** the ten changes first, because nothing else can be judged without them. Then best of 3, then the second model. One-function edits come last, and only if there is still room: build 1 already asks for only the functions that change.
 
-**Goal:** fewer stuck steps. Today, 91% of the benchmark's coding answers pass with up to 3 fixes. If project steps do equally well, 63% of projects with 5 steps get through without a stuck one. At 95%, it would be 77%.
+**Goal:** fewer stuck steps, and fewer wrong ones that are marked as done. When this was planned, 91% of the benchmark's coding answers passed with up to 3 fixes. Better practice tests alone made it 95%. If project steps did equally well, 77% of projects with 5 steps would get through without a stuck one. Changes to web pages don't: the first measurement gave 60%.
 
 **One-function edits**
 
@@ -528,7 +528,7 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 
 1. The engine gets a list of models instead of one. After 3 failed fixes, it goes back to the code from before the step, and the second model gets 3 tries.
 2. Only one model is in memory at a time. Switching took about a minute in the tests.
-3. The first choice is `qwen2.5-coder:7b`, a 4.7 GB download. In the benchmark, it solved two tasks every time that `qwen3.5:4b` never solved on its first try.
+3. Two candidates are measured: `qwen2.5-coder:7b`, a 4.7 GB download, and `nemotron-3.5-bolt:e2b`. In the benchmark, the first one solved two tasks every time that `qwen3.5:4b` never solved on its first try.
 4. It is optional. Without it, a stuck step waits for the player, as it does today.
 5. The desk shows which model is working, and the Secretary can say which one solved a step.
 
@@ -547,12 +547,14 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 - [ ] The report card shows a rating for browser projects from those results
 - [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
-- [ ] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained
-- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, and no right answer gets broken
+- [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
+- [ ] In the existing benchmark, at least 79 of 80 coding answers pass (76 before it moved up by 3), and no right answer gets broken
 - [ ] Best of 3 gains at least 2 points there. Otherwise, it is not used
 - [ ] Without the second model, everything works as before
 
-**Left out:** a bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
+**Known limit:** the app has no check for how something looks, such as crossing out tasks that are done. Such a step is marked "Not tested".
+
+**Left out:** the graphics chip, because it was no faster on the target laptop (11.1 tokens per second instead of 11.6). A bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
 
 ### Build 3: Starting points
 
@@ -592,7 +594,7 @@ A starting point is a small working project with its own checks and its own kind
 
 | Steps that work | 5 steps | 10 steps | 20 steps |
 |---|---|---|---|
-| 91%, as today | 63% | 40% | 16% |
+| 91%, as in December 2026 | 63% | 40% | 16% |
 | 95% | 77% | 60% | 36% |
 | 98% | 90% | 82% | 67% |
 
@@ -634,8 +636,8 @@ The rules of section 14 apply here too: one pull request for each phase, every b
 
 | Target | Today | Goal |
 |---|---|---|
-| Coding answers in the benchmark that pass, with fixes | 91% | 95 to 97% |
-| Projects with 5 steps and no stuck one | 63%, calculated | 75 to 85% |
+| Coding answers in the benchmark that pass, with fixes | 95% | 95 to 97% |
+| Projects with 5 steps and no stuck one | 77%, calculated from that | 75 to 85% |
 | Longest finished project | 5 steps | 30 or more, in modules |
 
 ### Phase 6: Libraries stored locally

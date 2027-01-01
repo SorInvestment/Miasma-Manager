@@ -48,9 +48,9 @@ def write_report(suite: str) -> None:
     if not results:
         sys.exit("No results for the current tasks yet.")
     path = RESULTS / "REPORT.md"
-    pages = read_results(changes_id(), "pages.jsonl")
+    pages, retries = read_results(changes_id(), "pages.jsonl"), read_retries(suite)
     now = [row for row in pages if row["way"] == way()]
-    path.write_text(build_report(results, pages=now) + build_retry_report(results, read_retries(suite)) + build_page_report(pages) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
+    path.write_text(build_report(results, pages=now, retries=retries) + build_retry_report(results, retries) + build_page_report(pages) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
 

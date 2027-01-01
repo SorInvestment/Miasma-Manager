@@ -22,15 +22,16 @@ You end up with a normal project with Git history, and it runs without this app.
 
 ## Results
 
-We tested three small models on a 16 GB laptop with no graphics card. Each one answered 16 beginner coding tasks 5 times, and hidden tests graded every answer.
+We tested four small models on a 16 GB laptop with no graphics card. Each one answered 16 beginner coding tasks 5 times, and hidden tests graded every answer.
 
 | Model | First try | With up to 3 fixes |
 |---|---|---|
-| **`qwen3.5:4b`**, used by the app | 79% | **91%** |
+| **`qwen3.5:4b`**, used by the app | 79% | **95%** |
+| `nemotron-3.5-bolt:e2b` | 85% | 89% |
 | `qwen2.5-coder:7b` | 70% | 80% |
 | `granite4:tiny-h` | 64% | 79% |
 
-A typical answer from the app's model took 26 seconds, and no fix broke an answer that was already right. The [full results](benchmark/RESULTS.md) also show where each model fails.
+The last two were tested with fewer practice tests, so their scores with fixes don't compare directly. A typical answer from the app's model took 26 seconds, and no fix broke an answer that was already right. The [full results](benchmark/RESULTS.md) also show where each model fails.
 
 In our own tests, the team has built a tip splitter, a to-do list, an expense tracker, a password checker, a unit converter, and a number guessing game. The expense tracker, which is split across three files, was the hardest. The player had to correct its steps 4 times, give one hint, and report 2 problems.
 
@@ -63,7 +64,7 @@ The [office guide](office/README.md) explains the controls and how to build some
 | [`benchmark/`](benchmark/README.md) | 20 beginner tasks and 10 changes to web pages that measure how well local models do |
 | [`SPEC.md`](SPEC.md) | What version 1 has to do, and what we learned while building it |
 
-331 Python tests and 35 JavaScript tests cover all of it, and they need no AI.
+332 Python tests and 35 JavaScript tests cover all of it, and they need no AI.
 
 ## Where it stands
 

@@ -17,7 +17,7 @@ def decision(rate: float) -> str:
     return "Stop and revisit cloud models or minimum hardware"
 
 
-def build_report(results: list[dict], runs_needed: int = 100, pages: list[dict] | tuple = ()) -> str:
+def build_report(results: list[dict], runs_needed: int = 100, pages: list[dict] | tuple = (), retries: list[dict] | tuple = ()) -> str:
     by_model = defaultdict(list)
     for row in results:
         by_model[row["model"]].append(row)
@@ -57,7 +57,17 @@ def build_report(results: list[dict], runs_needed: int = 100, pages: list[dict] 
     if unfinished:
         lines.append(f"No decision yet: {', '.join(unfinished)} has fewer than {runs_needed} runs.")
     else:
-        lines.append(f"**{decision(rate(by_model[ranked[0]]))}.** Best model: {ranked[0]} at {rate(by_model[ranked[0]]):.0%}.")
+        # The app always lets a model fix its mistakes, so that score decides as soon as every model in question has one.
+        fixed = {model: [row for row in retries if row["model"] == model] for model in ranked}
+        complete = [model for model in ranked if len(fixed[model]) == sum(not row["task"].startswith("plan/") for row in by_model[model]) > 0]
+        if complete:
+            best = max(complete, key=lambda model: rate(fixed[model]))
+            first = sum(row["first_passed"] for row in fixed[best]) / len(fixed[best])
+            lines.append(f"**{decision(rate(fixed[best]))}.** Best model: {best}. Of its coding answers, {first:.0%} pass at the first try and {rate(fixed[best]):.0%} with up to 3 fixes, which is how the app works.")
+            if others := [model for model in ranked if model not in complete]:
+                lines += ["", f"Left out, because their fixes were not measured with the current practice tests: {', '.join(others)}."]
+        else:
+            lines.append(f"**{decision(rate(by_model[ranked[0]]))}.** Best model: {ranked[0]} at {rate(by_model[ranked[0]]):.0%}, without any fixes.")
 
     failures = defaultdict(int)
     for row in results:
@@ -89,7 +99,7 @@ def build_retry_report(results: list[dict], retries: list[dict]) -> str:
     lines = [
         "", "## With retries", "",
         "Coding tasks only. The model sees errors from practice tests and gets up to 3 fixes. "
-        "The score still comes from the hidden tests, which it never sees. The decision above uses one attempt only.", "",
+        "The score still comes from the hidden tests, which it never sees.", "",
         "| Model | One attempt | With retries | Fixed | Broken | Wrongly marked done | Median extra time |",
         "|---|---|---|---|---|---|---|",
     ]
