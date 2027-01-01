@@ -27,7 +27,7 @@ TEXTS = "Apple Birch Cedar Daisy Ember Ginger Honey Ivory Jasmine Koala Lemon Ma
 STYLE = re.compile(r"""<link\b[^>]*\bhref=["']?(?:\./)?style\.css\b[^>]*>""", re.IGNORECASE)
 SCRIPT = re.compile(r"""<script\b[^>]*\bsrc=["']?(?:\./)?script\.js\b[^>]*>\s*</script>""", re.IGNORECASE)
 LINE = re.compile(r" \(line (\d+)\)$")
-NOTHING_THERE = re.compile(r"\bundefined\b|\bNaN\b|\[object Object\]|\bInvalid Date\b")
+NOTHING_THERE = re.compile(r"\bundefined\b|\bNaN\b|\bnull|\[object Object\]|\bInvalid Date\b")
 NEVER_RAN = {"problem": "Not checked, because the page got stuck in the checks before this one.", "screen": "", "errors": [], "stopped": True}
 
 
@@ -58,8 +58,11 @@ def three(field: dict, luck: random.Random) -> list[str]:
     return [f"{value.normalize():f}" for value in values]
 
 
-def make_entries(fields: list[dict], mixed: bool, luck: random.Random, turn: int = 0) -> list[dict]:
+def make_entries(fields: list[dict], mixed: bool, luck: random.Random, turn: int = 0, about: str | None = None) -> list[dict]:
     """Three entries that are easy to tell apart. mixed gives the second one another choice than the others.
+
+    about is the field with choices that is checked. In any other one, the third entry has another choice. Otherwise, a total for Food is also
+    the one for Cash, and a page that never adds up Cash would pass.
 
     A page that sorts by the wrong field has to fail, so no two fields have the same order. With three fields, that takes a second turn.
     """
@@ -67,7 +70,7 @@ def make_entries(fields: list[dict], mixed: bool, luck: random.Random, turn: int
     for field in fields:
         if field["type"] == "choice":
             one, other = (field["choices"] * 2)[:2]
-            values = [one, other if mixed else one, one]
+            values = [one, one, one] if not mixed else [one, one, other] if about and field["name"] != about else [one, other, one]
         else:
             values, ranks = three(field, luck), RANKS[(place + (turn if place > 1 else 0)) % 2]
             values = [values[rank] for rank in ranks]
@@ -129,7 +132,7 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
         raise Refused("The form has no number, so nothing can go above a limit.")
     if limited and not (re.fullmatch(r"\d{1,9}(\.\d{1,2})?", str(about["limit"])) and float(about["limit"]) > 0):
         raise Refused("Write down the limit as a number above zero.")
-    entries = make_entries([*form, *([about["new"]] if kind == "field" else [])], kind in MIXED, luck)
+    entries = make_entries([*form, *([about["new"]] if kind == "field" else [])], kind in MIXED, luck, about=about.get("each"))
     if limited:  # The first two stay below it, or only together go above it. No entry is exactly at the limit.
         parts = (Decimal("0.4"), Decimal("0.8")) if about["when"] == "total" else (Decimal("0.6"), Decimal("0.8"), Decimal("1.2"))
         step = Decimal("0.01") if float(next(field for field in form if field["name"] == number).get("step", "1").replace("any", "0.01")) % 1 else Decimal(1)
@@ -193,7 +196,7 @@ def use_for(check: dict, luck: random.Random = random) -> dict:
         return {"steps": steps}
     fields = [*check["form"], *([check["new"]] if "new" in check else [])]
     other = check | {"wrong": f"-{luck.randint(2, 99)}"} if re.fullmatch(r"-\d+(\.\d+)?", check.get("wrong", "")) else check
-    return {"steps": [*steps, {"do": "restart"}, *steps_for(other, make_entries(fields, check["kind"] in MIXED, luck, turn=1), turn=1)]}
+    return {"steps": [*steps, {"do": "restart"}, *steps_for(other, make_entries(fields, check["kind"] in MIXED, luck, turn=1, about=check.get("each")), turn=1)]}
 
 
 # ---------- in words ----------
