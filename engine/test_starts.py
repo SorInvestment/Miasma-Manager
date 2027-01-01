@@ -1,4 +1,5 @@
-"""Tests for the starting points: every one works, its checks catch planted mistakes, and every kind of check can pass and fail."""
+"""The starting points: every one works, its checks catch planted mistakes, and every kind of check can pass and fail."""
+import json
 import random
 import re
 import unittest
@@ -8,6 +9,7 @@ from .kinds import MORE, dollars, make_payments, month_sums, monthly_payment, wr
 from .page import find_browsers
 from .project import Refused
 from .starts import STARTS, TERMINAL, suggest
+from .test_engine import PLAN, EngineCase
 
 FILES = {name: start.files for name, start in STARTS.items()}
 # Written down before the rules for suggesting a start were tried on them.
@@ -148,10 +150,91 @@ class RealPages(unittest.TestCase):
             ("restart", ("Object.assign(left, { y: 160, score: 0 });", "Object.assign(left, { score: 0 });")),
         ])
 
+    def test_every_kind_notices_when_the_feature_is_missing(self) -> None:
+        for name, start in STARTS.items():
+            there = [kind for kind, _ in start.checks]
+            checks = [make_check(kind, [], **InWords.ABOUT.get(kind, {})) for kind in start.more if kind not in there]
+            self.assertEqual(list(caught(FILES[name], checks)), [check["kind"] for check in checks], name)
+
     def test_payments_from_before_have_to_survive(self) -> None:
         check = payments_check(FILES["bank"])
         self.assertEqual(caught(FILES["bank"], [check]), {})
         self.assertIn("payments", caught(without("bank", ("localStorage.getItem('payments')", "localStorage.getItem('all')")), [check]))
+
+
+TOO_MUCH = """FILE: script.js
+```javascript
+function showMonths() {
+  const months = [...new Set(payments.map((payment) => payment.date.slice(0, 7)))].sort();
+  find('months').replaceChildren(...months.map((month) => {
+    const some = payments.filter((payment) => payment.date.startsWith(month));
+    const came = total(some.filter((payment) => payment.cents > 0)), went = -total(some.filter((payment) => payment.cents < 0));
+    return makeLine(month, `In: ${dollars(came)}`, `Out: ${dollars(went)}`, `Left: ${dollars(came - went)}`, went > 90000 ? 'Too much' : '');
+  }));
+}
+```
+I changed `showMonths`."""
+ALONE = """FILE: script.js
+```javascript
+function movePaddles() {
+  if (keys.w) movePaddle(left, -6);
+  if (keys.s) movePaddle(left, 6);
+  movePaddle(right, Math.max(-4, Math.min(4, ball.y - right.y - 34)));
+}
+```
+I changed `movePaddles`."""
+
+
+@unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+class Building(EngineCase):
+    def working(self, idea: str, goal: str, *replies: str):
+        """A project that starts from what the idea suggests, with one approved step and permission."""
+        step = json.dumps({"steps": [{"title": "One thing", "kind": "change", "goal": goal}]})
+        engine = self.open(PLAN, step, *replies)
+        engine.drafts = 1
+        engine.start_project("Mine")
+        engine.brainstorm("mine", idea)
+        engine.approve_plan("mine")
+        steps, problems = engine.draft("mine")
+        self.assertEqual(problems, [])
+        engine.approve_steps("mine", steps)
+        engine.allow("mine")
+        return engine
+
+    def test_a_bank_file_from_idea_to_a_finished_step(self) -> None:
+        picked = json.dumps({"kind": "over"}), json.dumps({"words": "too much", "limit": "$900"})
+        engine = self.working("Show me what is in the CSV file from my bank.", "When more than $900 went out in a month, it says 'Too much'.", *picked, TOO_MUCH)
+        self.assertEqual(engine.start("mine"), "bank")
+        asked = [one["messages"] for one in self.model.asked]
+        self.assertIn(STARTS["bank"].already[0], asked[0][0]["content"])
+        self.assertIn("limit: Above how many dollars", asked[3][-1]["content"])
+        task = engine.work("mine")
+        self.assertEqual(task["state"], "needs you", task["report"]["problems"])
+        self.assertEqual({key: task["checks"][0][key] for key in ("words", "limit")}, {"words": "Too much", "limit": "900"})
+        self.assertEqual(task["report"]["checks"][-1]["name"], describe_feature({"kind": "payments"}))
+        engine.accept(task["id"])
+        self.assertEqual(engine.projects()[0]["done"], 1)
+
+    def test_a_computer_player_replaces_the_keys(self) -> None:
+        picked = json.dumps({"kind": "alone"}), json.dumps({"part": "right paddle"})
+        engine = self.working("A Pong game", "The computer plays the right paddle.", *picked, ALONE)
+        self.assertEqual(engine.code("mine").files(), FILES["game"])
+        task = engine.work("mine")
+        self.assertTrue(task["report"]["asks"])
+        self.assertEqual([row["name"] for row in task["report"]["checks"] if row["problem"]], ["Hold the up and down arrows. The right paddle must move up and down, and stay on the field."])
+        engine.replace(task["id"])
+        self.assertEqual(engine.task(task["id"])["state"], "needs you")
+
+    def test_the_player_can_choose_any_start(self) -> None:
+        engine = self.open(PLAN, *[PLAN] * 5)
+        engine.start_project("Mine")
+        engine.brainstorm("mine", "Something for my friends")
+        self.assertEqual(engine.start("mine"), TERMINAL)
+        for name in (*STARTS, TERMINAL):
+            engine.switch("mine", name)
+            self.assertEqual(engine.start("mine"), name)
+        with self.assertRaisesRegex(Refused, "no such starting point"):
+            engine.switch("mine", "rocket")
 
 
 if __name__ == "__main__":

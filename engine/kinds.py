@@ -250,19 +250,18 @@ def moves(part: str, way: str, why: str) -> dict:
 
 
 def check_keys(about: dict, luck: random.Random) -> list[dict]:
-    """Both keys of one player move that paddle, the other one stays, and no paddle leaves the field."""
-    me, other = PLAYERS if about["side"] == "left" else PLAYERS[::-1]
+    """Both keys of one player move that paddle, and it never leaves the field. The other one can move too, because the computer could play it."""
+    me = PLAYERS[about["side"] == "right"]
     steps = [BEGIN]
     for way in ("up", "down"):
-        why = f"With {me[way]} held down"
-        steps += [{"do": "mark"}, {"do": "hold", "key": me[way], "seconds": 0.2}, moves(me["part"], way, why), *([moves(other["part"], "still", why)] if about["side"] == "left" else [])]
+        steps += [{"do": "mark"}, {"do": "hold", "key": me[way], "seconds": 0.2}, moves(me["part"], way, f"With {me[way]} held down")]
     held = {"do": "hold", "key": me["up"], "seconds": 3}
     return [*steps, held, {"do": "mark"}, held | {"seconds": 0.5}, moves(me["part"], "still", f"At the edge of the field, with {me['up']} held down")]
 
 
 def check_restart(about: dict, luck: random.Random) -> list[dict]:
     down = {"do": "hold", "key": "s", "seconds": 0.3}
-    return [{"do": "mark"}, BEGIN, {"do": "gone", "text": "1 : 0"}, down, {"do": "until", "text": "1 : 0", "seconds": 10}, {"do": "press", "on": "Restart"}, see("0 : 0", "the score after Restart"), moves("left paddle", "still", "After Restart, back at its place")]
+    return [{"do": "mark"}, BEGIN, see("0 : 0", "the score at the start"), down, {"do": "until", "text": "0 : 0", "no": True, "seconds": 30}, {"do": "press", "on": "Restart"}, see("0 : 0", "the score after Restart"), moves("left paddle", "still", "After Restart, back at its place")]
 
 
 def check_stop(about: dict, luck: random.Random) -> list[dict]:

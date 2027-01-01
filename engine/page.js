@@ -417,12 +417,12 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       }
       for (const name of [...held]) set(name, false);
     },
-    async until({ text, seconds }) {
+    async until({ text, no, seconds }) {
       for (const end = now + seconds * 1000; now < end;) {
-        if (has(picture(), text)) return;
+        if (has(picture(), text) !== Boolean(no)) return;
         await pass(250);
       }
-      throw new Error(`After ${seconds} seconds, the page still doesn't show "${text}".`);
+      throw new Error(`After ${seconds} seconds, the page still ${no ? 'shows' : "doesn't show"} "${text}".`);
     },
     async pace({ part: name }) { memo.speed = await speed(name); },
     async faster({ part: name }) {
