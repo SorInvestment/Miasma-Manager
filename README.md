@@ -69,7 +69,7 @@ The [office guide](office/README.md) explains the controls and how to build some
 
 This is an early preview.
 
-- **No beginner has tested it yet.** That comes next.
+- **No real beginner has tried it yet.** So we can't say yet how well one gets along with it.
 - **Python programs are not in a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long. Pages are locked in.
 - **It builds small programs for the terminal, and expense trackers with their own page.** Other websites, games with graphics, and programs with their own windows are not possible yet. They are [planned next](SPEC.md#14-the-next-four-builds).
 - **The AI makes mistakes.** Before it builds a program, it writes a sample of the screen for you to read. In our last check, 2 of 10 samples had a wrong line.

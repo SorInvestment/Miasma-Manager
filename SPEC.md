@@ -322,7 +322,15 @@ If time runs short, cut in this order: decorations, then the Upgrader, then ques
 
 ## 11. Beginner test
 
+**A real beginner has not tried the app yet.**
+
+- [ ] A real beginner tries the app. Until then, nothing public may claim that beginners can use it
+
 Five people with little or no coding experience each install the app on their own computer and finish one quest without help. Record completion, time to first chat, where they got stuck, whether they could tell what each agent was doing, and whether they can explain one function in their project.
+
+**Simulated beginner test.** Until people have tried it, an AI plays a first-time programmer. It starts without any knowledge of this project, uses only what the app shows, and everything it does and gets stuck on is written down. That finds unclear words, dead ends, and bugs. It can't show whether a person understands the app, enjoys it, or learns from it: an AI reads every word, never gives up, and can already program. So it replaces none of the goals in section 3.
+
+- [ ] The simulated beginner test has run, and its results are written down here
 
 ## 12. Risks
 
@@ -366,7 +374,7 @@ Rules for all four:
 
 - Each build is one pull request. The next one starts when every box under "Done when" is checked.
 - A build that misses its numbers gets smaller, not bigger.
-- The beginner test (section 11) is still open. It has to happen before build 2 starts.
+- The simulated beginner test (section 11) comes before build 2. The one with real people is still open. It no longer holds up the builds, only public claims.
 - Terminal projects keep working as they do now, and their tests don't change.
 - No new 3D work. New states use the signs and screens the office already has.
 
@@ -389,7 +397,7 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 
 1. **Checks pass while the page is wrong.** This is the biggest risk. A fake Pong that only printed a menu passed all 3 checks the Manager had written for it. So for a page, the AI chooses checks but never writes them, and a check counts only if it fails before the step.
 2. **The laptop doesn't allow it.** Managed laptops can [forbid a browser without a window](https://learn.microsoft.com/deployedge/microsoft-edge-policies/headlessmodeenabled). Build 1 starts by testing that on the target laptop. If it is blocked, the open office page runs the same checks.
-3. **It grows while nobody uses it.** No beginner has tried the app yet. That is why the beginner test comes before builds 2, 3, and 4.
+3. **It grows while nobody uses it.** No beginner has tried the app yet, and a simulated one (section 11) can't replace that. The sooner a real one does, the less gets built on guesses.
 
 ### Build 1: Browser projects with real checks
 
