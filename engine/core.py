@@ -16,7 +16,7 @@ from pathlib import Path
 from . import ollama
 from . import pages
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .features import ask_for_button, can_repeat, describe_feature, empty_check, make_check, one_file, page_problem, read_form, remake, update_check
+from .features import can_repeat, describe_feature, empty_check, make_check, one_file, page_problem, read_form, remake, update_check
 from .javascript import never_used, never_works
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, safe_name
@@ -317,12 +317,11 @@ class Engine:
             raise Refused("There is no such step.")
         steps, files = draft["steps"], self.code(name).files()
         self.may_open(self.project(name), files)
-        step = steps[number - 1]
-        check = ask_for_button(make_check(kind, pages.with_new(read_form(files), steps[:number - 1]), **about), f"{step['title']}. {step['goal']}")
+        check = make_check(kind, pages.with_new(read_form(files), steps[:number - 1]), **about)
         if not self.fails_on(files)([check]):
             raise Refused("The page does this already, so it can't show that something was added. Pick another check, or leave this step out.")
-        steps = [*steps[:number - 1], step | {"checks": [check]}, *steps[number:]]
-        self.tell("You", f"Picked how to test a step: {step['title']}", name)
+        steps = [*steps[:number - 1], steps[number - 1] | {"checks": [check]}, *steps[number:]]
+        self.tell("You", f"Picked how to test a step: {steps[number - 1]['title']}", name)
         return self.offer(name, draft["request"], steps, step_problems(steps, page=True))
 
     def rewrite_step(self, name: str, number: int, text: str) -> tuple[list[dict], list[str]]:
@@ -366,7 +365,7 @@ class Engine:
         """Add one task. Without checks it can still be done, but it will say "not tested"."""
         with self.database() as db:
             last = db.execute("SELECT COALESCE(MAX(place), 0) FROM tasks").fetchone()[0]
-            checks = [{**ask_for_button(check, f"{title}. {goal}"), "files": files} for check in checks]
+            checks = [{**check, "files": files} for check in checks]
             number = db.execute(
                 "INSERT INTO tasks (project, place, agent, title, goal, files, checks, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting')",
                 (project, place or last + 1, agent, title, goal, json.dumps(files), json.dumps(checks)),
@@ -693,7 +692,7 @@ class Engine:
             raise Refused("Say what is wrong first.")
         files = self.code(task["project"]).files() | (task["result"] or {})
         self.may_open(self.project(task["project"]), files)
-        check = ask_for_button(make_check(kind, read_form(files), **about), task["draft"]["why"]) | {"files": PAGE}
+        check = make_check(kind, read_form(files), **about) | {"files": PAGE}
         if not self.fails_on(files)([check]):
             raise Refused("The page does this already, so it can't prove a fix. Pick another check.")
         self.update("tasks", number, draft=task["draft"] | {"checks": [check]})

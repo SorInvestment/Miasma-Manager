@@ -180,7 +180,7 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
 
 def way(drafts: int = 3, second: str | None = None) -> str:
     """How the engine gets to an answer. Results of different ways are never mixed."""
-    return "checks for real buttons, " + "best of 3, then " * (drafts > 1) + "up to 3 fixes" + (f", then {second}" if second else "")
+    return "sharper checks, " + "best of 3, then " * (drafts > 1) + "up to 3 fixes" + (f", then {second}" if second else "")
 
 
 def run_pages(name: str, models: list[str], runs: int, drafts: int, second: str | None) -> None:
@@ -200,7 +200,7 @@ def run_pages(name: str, models: list[str], runs: int, drafts: int, second: str 
                     row = try_change(change, model, ollama.chat, number, drafts, second)
                 save_row("pages.jsonl", {"suite": suite, "way": way(drafts, second), "memory_gb": peak.gb, **row})
                 word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "FAIL"
-                print(f"  {word}: {change.id}, {row['fixes']} fixes ({row['seconds']:.0f}s)" + ("" if row["passed"] else f": {row['detail']}"), flush=True)
+                print(f"  {word}: {change.id}, {row['fixes']} fixes ({row['seconds']:.0f}s, up to {peak.gb} GB)" + ("" if row["passed"] else f": {row['detail']}"), flush=True)
     if read_results(suite_id(load_tasks())):
         write_report(suite_id(load_tasks()))
     print(build_page_report(read_results(suite, "pages.jsonl"), name))

@@ -235,20 +235,6 @@ class Building(PageCase):
         self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
         self.assertIn("entries is a const, so entries = ... always fails.", self.model.asked[-1]["messages"][1]["content"])
 
-    def test_a_step_that_asks_for_a_button_gets_a_real_one(self) -> None:
-        says, button = (f"FILE: script.js\n```javascript\n{code}\n```\nDone." for code in (
-            "function show() {\n  showList();\n  showTotals();\n  say('Undo');\n}",
-            "function show() {\n  showList();\n  showTotals();\n  const undo = document.createElement('button');\n  undo.textContent = 'Undo';\n  find('message').replaceChildren(undo);\n}",
-        ))
-        engine = self.started(says, button)
-        engine.allow("money")
-        step = {"title": "Undo", "agent": "upgrader", "files": PAGE, "goal": "A button called Undo brings back the expense that was deleted last."}
-        engine.approve_steps("money", [step | {"checks": [make_check("words", read_form(START), words="Undo", when="entries")]}])
-        task = engine.work("money")
-        self.assertIn("The page must have a button called 'Undo'.", self.model.asked[-2]["messages"][1]["content"])
-        self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
-        self.assertIn('There is no button "Undo" that a person can click.', self.model.asked[-1]["messages"][1]["content"])
-
     def test_checks_are_made_again_for_a_form_that_is_different(self) -> None:
         step = {"title": "Other categories", "agent": "upgrader", "files": PAGE, "goal": "Use Groceries and Home instead of Food and Rent.", "checks": []}
         engine = self.started(OTHER_CHOICES)

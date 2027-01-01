@@ -37,7 +37,9 @@ Reliable is 80% or higher, Shaky is 50 to 79%, and Not recommended is below 50%.
 | Build a small script | 90%, Reliable | 65%, Shaky | 55%, Shaky |
 | Edit across two files | 75%, Shaky | 60%, Shaky | 50%, Shaky |
 | Turn an idea into a plan | 100%, Reliable | 100%, Reliable | 100%, Reliable |
-| Change a web page | Not measured yet | Not measured yet | Not measured yet |
+| Change a web page | 67%, Shaky | Not measured yet | Not measured yet |
+
+The last row is measured differently: 10 changes to two small pages, 3 tries each, with the app's own engine, up to 3 answers, and up to 3 fixes. It comes from the development computer, not from the laptop. Of 30 tries, 20 were right, 5 were wrong but marked as done, and 5 got stuck. So look at every change to a page yourself before you keep it. [SPEC.md](../SPEC.md) has the details under build 2.
 
 ## Where they fail
 

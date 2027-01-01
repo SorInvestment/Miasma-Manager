@@ -560,7 +560,28 @@ Tries that a change can't affect were not run again: with best of 3, a step whos
 
 The second model stays in the code, but turned off. Both candidates got more steps right, and both also marked more wrong ones as done. Nobody notices those, while a stuck step says so. In two of those four, the step asked for a button, and the model only wrote the button's name into a message.
 
-**Check for buttons:** when a step calls something a button, such as "a button called Undo", and its check looks for those words, the page needs a real button with that name. It is scored on a third set of ten changes, written before the check and before anything was measured with it. Best of 3 runs there with and without the check, and then `qwen2.5-coder:7b` gets one more chance.
+**Check for buttons, tried and taken out again:** when a step calls something a button, such as "a button called Undo", and its check looks for those words, the page needed a real button with that name. It was scored on a third set of ten changes, written before the check and before anything was measured with it. Best of 3 ran there with and without the check, and then `qwen2.5-coder:7b` got one more chance.
+
+**Measured on the third set** (`qwen3.5:4b` on the development computer, 30 tries each)
+
+| Engine | Right | Wrongly marked done | Stuck | Median time |
+|---|---|---|---|---|
+| Best of 3, without the check for buttons | 20 | 5 | 5 | 123 s |
+| The same, with the check | 19 | 5 | 6 | 119 s |
+| Then `qwen2.5-coder:7b` | 21 | 6 | 3 | not comparable |
+
+The check gained nothing here. It also changes what the agent is told, so the model writes different code, and one try more or less is noise. The fairer test is to run the check on pages that were already accepted without it:
+
+| Pages accepted without the check, where the step asks for a button | Wrong ones it refuses | Right ones it refuses |
+|---|---|---|
+| Third set | 0 of 2 | 0 of 6 |
+| Fresh set | 2 of 3 | 0 of 7 |
+
+Both pages that it refuses came from second models, and it was designed from them. The wrong pages of `qwen3.5:4b` do have a real button, but the button does the wrong thing. So the check was taken out. What is missing is a check of what a button does, not of whether it is there. That is a lead for build 3.
+
+About 1 in 6 changes is still wrong but marked as done. That is the number that build 3 has to bring down.
+
+The second model stays off. It solved 2 more steps, and marked 1 more wrong one as done.
 
 **Memory:** while a model is loaded, Ollama keeps the state of earlier questions, up to 8 GB. After 30 questions, `qwen3.5:4b` needed 12 GB instead of 3, and the development computer ran out of memory when the second model was loaded. So the app unloads a model after 10 questions, and always before it loads another one.
 
@@ -572,16 +593,20 @@ Measured with 24 real questions to `qwen3.5:4b`, with short answers:
 | Unloading after 10 questions | 5.7 GB | 803 s |
 | Ollama started without this cache | 4.6 GB | 781 s |
 
+With real steps, whose questions and answers are longer, it takes more: in 12 tries of the third set, the peak was between 4.9 and 7.1 GB, with the unloading.
+
 Loading the model again cost 5 and 17 seconds, so about 4 seconds for an average step. Starting Ollama with `LLAMA_ARG_CACHE_RAM=0` would be even better, but Homegrown doesn't start Ollama, and a beginner would have to set that up on their own computer. So the app unloads.
+
+The laptop run reports the peak for every step. If it goes above 8 GB there, the app unloads after 5 questions instead of 10.
 
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
 
 - [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
-- [ ] The report card shows a rating for browser projects from those results
+- [x] The report card shows a rating for browser projects from those results. It is Shaky, and measured on the development computer until the laptop run replaces it
 - [x] One-function edits pass more often there than whole files. Otherwise, they are not used. They are skipped, because there was no failure that they would have fixed
-- [ ] The check for buttons gets more right or fewer wrong ones marked as done on the third set
+- [ ] The check for buttons gets more right or fewer wrong ones marked as done on the third set. **Missed:** it did neither, so it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
 - [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
