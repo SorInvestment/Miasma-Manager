@@ -564,6 +564,16 @@ The second model stays in the code, but turned off. Both candidates got more ste
 
 **Memory:** while a model is loaded, Ollama keeps the state of earlier questions, up to 8 GB. After 30 questions, `qwen3.5:4b` needed 12 GB instead of 3, and the development computer ran out of memory when the second model was loaded. So the app unloads a model after 10 questions, and always before it loads another one.
 
+Measured with 24 real questions to `qwen3.5:4b`, with short answers:
+
+| Way | Most memory | Time for all |
+|---|---|---|
+| As Ollama does it | 7.1 GB, and still growing | not comparable, because other tests ran at the same time |
+| Unloading after 10 questions | 5.7 GB | 803 s |
+| Ollama started without this cache | 4.6 GB | 781 s |
+
+Loading the model again cost 5 and 17 seconds, so about 4 seconds for an average step. Starting Ollama with `LLAMA_ARG_CACHE_RAM=0` would be even better, but Homegrown doesn't start Ollama, and a beginner would have to set that up on their own computer. So the app unloads.
+
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
