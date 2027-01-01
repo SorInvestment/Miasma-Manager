@@ -61,8 +61,8 @@ def main() -> None:
             engine = Engine(folder, args.model, partial(ollama.chat, on_text=progress.add), progress.event)
             name = engine.start_project("Tracker")
             engine.brainstorm(name, IDEA)
-            if engine.project(name)["kind"] != "page":
-                engine.switch(name)
+            if engine.start(name) != "tracker":
+                engine.switch(name, "tracker")
             engine.approve_plan(name)
             engine.allow(name)
             for request, replaces in FEATURES:

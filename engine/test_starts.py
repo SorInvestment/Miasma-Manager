@@ -118,7 +118,7 @@ class RealPages(unittest.TestCase):
 
     def test_no_start_needs_the_internet(self) -> None:
         for name, files in FILES.items():
-            self.assertEqual(set(re.findall(r"https?://[^\s\"'<]+", "".join(files.values()))) - {"http://www.w3.org/2000/svg"}, set(), name)  # That one is only a name.
+            self.assertNotRegex("".join(files.values()), r"https?://(?!www\.w3\.org/2000/svg)", name)  # That one is only a name.
 
     def planted(self, start: str, mistakes: list[tuple[str, tuple[str, str]]]) -> None:
         checks = own_checks(start)

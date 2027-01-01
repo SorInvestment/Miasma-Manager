@@ -52,11 +52,15 @@ MEANS = {
     "keep": "everything is still there after the page is closed and opened again",
     "field": "the form asks for something new, and the list shows it",
     "choice": "a field that has a list of choices already gets one more choice",
+    "button": "a new button that does something when a person clicks it",
     "words": "anything else. The page shows certain words, such as a message, a warning, or a count",
+}
+CLICKS = {  # What the Manager answers, and the word for it in a check.
+    "it sorts the list": "sort", "it shows only entries with one choice": "only", "it deletes all entries": "clear", "it copies an entry": "copy", "it brings back what was deleted": "undo", "something else": "change",
 }
 TOP, LOW = "highest, newest, or Z", "lowest, oldest, or A"
 TYPES = {"words": "text", "a number": "number", "a date": "date"}
-WHEN = {"the list is empty": "empty", "there are entries in the list": "entries"}
+WHEN = {"the list is empty": "empty", "there are entries in the list": "entries", "a date is before today": "before", "a date is today": "today", "a date is after today": "after"}
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
@@ -146,8 +150,22 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         found = then("Which field gets the new choice, and what is the new choice called?", field=one_of(fields["choice"]), choice=TEXT)
         return kind, {"field": found.get("field", fields["choice"][0]), "choice": plain(found.get("choice", ""))}
     if kind == "words":
-        found = then("Which exact words does the page show then, without any part that changes? And when does it show them?", words=TEXT, when=one_of(list(WHEN)))
+        whens = [text for text, when in WHEN.items() if when in ("empty", "entries") or any(field["type"] == "date" for field in form)]
+        found = then("Which exact words does the page show then, without any part that changes? And when does it show them?", words=TEXT, when=one_of(whens))
         return kind, shown_words(plain(found.get("words", "")), WHEN[found.get("when", "there are entries in the list")], feature)
+    if kind == "button":
+        found = then("What is written on the button, and what does a click on it do?", button=TEXT, does=one_of([text for text, does in CLICKS.items() if does != "only" or fields["choice"]]))
+        about = {"button": plain(found.get("button", "")), "does": CLICKS[found.get("does", "something else")]}
+        if quoted := QUOTED.findall(feature):
+            about["button"] = "".join(quoted[0]).strip()
+        if about["does"] == "sort":
+            found = then("Which field does it sort by, and what stands at the top?", field=one_of(fields["plain"]), first=one_of([TOP, LOW]))
+            about |= {"field": found.get("field", fields["plain"][0]), "first": "low" if found.get("first") == LOW else "high"}
+        if about["does"] == "only":
+            options = [(field["name"], choice) for field in form if field["type"] == "choice" for choice in field["choices"]]
+            choice = then("Which choice do the entries have that stay in the list?", choice=one_of([choice for _, choice in options])).get("choice", options[0][1])
+            about |= {"field": next(name for name, one in options if one == choice), "choice": choice}
+        return kind, about
     return kind, {}
 
 

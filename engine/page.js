@@ -119,10 +119,11 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   let sounds = 0;
   if (!live) {
     const Pen = CanvasRenderingContext2D.prototype, watch = (object, name, see) => { const real = object[name]; object[name] = function (...given) { see(this, ...given); return real.apply(this, given); }; };
-    const on = (pen) => drawings.get(pen.canvas) ?? drawings.set(pen.canvas, { parts: {}, texts: new Map() }).get(pen.canvas);
+    const on = (pen) => drawings.get(pen.canvas) ?? drawings.set(pen.canvas, { parts: {}, texts: new Map(), boxes: [] }).get(pen.canvas);
     const mark = (pen, x, y, width, height) => {
-      if (x <= 0 && y <= 0 && x + width >= pen.canvas.width && y + height >= pen.canvas.height) drawings.set(pen.canvas, { parts: {}, texts: new Map() });
+      if (x <= 0 && y <= 0 && x + width >= pen.canvas.width && y + height >= pen.canvas.height) drawings.set(pen.canvas, { parts: {}, texts: new Map(), boxes: [] });
       else if (pen.part) on(pen).parts[pen.part] = { x: x + width / 2, y: y + height / 2 };
+      on(pen).boxes.push({ width: Math.abs(width), height: Math.abs(height) });
       pen.part = '';
     };
     watch(Pen, 'fillRect', mark);
@@ -472,7 +473,8 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
     },
     /** Three bars, of which each is as long or as high as its number says. */
     bars({ values }) {
-      const sizes = [...document.body.querySelectorAll('*')].filter((node) => visible(node) && !node.matches('canvas')).map((node) => node.getBoundingClientRect());
+      const painted = (node) => node.matches('rect, progress, meter') || !/^(rgba\(.*, 0\)|transparent)$/.test(getComputedStyle(node).backgroundColor) || getComputedStyle(node).backgroundImage !== 'none';
+      const sizes = [...[...document.body.querySelectorAll('*')].filter((node) => visible(node) && painted(node)).map((node) => node.getBoundingClientRect()), ...[...drawings.values()].flatMap((one) => one.boxes)];
       for (const [long, thick] of [['width', 'height'], ['height', 'width']]) {
         const most = Math.max(...values), found = sizes.filter((size) => size[long] > 2 && size[thick] > 2);
         for (const top of found) if (values.every((value) => found.some((size) => Math.abs(size[thick] - top[thick]) < 2 && Math.abs(size[long] / top[long] - value / most) < 0.04))) return;

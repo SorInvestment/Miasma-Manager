@@ -12,8 +12,8 @@ from .core import Engine
 from .features import KINDS, describe_feature, make_check, read_form
 from .manager import plan_problems
 from .page import find_browsers
-from .pages import START, START_CHECKS
 from .project import PAGE, SAVED, Refused
+from .starts import STARTS, TERMINAL, suggest
 from .test_engine import PLAN, EngineCase
 from .try_features import add_feature
 
@@ -48,6 +48,7 @@ function makeRow(entry) {{
 }}
 ```
 I added a note."""
+START, START_CHECKS = STARTS["tracker"].files, STARTS["tracker"].checks
 HTML = START["index.html"].replace("    <button>Add</button>", '    <label>Note <input id="note"></label>\n    <button>Add</button>')
 ADDS_NOTE = NOTE.format(html=HTML, needed="")
 FORGETS_OLD = ADDS_NOTE.replace("${entry.note ?? ''}", "${entry.note}")
@@ -84,26 +85,26 @@ class PageCase(EngineCase):
 class Planning(PageCase):
     def test_which_ideas_become_a_page(self) -> None:
         for idea in ("I want to track my expenses.", "Help me keep a budget.", "See what I spent per category.", "Something that shows where my money goes.", "Keep a list of everything I buy."):
-            self.assertTrue(pages.suits(idea), idea)
+            self.assertEqual(suggest(idea), "tracker", idea)
         for idea in ("An expense tracker for the terminal.", "A number guessing game.", "A budget game.", "Split expenses between friends.", "A to-do list.", "a calculator", "A quiz about what things cost."):
-            self.assertFalse(pages.suits(idea), idea)
+            self.assertEqual(suggest(idea), TERMINAL, idea)
 
     def test_the_player_can_switch_until_the_plan_is_approved(self) -> None:
         engine = self.open(PLAN, PLAN, PLAN, PLAN)
         engine.start_project("Money")
         with self.assertRaises(Refused):
-            engine.switch("money")
+            engine.switch("money", "terminal")
         engine.brainstorm("money", IDEA)
         self.assertEqual(engine.project("money")["kind"], "page")
         engine.brainstorm("money", "Call it Coins.")
-        engine.switch("money")
+        engine.switch("money", "terminal")
         project, asked = engine.project("money"), self.model.asked[-1]["messages"]
         self.assertEqual((project["kind"], len(project["talk"]), asked[1]["content"]), ("terminal", 2, f"{IDEA}\nCall it Coins."))
         self.assertIn("terminal", asked[0]["content"])
-        engine.switch("money")
+        engine.switch("money", "tracker")
         engine.approve_plan("money")
         with self.assertRaises(Refused):
-            engine.switch("money")
+            engine.switch("money", "terminal")
 
     def test_a_page_project_starts_from_a_page_that_works(self) -> None:
         engine = self.started()
@@ -126,7 +127,7 @@ class Planning(PageCase):
         self.assertEqual((problems, step["files"], step["agent"], step["checks"][0]["new"]), ([], PAGE, "upgrader", {"name": "Note", "type": "text"}))
         # Deleting works already, so it was left out of the second question.
         self.assertNotIn("delete", self.model.asked[-2]["schema"]["properties"]["kind"]["enum"])
-        self.assertIn(pages.ALREADY[0], self.model.asked[1]["messages"][1]["content"])
+        self.assertIn(STARTS["tracker"].already[0], self.model.asked[1]["messages"][1]["content"])
 
     def test_without_a_check_the_player_picks_one(self) -> None:
         engine = self.started(STEP, *[json.dumps({"kind": kind}) for kind in ("delete", "keep", "delete")])
@@ -351,7 +352,7 @@ class Terminal(PageCase):
 
     def test_a_page_without_the_office(self) -> None:
         engine = self.open(PLAN, PLAN, PLAN, STEP, *PICKED, ADDS_NOTE)
-        answers = ["Money", IDEA, "switch", "switch", "yes", "check 1", "9", "5", "check 1", "8", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
+        answers = ["Money", IDEA, "switch terminal", "switch tracker", "yes", "check 1", "10", "5", "check 1", "9", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
         with self.typed(*answers), redirect_stdout(io.StringIO()) as screen:
             terminal.play(engine)
         for line in ("It runs in a terminal window, in Python.", "It runs as a page in your browser.", "does this already", "must show 'Nothing here yet'", "They are locked in", "my-money.html"):
@@ -360,9 +361,9 @@ class Terminal(PageCase):
 
     def test_every_kind_of_check_can_be_typed(self) -> None:
         form = read_form(START)
-        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Category", "Games"], ["8", "Over", "total", "500"]):
+        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Category", "Games"], ["8", "Undo", "undo"], ["8", "Sort", "sort", "Date", "low"], ["8", "Only Food", "only", "Category", "Food"], ["9", "Over", "total", "500"]):
             with self.typed(*answers), redirect_stdout(io.StringIO()):
-                kind, about = terminal.pick_kind()
+                kind, about = terminal.pick_kind(KINDS)
             self.assertEqual(make_check(kind, form, **about)["kind"], list(KINDS)[int(answers[0]) - 1])
 
 

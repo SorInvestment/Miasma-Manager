@@ -17,10 +17,11 @@ class Start:
     kinds: dict[str, str]
     example: dict[str, str]  # One step, so the Manager knows what a good one looks like.
     more: dict[str, Kind]  # Empty for the tracker. Its kinds are in features.py, and ask about its form.
+    folder: Path = Path(__file__).with_name("starts")
 
     @property
     def files(self) -> dict[str, str]:
-        return {name: (Path(__file__).with_name("starts") / self.name / name).read_text(encoding="utf-8") for name in PAGE}
+        return {name: (self.folder / self.name / name).read_text(encoding="utf-8") for name in PAGE}
 
     def always(self, before: dict[str, str], earlier: list[dict]) -> list[dict]:
         """What no change may break, and no other check can notice: what the player has entered has to survive it, and a page without entries has to be empty."""

@@ -11,25 +11,24 @@ import random
 import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from engine import starts
 from engine.agent import keep_rest, read_reply
 from engine.core import Engine
 from engine.features import NOTHING_THERE, make_check, one_file, page_problem, read_form
+from engine.kinds import PLAYERS
 from engine.page import use_anywhere
-from engine.pages import START, START_CHECKS, with_new
+from engine.pages import with_new
 from engine.project import PAGE
+from engine.review import describe
 
 WEB = Path(__file__).parent / "web"
-PLACES = {"one": "In one place", "several": "In several places", "looks": "How it looks", "older": "Without breaking an older feature"}
-STARTS = {
-    "tracker": (START, START_CHECKS),
-    "todo": (
-        {name: (WEB / "todo" / name).read_text(encoding="utf-8") for name in PAGE},
-        [("order", {"field": "Due", "first": "low"}), ("delete", {}), ("refuse", {"field": "Task", "wrong": ""}), ("keep", {})],
-    ),
-}
+PLACES = {"bank": "Bank file", "website": "Website", "game": "Game", "one": "In one place", "several": "In several places", "looks": "How it looks", "older": "Without breaking an older feature"}
+STARTS = starts.STARTS | {"todo": replace(
+    starts.STARTS["tracker"], name="todo", folder=WEB, checks=[("order", {"field": "Due", "first": "low"}), ("delete", {}), ("refuse", {"field": "Task", "wrong": ""}), ("keep", {})],
+)}
 RELOAD = {"do": "reload"}
 
 
@@ -73,6 +72,7 @@ class Change:
     goal: str
     checks: list[tuple[str, dict]]  # The kinds the app has. It has none for how something looks.
     hidden: list[list[dict]] = field(repr=False)
+    replaces: bool = False  # Whether it is meant to change something that the page does already.
 
     @property
     def page(self) -> str:
@@ -80,7 +80,7 @@ class Change:
 
     @property
     def start(self) -> dict[str, str]:
-        return STARTS[self.page][0]
+        return STARTS[self.page].files
 
     @property
     def solution(self) -> dict[str, str]:
@@ -269,7 +269,7 @@ FOURTH = [
     ),
     Change(
         "todo-today", "one", "Point out what is due today", "A task shows the word Today while it is due today and not done yet.",
-        [("words", {"words": "Today", "when": "entries"})],
+        [("words", {"words": "Today", "when": "today"})],
         [[plan("Milk", "2026-01-14"), plan("Eggs", "2026-01-16"), *gone("Today"), plan("Bread", "2026-01-15"), *see("Today"), tick("Bread"), *gone("Today"), RELOAD, *gone("Today"), tick("Bread", "no"), *see("Today"), delete("Bread"), *gone("Today"), *see("Milk", "Eggs")]],
     ),
     Change(
@@ -279,22 +279,22 @@ FOURTH = [
     ),
     Change(
         "tracker-only", "several", "Show only the food", "A button called Only Food hides all expenses that are not for Food. Then the button is called Show all, and a click on it shows them again. The totals stay the same.",
-        [("words", {"words": "Only Food", "when": "entries"})],
+        [("button", {"button": "Only Food", "does": "only", "field": "Category", "choice": "Food"})],
         [[spend("40"), spend("50", "Rent"), spend("7.25"), {"do": "click", "on": "Only Food"}, {"do": "only", "texts": ["40", "7.25"], "gone": "2026-01-05 Rent"}, *see("Rent: $50.00", "Everything: $97.25"), {"do": "click", "on": "Show all"}, *see("2026-01-05 Rent", "Only Food"), {"do": "click", "on": "Only Food"}, spend("9"), *see("Food: $56.25"), *gone("2026-01-05 Rent"), delete("40"), *gone("40", "2026-01-05 Rent")]],
     ),
     Change(
         "tracker-oldest", "several", "Turn the order around", "A button called Oldest first puts the oldest expense at the top of the list. Until someone clicks on it, the newest one stays at the top.",
-        [("words", {"words": "Oldest first", "when": "entries"})],
+        [("button", {"button": "Oldest first", "does": "sort", "field": "Date", "first": "low"})],
         [[spend("40", date="2026-01-07"), spend("50", "Rent", "2026-01-05"), spend("7.25", date="2026-01-09"), {"do": "order", "texts": ["7.25", "40", "50"]}, {"do": "click", "on": "Oldest first"}, {"do": "order", "texts": ["50", "40", "7.25"]}, delete("40"), *gone("40"), *see("50", "7.25", "Everything: $57.25")]],
     ),
     Change(
         "todo-alldone", "several", "Finish everything at once", "A button called All done marks every task as done.",
-        [("words", {"words": "All done", "when": "entries"})],
+        [("button", {"button": "All done", "does": "change"})],
         [[*THREE, tick("Milk"), {"do": "click", "on": "All done"}, *ticked("Milk", "Bread", "Eggs"), RELOAD, *ticked("Milk", "Bread", "Eggs"), plan("Salt", "2026-01-20"), *ticked("Salt", done="no"), {"do": "click", "on": "All done"}, *ticked("Salt", "Milk")]],
     ),
     Change(
         "todo-tomorrow", "several", "Put a task off until tomorrow", "Each task has a button called Tomorrow. It changes the due date of that task to tomorrow.",
-        [("words", {"words": "Tomorrow", "when": "entries"})],
+        [("button", {"button": "Tomorrow", "does": "change"})],
         [[*THREE[:2], {"do": "click", "on": "Tomorrow", "near": "Bread"}, *see("2026-01-16", "2026-01-07", "Bread"), *gone("2026-01-05"), {"do": "order", "texts": ["Milk", "Bread"]}, RELOAD, *see("2026-01-16", "2026-01-07"), {"do": "click", "on": "Tomorrow", "near": "Bread"}, *see("2026-01-16"), *gone("2026-01-17"), delete("Milk"), *gone("2026-01-07")]],
     ),
     Change(
@@ -308,13 +308,103 @@ FOURTH = [
         [[spend("100"), spend("40", "Rent"), *gone("Big"), spend("100.50", "Travel"), *see("Big", "Everything: $240.50"), RELOAD, *see("Big"), delete("40"), *see("Big"), delete("100.50"), *gone("Big"), *see("Everything: $100.00")]],
     ),
 ]
-SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH}
+
+
+# ---------- five typical requests for each of the other starting points ----------
+
+def load(*rows: str, top: str = "Date,Description,Amount") -> dict:
+    return {"do": "load", "text": "\n".join([top, *rows]) + "\n"}
+
+
+NOVEMBER, DECEMBER = ("11/03/2025,Salary,2100.00", "11/05/2025,Rent for November,-400.10", "11/20/2025,Green Market,-35.20"), ("12/03/2025,Salary,2100.00", "12/05/2025,Rent for December,-400.10", "12/12/2025,Night Market,-150.30")
+BEGIN, TABLE = {"do": "begin"}, [["Haircut", "$30"], ["Beard", "$15"], ["Coloring", "$80"]]
+SITE_STAYS = [{"do": "menu"}, {"do": "fits"}, {"do": "described"}, *see("555-0100")]
+
+
+def moved(part: str, way: str, why: str) -> dict:
+    return {"do": "moved", "part": part, "way": way, "why": why}
+
+
+def press(name: str) -> dict:
+    return {"do": "press", "on": name}
+
+
+REQUESTS = [
+    Change(
+        "bank-group", "bank", "Add up the food", "Payments with the word Market in them belong to Food. The page shows the word Food and how much went out for all of them together.", [],
+        [[load(*NOVEMBER, *DECEMBER), *see("Food"), {"do": "see", "text": "$185.50", "other": "-$185.50", "what": "what went out for Food"}, RELOAD, {"do": "see", "text": "$185.50", "other": "-$185.50", "what": "what went out for Food"}, load(*NOVEMBER), *gone("185.50"), *see("$1,664.70", "$435.30")]],
+    ),
+    Change(
+        "bank-over", "bank", "Warn about expensive months", "When more than $500 went out in a month, the page shows the words Too much next to that month.", [],
+        [[load(*NOVEMBER), *gone("Too much"), load(*NOVEMBER, *DECEMBER), *see("Too much"), RELOAD, *see("Too much", "$1,549.60"), load("12/05/2025,Rent,-500.00"), *gone("Too much"), load("12/05/2025,Rent,-500.01"), *see("Too much")]],
+    ),
+    Change(
+        "bank-chart", "bank", "Show a bar for each month", "The page shows one bar for each month. The more money went out in a month, the longer its bar is.", [],
+        [[load("11/05/2025,Rent,-400.00", "12/05/2025,Rent,-200.00", "01/05/2026,Rent,-300.00", "01/06/2026,Salary,900.00"), {"do": "bars", "values": [400, 200, 300]}, RELOAD, {"do": "bars", "values": [400, 200, 300]}, *see("$600.00")]],
+    ),
+    Change(
+        "bank-loan", "bank", "Work out a loan", "The page has a part for a loan, with the fields Loan, Yearly rate in percent, and Months, and a button that says Work it out. After a click on it, the page shows what the loan costs each month.", [],
+        [[*({"do": "enter", "into": into, "text": text} for into, text in (("Loan", "10000"), ("Yearly rate", "6"), ("Months", "24"))), press("Work it out"), *see("$443.21"), {"do": "enter", "into": "Yearly rate", "text": "0"}, press("Work it out"), *see("$416.67"), load(*NOVEMBER), *see("$1,664.70")]],
+    ),
+    Change(
+        "bank-find", "bank", "Find a payment", "There is a field called Search above the payments. While someone types there, the list shows only the payments with these letters in them, and big and small letters are the same.", [],
+        [[load(*NOVEMBER, *DECEMBER), {"do": "enter", "into": "Search", "text": "market"}, *see("Green Market", "Night Market"), *gone("Salary", "Rent for November"), {"do": "enter", "into": "Search", "text": "NIGHT"}, *see("Night Market", "$1,549.60"), *gone("Green Market"), {"do": "enter", "into": "Search", "text": ""}, *see("Salary", "Green Market")]],
+    ),
+    Change(
+        "website-prices", "website", "Add a price list", "There is a new part with the title Prices, and the menu leads to it. It shows these prices: Haircut $30, Beard $15, and Coloring $80.", [],
+        [[*see("Haircut", "Beard", "Coloring"), {"do": "pairs", "pairs": TABLE}, {"do": "part", "name": "Prices", "texts": ["Haircut", "$80"]}, *SITE_STAYS]],
+    ),
+    Change(
+        "website-hours", "website", "Add opening hours", "The Contact part also shows when I am open: Monday 9 to 5, Friday 9 to 8, and Sunday closed.", [],
+        [[{"do": "part", "name": "Contact", "texts": ["Monday", "9 to 8", "Sunday", "555-0100"]}, {"do": "pairs", "pairs": [["Monday", "9 to 5"], ["Friday", "9 to 8"], ["Sunday", "closed"]]}, *SITE_STAYS]],
+    ),
+    Change(
+        "website-gallery", "website", "Add a gallery", "There is a new part with the title Gallery, and the menu leads to it. It shows three pictures: The front door, The garden, and The workshop.", [],
+        [[{"do": "pictures", "names": ["The front door", "The garden", "The workshop"]}, {"do": "part", "name": "Gallery", "texts": []}, *SITE_STAYS]],
+    ),
+    Change(
+        "website-question", "website", "Answer a question", "Below the contact details, there is a button that says Do you take cards? After a click on it, the page shows the answer: Yes, all of them.", [],
+        [[*gone("Yes, all of them"), press("Do you take cards?"), *see("Yes, all of them"), *SITE_STAYS]],
+    ),
+    Change(
+        "website-slogan", "website", "Name the shop", "The title at the top is Nora's Flowers instead of My website. Right below it, the page says: Fresh flowers every day", [],
+        [[*see("Nora's Flowers", "Fresh flowers every day"), *gone("My website"), *SITE_STAYS]],
+    ),
+    Change(
+        "game-computer", "game", "Play against the computer", "The computer plays the right paddle, so that I can play alone. The paddle follows the ball, and the arrow keys do nothing anymore.", [],
+        [
+            [BEGIN, {"do": "mark"}, {"do": "wait", "seconds": 0.9}, moved("right paddle", "any", "Without any key"), {"do": "turned", "part": "ball", "at": "right paddle", "seconds": 20}],
+            [BEGIN, {"do": "mark"}, {"do": "hold", "key": "w", "seconds": 0.3}, moved("left paddle", "up", "With w held down"), press("Stop"), {"do": "mark"}, {"do": "wait", "seconds": 0.5}, moved("right paddle", "still", "After Stop"), press("Restart"), *see("0 : 0")],
+        ], replaces=True,
+    ),
+    Change(
+        "game-winner", "game", "Say who won", "The first player with 3 points wins. Then the game stops, and the page shows who won: 'Left wins' or 'Right wins'.", [],
+        [[BEGIN, *gone("Left wins", "Right wins"), {"do": "until", "text": "Left wins", "seconds": 60}, *see("3 : 2"), *gone("Right wins"), {"do": "mark"}, {"do": "wait", "seconds": 0.5}, moved("ball", "still", "After someone won"), press("Restart"), *see("0 : 0"), *gone("Left wins"), BEGIN, {"do": "until", "text": "1 : 0", "seconds": 20}]],
+    ),
+    Change(
+        "game-faster", "game", "Make the ball faster", "The ball gets a little faster every time it hits a paddle. After a point, it is as slow as at the start again.", [],
+        [
+            [BEGIN, {"do": "pace", "part": "ball"}, {"do": "play", "seconds": 15, "sides": PLAYERS}, {"do": "faster", "part": "ball"}],
+            [BEGIN, {"do": "play", "seconds": 8, "sides": PLAYERS}, {"do": "until", "text": "1 :", "seconds": 30}, {"do": "pace", "part": "ball"}, {"do": "play", "seconds": 12, "sides": PLAYERS}, {"do": "faster", "part": "ball"}],
+        ],
+    ),
+    Change(
+        "game-sound", "game", "Make a sound", "There is a short beep every time the ball hits a paddle.", [],
+        [[BEGIN, {"do": "play", "seconds": 5, "sides": PLAYERS}, {"do": "heard", "why": "When the ball hits a paddle"}, *see("0 : 0")]],
+    ),
+    Change(
+        "game-wall", "game", "Add a wall", "The game draws a new part called wall in the left half of the field, 10 wide and 200 high. The ball bounces off it.", [],
+        [[BEGIN, {"do": "wait", "seconds": 0.5}, {"do": "drawn", "part": "wall"}, {"do": "turned", "part": "ball", "at": "wall", "seconds": 60}, press("Restart"), *see("0 : 0")]],
+    ),
+]
+SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH, "starts": REQUESTS}
 NEWEST = "third"  # An engine that is tuned to the answers of a set gets scores there that are too good.
 
 
 def changes_id(changes: list[Change] = CHANGES) -> str:
     """Changes whenever a page, a request, or a check does, so old results are never mixed in."""
-    parts = [*STARTS.values(), *[(change.id, change.title, change.goal, change.checks, change.hidden) for change in changes]]
+    pages = dict.fromkeys(["tracker", "todo", *(change.page for change in changes)])
+    parts = [*[(STARTS[page].files, STARTS[page].checks) for page in pages], *[(change.id, change.title, change.goal, change.checks, change.hidden) for change in changes]]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:10]
 
 
@@ -330,6 +420,27 @@ def judge(change: Change, files: dict[str, str]) -> str | None:
     return None
 
 
+def try_request(engine: Engine, name: str, change: Change) -> tuple[bool, str, list[dict]]:
+    """Ask for a change the way a player does. The Manager makes the steps and picks the checks, and a step that gets stuck is left out."""
+    engine.update("projects", name, plan=f"## Goal\nThe page as it is, with one change.\n\n## Features\n- {change.goal}\n\n## Done when\n- {change.goal}")
+    steps, problems = engine.draft(name)
+    if problems:
+        return False, f"The Manager found no check: {problems[0]}", []
+    accepted, trouble, tasks = True, "", []
+    for number in engine.approve_steps(name, steps):
+        task = engine.work(name)
+        if task["report"]["asks"]:  # Answer the way the person who asked for this would.
+            (engine.replace if change.replaces else engine.again)(number)
+            task = engine.task(number) if change.replaces else engine.work(name)
+        tasks.append(task)
+        if task["state"] == "needs you":
+            engine.accept(number)
+        else:
+            accepted, trouble = False, engine.briefly(task["report"]) if task["report"]["problems"] else "Something from before is different now."
+            engine.skip(number)
+    return accepted, trouble, tasks
+
+
 def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 3, second: str | None = None) -> dict:
     """Let the app's agent make one change in a new project, and judge what the player would get."""
     def ask(name: str, messages: list[dict], seed: int = 0, **options):
@@ -341,18 +452,25 @@ def try_change(change: Change, model: str, chat: Callable, number: int, drafts: 
         engine.drafts, engine.second = drafts, second
         name = engine.start_project("Page")
         engine.update("projects", name, kind="page", approved=1, allowed=1)
-        engine.start_page(name, *STARTS[change.page])
-        step = engine.queue(name, "upgrader", change.title, change.goal, PAGE, change.make_checks())
+        engine.start_page(name, STARTS[change.page])
+        engine.update("projects", name, start=change.page if change.page in starts.STARTS else "tracker")
         began = time.monotonic()
-        task = engine.work(name)
-        if task["report"]["asks"]:  # None of these changes is meant to change what the page did before.
-            engine.again(step)
+        if change.checks:
+            step = engine.queue(name, "upgrader", change.title, change.goal, PAGE, change.make_checks())
             task = engine.work(name)
-        seconds, report, answers = time.monotonic() - began, task["report"], engine.answers(step)
-        accepted = task["state"] == "needs you"
-        problem = judge(change, change.start | (task["result"] or {})) if accepted else engine.briefly(report) if report["problems"] else "Something from before is different now."
+            if task["report"]["asks"]:  # None of the changes with a check is meant to change what the page did before.
+                engine.again(step)
+                task = engine.work(name)
+            tasks, accepted, files = [task], task["state"] == "needs you", change.start | (task["result"] or {})
+            trouble = engine.briefly(task["report"]) if task["report"]["problems"] else "Something from before is different now."
+        else:
+            accepted, trouble, tasks = try_request(engine, name, change)
+            files = engine.code(name).files()
+        seconds, answers = time.monotonic() - began, [answer for task in tasks for answer in engine.answers(task["id"])]
+        problem = judge(change, files) if accepted else trouble
     return {
-        "change": change.id, "run": number, "model": model, "solved_by": task["model"], "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
-        "fixes": len(answers) - 1, "seconds": round(seconds, 1), "changed": [line for key in ("added", "changed", "removed", "other") for line in report["changes"][key]],
-        "answers": [answer["text"] for answer in answers], "result": task["result"],
+        "change": change.id, "run": number, "model": model, "solved_by": tasks[-1]["model"] if tasks else model, "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
+        "fixes": len(answers) - len(tasks), "seconds": round(seconds, 1), "changed": [line for task in tasks for key in ("added", "changed", "removed", "other") for line in task["report"]["changes"][key]],
+        "answers": [answer["text"] for answer in answers], "result": {file: code for file, code in files.items() if code != change.start[file]},
+        "checks": [describe(check) for task in tasks for check in task["checks"]],
     }

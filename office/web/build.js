@@ -205,7 +205,7 @@ function idea() {
   form.prepend(group('label', '', 'Name', title));
   return [
     el('h3', 'What do you want to build?', { tabIndex: -1 }),
-    el('p', 'Describe a small Python program that asks questions and shows answers in a terminal window, or an expense tracker with its own page. The Manager writes a plan, and nobody starts before you approve it.'),
+    el('p', 'Describe a small Python program that asks questions and shows answers in a terminal window, or a page for your browser: a list that you fill in, a page for your bank file, a website, or a game. The Manager writes a plan, and nobody starts before you approve it.'),
     form,
   ];
 }
@@ -213,9 +213,14 @@ function idea() {
 const first = () => [askFor('What should it do?', 'Ask the Manager for a plan', (text) => tell('plan', { text }), '')];
 
 /** Where the project will run. The Manager suggests one, and the player decides. */
-const runs = () => (project().page
-  ? [el('p', 'It runs as a page in your browser. It starts from one that already works:'), list(state.team.already), row(button('Let it run in the terminal instead', () => tell('switch'), 'plain'))]
-  : [el('p', 'It runs in a terminal window, in Python.'), row(button('Make it a page instead', () => tell('switch'), 'plain')), el('p', 'A page starts from an expense tracker that already works, so it suits ideas that are close to that.', { className: 'quiet' })]);
+const runs = () => {
+  const { [project().start]: now, ...others } = state.team.starts;
+  const other = group('select', '', ...Object.entries(others).map(([value, { title }]) => el('option', title, { value })));
+  return [
+    ...(project().page ? [el('p', `It runs as a page in your browser. It starts from ${now.title}, which works already:`), list(now.already)] : [el('p', 'It runs in a terminal window, in Python.')]),
+    group('label', '', 'Start from something else', other), row(button('Switch to this', () => tell('switch', { start: other.value }), 'plain')),
+  ];
+};
 
 const plan = () => [
   group('div', 'paper', ...paper(project().plan)), el('h4', 'Where it runs'), ...runs(),

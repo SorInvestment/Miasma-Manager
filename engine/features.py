@@ -20,8 +20,8 @@ KINDS = {
     "keep": "Everything is still there after closing the page and opening it again",
     "field": "It asks for something new and shows it in the list",
     "choice": "It adds a choice to a list",
-    "words": "It shows certain words",
     "button": "A new button does something",
+    "words": "It shows certain words",
 }
 DOES = {
     "sort": "sorts the list",
