@@ -1,9 +1,12 @@
-"""Three sets of ten changes to two small web pages. The app's own engine makes them, the same way it does for a player.
+"""Changes to small web pages. The app's own engine makes them, the same way it does for a player.
 
 The agent sees the checks that the app would use. Whether a change is really right is decided by other ones, which it never sees.
 
 The engine was improved by looking at what went wrong in the first set. The fresh one decided what stays in build 2, and its answers led to
-the check for buttons. So only the third one is fair: it was written before that check, and before anything was measured with it.
+the check for buttons. The third one was written before that check, and its wrong pages led to the sharper checks of build 3. So those
+are scored on the fourth one, which was written before them. These four change two pages, ten times each.
+
+"starts" is different: 15 typical requests for the bank file, the website, and the game, where the Manager makes the steps and picks the checks.
 """
 import hashlib
 import json

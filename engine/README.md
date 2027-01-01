@@ -1,6 +1,6 @@
 # Engine
 
-The part of the [spec](../SPEC.md) that lets AI agents on your own computer build a small Python program, or an expense tracker with its own page, with you. It has no screens of its own. The [3D office](../office/README.md) shows what it does, and a simple terminal script can drive it too.
+The part of the [spec](../SPEC.md) that lets AI agents on your own computer build a small Python program, or a project with its own page, with you: a tracker, a page for your bank file, a website, or a small game. It has no screens of its own. The [3D office](../office/README.md) shows what it does, and a simple terminal script can drive it too.
 
 ## Try it
 
@@ -53,10 +53,18 @@ If an agent is still stuck after 3 fixes, it stops, keeps its best version, and 
 
 ## Projects with a page
 
-If your idea is about keeping track of things, such as expenses, the Manager suggests a page instead of the terminal. You can switch until you approve the plan.
+A project can run as a page instead of in the terminal. Then it starts from a page that works already, and the agents add one feature at a time to its three files: `index.html`, `style.css`, and `script.js`.
 
-- **It starts from a page that works.** The expense tracker in `starts/tracker/` already adds, deletes, sorts, adds up, and saves. The agents add one feature at a time to its three files: `index.html`, `style.css`, and `script.js`.
-- **The AI picks the check, and plain code does it.** The Manager only says what kind of feature it is. Plain code makes up three entries, uses the page the way a person does, and works out the right result itself. You can pick another kind of check.
+| It starts from | What works already |
+|---|---|
+| **A list that you fill in** | Adds, deletes, sorts, and adds up expenses, and keeps them |
+| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left |
+| **A website** | Three parts and a menu, and it fits on a phone |
+| **A game** | Two paddles, a ball, a score, and buttons for Start, Stop, and Restart |
+
+The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan.
+
+- **The AI picks the check, and plain code does it.** The Manager only says what kind of feature it is. Plain code uses the page the way a person does, and works out the right result itself. You can pick another kind of check. For a list, it makes up three entries:
 
   | Kind | What has to happen after the three entries |
   |---|---|
@@ -67,9 +75,16 @@ If your idea is about keeping track of things, such as expenses, the Manager sug
   | Keeps | Everything looks the same after closing and opening the page |
   | Asks for something new | The form has the new field, and the page shows what was entered |
   | Adds a choice | The form offers the new choice, and the list shows it |
-  | Shows words | The page shows them for an empty list, for three entries, or only above a limit |
+  | Has a button | After a click, the button has done what it says: sorted, shown only some entries, deleted them, copied one, or undone the last deletion |
+  | Shows words | The page shows them when they belong there, such as for an empty list, above a limit, or for a date before today, and they are gone again when they don't |
 
-- **Some checks always run.** The page can't have errors, the checks of earlier steps still have to pass, what you entered before a change has to survive it, and after deleting every entry, none of them and no old total may be left.
+  The others bring their own:
+
+  - **Bank file:** made-up files in three layouts, with every month added up to the cent. Files with odd lines, and files that it can't read. Groups, limits, a chart, a search, and the payment for a loan.
+  - **Website:** every menu item leads somewhere, every picture has a description, and the page fits on a phone. New parts, prices, pictures, and answers that open with a click.
+  - **Game:** it is really played, with the keys held down. The ball has to come back, Stop has to stop it, and Restart has to clear the score. A computer opponent, a winner, more speed, sounds, and new parts.
+
+- **Some checks always run.** The page can't have errors, and the checks of earlier steps still have to pass. What you entered before a change, or the bank file you opened, has to survive it. After deleting every entry, none of them and no old total may be left.
 - **Pages are locked in.** They open in a browser that is already on your computer, in a frame that can't reach your files, the internet, or the office. What a page saves is kept in `saved.json` in the project's folder, outside of Git.
 - **You can take it with you.** Saved as one file, the page opens with a double-click and needs nothing else. It starts empty, and it is no longer locked in.
 
@@ -93,15 +108,17 @@ To use the page with your own data, open it in the office. Without Edge, Chrome,
 | `core.py` | The task queue, the agent loop, the event log, and your decisions |
 | `manager.py` | Turns an idea into a plan and steps, and checks both with plain code |
 | `agent.py` | What each agent is told, how its reply is read, and what is kept from the old file |
-| `pages.py` | The Manager's part for pages: which ideas become one, and what kind of check fits a feature |
-| `features.py` | Turns a kind of check into steps on the page, and works out the right result |
+| `pages.py` | The Manager's part for pages: which steps an idea needs, and what kind of check fits each one |
+| `starts.py` | The pages that a project can start from, and which one fits an idea |
+| `features.py` | Turns a kind of check for a list into steps on the page, and works out the right result |
+| `kinds.py` | The same for the bank file, the website, and the game |
 | `javascript.py` | Finds the parts of a script, to keep what an agent left out and to compare what it says with what it did |
 | `review.py` | Compares the code before and after, runs the checks, and finds false claims |
 | `runner.py` | Runs the checks in a separate process |
 | `project.py` | File safety, checkpoints, and undo |
 | `page.py` | Starts the installed browser with an empty profile, hands it the pages to check, and collects the results |
 | `page.js` | Runs in that browser. Locks each page into a frame, uses it the way a person does, and reads what it shows |
-| `starts/` | The pages that projects start from |
+| `starts/` | The files of those pages |
 | `try_browser.py` | Shows whether that works on your computer |
 | `try_features.py` | Lets the team add five features to the tracker, and writes down how each one went |
 | `ollama.py` | Talks to the model |
