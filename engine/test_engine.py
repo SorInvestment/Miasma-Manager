@@ -559,6 +559,25 @@ class Building(EngineCase):
         with self.assertRaises(Refused):
             engine.accept(1)
 
+    def test_more_than_one_answer_before_the_first_fix(self) -> None:
+        engine = self.ready(answer(BAD), answer(GOOD))
+        engine.drafts = 3
+        task = engine.work("calc")
+        self.assertEqual((task["report"]["verdict"], task["report"]["fixes"], task["tries"]), ("passed", 0, 2))
+        self.assertEqual(self.model.asked[0]["messages"], self.model.asked[1]["messages"])
+        self.assertEqual([asked["temperature"] for asked in self.model.asked], [0.2, 0.6])
+
+    def test_fixes_start_from_the_best_answer(self) -> None:
+        worst, half = BAD.replace("a - b", "7"), BAD
+        engine = self.ready(answer(worst), answer(half), answer(worst), *[answer(worst)] * 3)
+        engine.drafts = 3
+        task = engine.work("calc")
+        fix = self.model.asked[3]["messages"]
+        self.assertIn(answer(half), [message["content"] for message in fix])
+        self.assertIn("add(2, 3) gave -1", fix[-1]["content"])
+        self.assertNotIn("gave 7", fix[-1]["content"])
+        self.assertEqual((task["state"], task["tries"], task["result"]), ("stopped", 6, {"calc.py": half}))
+
     def test_every_wrong_answer_is_kept_outside_git(self) -> None:
         engine = self.ready(answer(BAD), answer(GOOD))
         engine.work("calc")

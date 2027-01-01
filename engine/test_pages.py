@@ -218,6 +218,13 @@ class Building(PageCase):
         self.assertEqual(engine.work("money")["state"], "needs you")
         self.assertIn("Nothing uses the function showNote, so it never runs.", self.model.asked[-1]["messages"][1]["content"])
 
+    def test_a_line_that_always_fails_is_found_without_running_it(self) -> None:
+        clears = ADDS_NOTE.replace("function makeRow", "function clearAll() {\n  entries = [];\n  save();\n}\nfind('message').onclick = clearAll;\n\nfunction makeRow")
+        engine = self.working(clears, clears.replace("entries = []", "entries.length = 0"))
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
+        self.assertIn("entries is a const, so entries = ... always fails.", self.model.asked[-1]["messages"][1]["content"])
+
     def test_checks_are_made_again_for_a_form_that_is_different(self) -> None:
         step = {"title": "Other categories", "agent": "upgrader", "files": PAGE, "goal": "Use Groceries and Home instead of Food and Rent.", "checks": []}
         engine = self.started(OTHER_CHOICES)

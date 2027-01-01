@@ -234,6 +234,11 @@ class RealPages(unittest.TestCase):
         # Even an error that changes nothing on the page counts.
         self.assertEqual(len(self.caught(without("  say('');", "  say(''); setTimeout(() => missing());"))), 5)
 
+    def test_a_value_that_hides_a_function_is_named(self) -> None:
+        # Real answers, here and on the target laptop. Every fix only moved the function.
+        [result] = run_features(without("  showTotals();\n}", "  showTotals();\n  const total = total(entries);\n}"), checks_for(FORM, TRACKER[:1]))
+        self.assertIn("). A new value there is also called total, which hides the function total. Give the value another name.", result["problem"])
+
     def test_something_else_on_the_page_can_be_meant_that_way(self) -> None:
         [result] = run_features(without("b.date.localeCompare(a.date)", "a.date.localeCompare(b.date)"), checks_for(FORM, TRACKER[1:2]))
         self.assertIn("It has to be", result["problem"])

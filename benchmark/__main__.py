@@ -23,7 +23,7 @@ RESULTS = Path(__file__).parent / "results"
 MODELS = ["qwen2.5-coder:7b", "qwen3.5:4b", "granite4:tiny-h"]
 DEFAULT = "qwen3.5:4b"
 NEWER = ["nemotron-3.5-bolt:e2b"]
-WAY = "up to 3 fixes"  # How the engine gets to an answer. Results of another way are kept apart.
+WAYS = {1: "sharper checks, up to 3 fixes", 3: "sharper checks, best of 3, then up to 3 fixes"}  # How the engine gets to an answer, by how many it may give first.
 
 
 def read_results(suite: str, name: str = "results.jsonl") -> list[dict]:
@@ -50,7 +50,7 @@ def write_report(suite: str) -> None:
         sys.exit("No results for the current tasks yet.")
     path = RESULTS / "REPORT.md"
     pages = read_results(changes_id(), "pages.jsonl")
-    now = [row for row in pages if row["way"] == WAY]
+    now = [row for row in pages if row["way"] == WAYS[1]]
     path.write_text(build_report(results, pages=now) + build_retry_report(results, read_retries(suite)) + build_page_report(pages) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
@@ -178,20 +178,20 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
     write_report(suite)
 
 
-def run_pages(models: list[str], runs: int) -> None:
+def run_pages(models: list[str], runs: int, drafts: int) -> None:
     """Let the app's own engine make ten changes to two small pages, several times each."""
     connect(models)
     suite = changes_id()
     RESULTS.mkdir(exist_ok=True)
-    done = {(row["model"], row["change"], row["run"]) for row in read_results(suite, "pages.jsonl") if row["way"] == WAY}
+    done = {(row["model"], row["change"], row["run"]) for row in read_results(suite, "pages.jsonl") if row["way"] == WAYS[drafts]}
     for number in range(1, runs + 1):
         for model in models:
             todo = [change for change in CHANGES if (model, change.id, number) not in done]
             if todo:
                 print(f"\nPass {number} of {runs}: {model}", flush=True)
             for change in todo:
-                row = try_change(change, model, ollama.chat, number)
-                save_row("pages.jsonl", {"suite": suite, "way": WAY, **row})
+                row = try_change(change, model, ollama.chat, number, drafts)
+                save_row("pages.jsonl", {"suite": suite, "way": WAYS[drafts], **row})
                 word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "FAIL"
                 print(f"  {word}: {change.id}, {row['fixes']} fixes ({row['seconds']:.0f}s)" + ("" if row["passed"] else f": {row['detail']}"), flush=True)
     print(build_page_report(read_results(suite, "pages.jsonl")))
@@ -268,6 +268,7 @@ def main() -> None:
     pages = commands.add_parser("pages", help="let the app make ten changes to two small web pages, or continue a test that was stopped")
     pages.add_argument("--models", nargs="+", default=[DEFAULT])
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
+    pages.add_argument("--drafts", type=int, default=1, choices=WAYS, help="how many answers the agent may give before the first fix (default 1)")
     laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
     laptop.add_argument("--models", nargs="+", default=NEWER)
     laptop.add_argument("--runs", type=int, default=5, help="passes over all 20 tasks for each newer model (default 5)")
@@ -282,7 +283,7 @@ def main() -> None:
             if args.command == "retry":
                 run_retries(args.models, args.timeout)
             elif args.command == "pages":
-                run_pages(args.models, args.runs)
+                run_pages(args.models, args.runs, args.drafts)
             elif args.command == "laptop":
                 test_laptop(args.models, args.runs, args.timeout)
             else:

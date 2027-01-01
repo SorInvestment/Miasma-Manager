@@ -3,6 +3,7 @@
 The agent sees the checks that the app would use. Whether a change is really right is decided by other ones, which it never sees.
 """
 import hashlib
+import json
 import tempfile
 import time
 from collections.abc import Callable
@@ -144,10 +145,8 @@ CHANGES = [
 
 def changes_id() -> str:
     """Changes whenever a page, a request, or a check does, so old results are never mixed in."""
-    digest = hashlib.sha256(Path(__file__).read_text(encoding="utf-8").encode())
-    for files, _ in STARTS.values():
-        digest.update("".join(files.values()).encode())
-    return digest.hexdigest()[:10]
+    parts = [*STARTS.values(), *[(change.id, change.title, change.goal, change.checks, change.hidden) for change in CHANGES]]
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:10]
 
 
 def judge(change: Change, files: dict[str, str]) -> str | None:
@@ -162,13 +161,14 @@ def judge(change: Change, files: dict[str, str]) -> str | None:
     return None
 
 
-def try_change(change: Change, model: str, chat: Callable, number: int) -> dict:
+def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 1) -> dict:
     """Let the app's agent make one change in a new project, and judge what the player would get."""
     def ask(name: str, messages: list[dict], seed: int = 0, **options):
         return chat(name, messages, seed=seed + number * 1000, **options)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         engine = Engine(Path(folder), model, ask)
+        engine.drafts = drafts
         name = engine.start_project("Page")
         engine.update("projects", name, kind="page", approved=1, allowed=1)
         engine.start_page(name, *STARTS[change.page])
@@ -180,7 +180,7 @@ def try_change(change: Change, model: str, chat: Callable, number: int) -> dict:
             task = engine.work(name)
         seconds, report, answers = time.monotonic() - began, task["report"], engine.answers(step)
         accepted = task["state"] == "needs you"
-        problem = judge(change, change.start | (task["result"] or {})) if accepted else engine.briefly(report)
+        problem = judge(change, change.start | (task["result"] or {})) if accepted else engine.briefly(report) if report["problems"] else "Something from before is different now."
     return {
         "change": change.id, "run": number, "model": model, "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
         "fixes": len(answers) - 1, "seconds": round(seconds, 1), "changed": [line for key in ("added", "changed", "removed", "other") for line in report["changes"][key]],

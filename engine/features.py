@@ -7,6 +7,7 @@ import random
 import re
 from decimal import Decimal
 
+from .javascript import definitions
 from .page import use_anywhere
 from .project import Refused
 
@@ -27,6 +28,7 @@ TEXTS = "Apple Birch Cedar Daisy Ember Ginger Honey Ivory Jasmine Koala Lemon Ma
 STYLE = re.compile(r"""<link\b[^>]*\bhref=["']?(?:\./)?style\.css\b[^>]*>""", re.IGNORECASE)
 SCRIPT = re.compile(r"""<script\b[^>]*\bsrc=["']?(?:\./)?script\.js\b[^>]*>\s*</script>""", re.IGNORECASE)
 LINE = re.compile(r" \(line (\d+)\)$")
+TOO_EARLY = re.compile(r"Cannot access '(\w+)' before initialization")
 NOTHING_THERE = re.compile(r"\bundefined\b|\bNaN\b|\bnull|\[object Object\]|\bInvalid Date\b")
 NEVER_RAN = {"problem": "Not checked, because the page got stuck in the checks before this one.", "screen": "", "errors": [], "stopped": True}
 
@@ -332,7 +334,11 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
     def place(error: str) -> str:
         """Say where an error is in script.js, and not in the page with everything in it."""
         line = int(found[1]) - above if (found := LINE.search(error)) else 0
-        return LINE.sub(f" (script.js, line {line})" if 0 < line <= files["script.js"].count("\n") + 1 else "", error)
+        error = LINE.sub(f" (script.js, line {line})" if 0 < line <= files["script.js"].count("\n") + 1 else "", error)
+        # The browser's words sound like a wrong order, so agents move the function around and never find the real mistake.
+        if (early := TOO_EARLY.search(error)) and early[1] in (definitions(files["script.js"]) or {}):
+            error += f". A new value there is also called {early[1]}, which hides the function {early[1]}. Give the value another name."
+        return error
 
     return [{
         **check, "name": describe_feature(check), "used": [], "screen": result["screen"],

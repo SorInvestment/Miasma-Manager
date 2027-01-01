@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 from .agent import read_reply
-from .javascript import blank, definitions, keep_rest, names, never_used, outside, rules, selector, split
+from .javascript import blank, definitions, keep_rest, names, never_used, never_works, outside, rules, selector, split
 from .project import PAGE
 from .review import compare, false_claims
 
@@ -78,6 +78,13 @@ class Merging(unittest.TestCase):
         for new in (f"document.addEventListener('DOMContentLoaded', () => {{\n{SCRIPT}}});\n", f"(() => {{\n{SCRIPT}}})();\n"):
             self.assertEqual(keep_rest(SCRIPT, new), (new, []))
 
+    def test_a_loop_with_a_known_name_is_not_the_whole_script(self) -> None:
+        # A real answer. Everything else on the page was gone after it.
+        merged, left_out = keep_rest(SCRIPT + "const button = find('add');\n", "for (const button of find('list').children) {\n  button.disabled = true;\n}\n")
+        self.assertIn("function showTotals", merged)
+        self.assertIn("button.disabled = true;", merged)
+        self.assertIn("button", left_out)
+
     def test_rules_of_a_style(self) -> None:
         merged, left_out = keep_rest("a { color: red }\n\nb { color: blue }\n\na { margin: 0 }\n", "a { color: green }\n\n.big { color: gold }\n", True)
         self.assertEqual(["".join(rule.split()) for rule in rules(merged)], ["a{color:green}", ".big{color:gold}", "b{color:blue}"])
@@ -113,6 +120,18 @@ class NeverUsed(unittest.TestCase):
         self.assertEqual(never_used(page), ["showCount"])
         self.assertEqual(never_used(page | {"script.js": page["script.js"] + "showCount();\n"}), [])
         self.assertEqual(never_used(page | {"script.js": "function open() {"}), [])
+
+
+class NeverWorks(unittest.TestCase):
+    def test_a_constant_that_gets_a_new_value(self) -> None:
+        for code in ("function clear() {\n  tasks = tasks.filter((task) => !task.done);\n}", "if (full) tasks = [];", "find('x').onclick = () => { tasks = []; };"):
+            self.assertEqual(never_works(f"const tasks = [];\nsave(JSON.stringify(tasks));\n{code}\n"), ["tasks"], code)
+
+    def test_what_is_fine(self) -> None:
+        for code in ("function f(tasks) {\n  tasks = [];\n}", "function f() {\n  let tasks = 1;\n  tasks = 2;\n}", "function f(tasks = []) {}", "if (tasks == 1) page.tasks = 3;", "// tasks = 3\nsay('tasks = 3');", "find('x').onclick = tasks => {\n  tasks = 1;\n};"):
+            self.assertEqual(never_works(f"const tasks = [];\n{code}\n"), [], code)
+        self.assertEqual(never_works("let tasks = [];\ntasks = [1];\n"), [])
+        self.assertEqual(never_works("const tasks = ["), [])
 
 
 class Replies(unittest.TestCase):
