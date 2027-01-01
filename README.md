@@ -63,7 +63,7 @@ The [office guide](office/README.md) explains the controls and how to build some
 | [`benchmark/`](benchmark/README.md) | 20 beginner tasks that measure how well local models do |
 | [`SPEC.md`](SPEC.md) | What version 1 has to do, and what we learned while building it |
 
-219 Python tests and 34 JavaScript tests cover all of it, and they need no AI.
+236 Python tests and 34 JavaScript tests cover all of it, and they need no AI.
 
 ## Where it stands
 

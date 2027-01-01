@@ -1,6 +1,7 @@
 """Plain code that decides what really changed and whether it works. No AI is involved."""
 import ast
 import builtins
+import contextlib
 import difflib
 import json
 import os
@@ -76,7 +77,8 @@ def stop(process: subprocess.Popen) -> None:
     if sys.platform == "win32":
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
     else:
-        os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(ProcessLookupError):  # It may have ended by itself.
+            os.killpg(process.pid, signal.SIGKILL)
     process.wait()
 
 

@@ -18,6 +18,16 @@ python -m engine
 
 Close it whenever you like. Your work is saved, and the same command continues it. Projects are normal folders in `my_office/builds/`. The office uses the same ones, so close it first.
 
+## Can your computer check web pages?
+
+Projects with a page of their own come [next](../SPEC.md#14-the-next-four-builds). Their checks use the browser that is already installed, without a window. This shows whether that works on your computer, and if not, why:
+
+```bash
+python -m engine.try_browser
+```
+
+It needs no AI, and nothing leaves your computer. If a browser without a window doesn't work, it tries the same in your normal one.
+
 ## What happens
 
 1. **You describe an idea.** The Manager writes a plan with a goal, features, and checks for "done". Say what to change until you like it. Nothing is built before you approve it.
@@ -54,6 +64,9 @@ If an agent is still stuck after 3 fixes, it stops, keeps its best version, and 
 | `review.py` | Compares the code before and after, runs the checks, and finds false claims |
 | `runner.py` | Runs the checks in a separate process |
 | `project.py` | File safety, checkpoints, and undo |
+| `page.py` | Starts the installed browser with an empty profile, hands it the pages to check, and collects the results |
+| `page.js` | Runs in that browser. Locks each page into a frame, uses it the way a person does, and reads what it shows |
+| `try_browser.py` | Shows whether that works on your computer |
 | `ollama.py` | Talks to the model |
 | `__main__.py` | The terminal script |
 
@@ -66,5 +79,7 @@ Everything that happens becomes an event, such as "Builder started task 4", save
 No AI needed:
 
 ```bash
-python -m unittest engine.test_engine
+python -m unittest engine.test_engine engine.test_page
 ```
+
+The tests for pages need Edge, Chrome, or Chromium. Without one, 6 of them are skipped.

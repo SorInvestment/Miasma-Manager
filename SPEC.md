@@ -348,14 +348,14 @@ Section 14 names the three biggest risks of the next builds.
 - Which operating system ships first?
 
 **Blocking build 1**
-- Can the target laptop run its browser without a window?
+- Can the target laptop run its browser without a window? `python -m engine.try_browser` tells
 
 **Blocking build 3**
 - Which banks' files should the finance starting point read first?
 
 ## 14. The next four builds
 
-Planned in January 2027. Nothing here is built yet. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Only the laptop test of build 1 is built so far. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -385,7 +385,7 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 | Can the model write such checks? | No. Written freely, 1 of 5 was usable. With a strict form to fill in, 0 of 5 |
 | Can it choose checks from a list? | Yes. It only said what kind of feature it is and which field it is about, and plain code did the rest. The 5 checks for a tracker passed on a correct one and caught all 5 planted mistakes. For 20 features from 4 different apps, it chose right 17 times, in 2 to 9 seconds each |
 | Can the player's own clicks become a check? | Yes, without any AI |
-| Can a page be locked in? | Yes. It could not reach the office, saved data, the local server, or the internet. A page stuck in an endless loop was stopped after 8 seconds |
+| Can a page be locked in? | Yes, with three locks. It could not reach the office, saved data, the local server, or the internet. A page stuck in an endless loop was stopped after 8 seconds |
 
 ### Three ways this can fail
 
@@ -424,12 +424,14 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 5. **Saving works in the locked frame.** The page uses the browser's normal `localStorage`, which a locked frame doesn't have. So the office stands in for it and keeps the data in a file in the project folder, outside of Git.
 6. **R5 and R8 stay.** The player still has to allow a project before its code runs, although a locked page can do far less than a terminal program. The warning about changes that were claimed but never made learns to read JavaScript.
 
-**What changes:** new files `engine/page.py` and `engine/page.js`. In the engine, `core.py`, `project.py`, `agent.py`, `manager.py`, and `review.py`. In the office, `team.py`, `__main__.py`, and `web/build.js`. One new database column says what kind a project is, so saved projects keep working.
+**What changes:** new files `engine/page.py`, `engine/page.js`, and `engine/try_browser.py`, which is the laptop test. In the engine, `core.py`, `project.py`, `agent.py`, `manager.py`, and `review.py`. In the office, `team.py`, `__main__.py`, and `web/build.js`. One new database column says what kind a project is, so saved projects keep working.
 
 **Order of work:** the laptop test, the checker with the tracker's starting page, the engine, the Manager, the office, then 5 features on the target laptop.
 
 **Details the tests turned up**
 
+- It takes three locks to keep a page in. From a frame that is only marked as locked, 13 of 16 ways to send something out still worked. With rules inside the frame for what the page may load, 3 were left, all by opening another address. A rule on the page around the frame stops those too. The office's own page needs that rule before it can show a project.
+- A browser contacts its maker by itself, even when it only shows a page on this computer. The one for the checks treats every other computer as not found.
 - A frame has no size until the browser has drawn it once. Checks have to wait for that.
 - A locked frame can't take the keyboard focus by itself, so the checker has to remember which field it used last.
 - Words the check typed are still in their fields. They must not count as seen.
