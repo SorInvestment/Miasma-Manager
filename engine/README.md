@@ -73,6 +73,7 @@ A project can run as a page instead of in the terminal. Then it starts from a pa
 
 The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan.
 
+- **A step keeps your words.** When each wish gets its own step, the step says exactly what you approved, and the Manager only adds a title. A small model that says it again leaves out half of it, or adds a word that changes the check.
 - **The AI picks the check, and plain code does it.** The Manager only says what kind of feature it is. Plain code uses the page the way a person does, and works out the right result itself. You can pick another kind of check. For a list, it makes up three entries:
 
   | Kind | What has to happen after the three entries |

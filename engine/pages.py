@@ -98,12 +98,13 @@ def finished(start: Start, titles: list[str]) -> str:
     return "What the page does already:\n" + "\n".join(f"- {line}" for line in [*start.already, *titles])
 
 
-def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable, each: int = 0) -> list[dict]:
+def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable, wishes: list[str] = [], each: int = 0) -> list[dict]:
     """Ask for steps, and find a check for each that fails now. A step without one stays without, and the player picks it.
 
-    each is how many things a part of a big plan has. Left alone, a small model puts two of them into one step, and a check tests only one.
+    wishes is what the player approved, or asked for. With one step for each of them, a step says exactly that: a small model that says it again
+    leaves out half of it, or adds a word that changes the check. each is how many steps there have to be. Left alone, it puts two wishes into one.
     """
-    rules = STEPS.format(count=f"{each} steps, one for each line, in the same order" if each > 1 else f"1 to {MOST_STEPS} steps", example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
+    rules = STEPS.format(count=f"{each} steps, one for each line, in the same order" if each > 1 else "1 step" if each else f"1 to {MOST_STEPS} steps", example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
     reply = ask([{"role": "system", "content": rules}, {"role": "user", "content": f"{finished(start, titles)}\n\n{about}"}], seed=seed, schema=_object(steps=_list(STEP, minItems=each or 1, maxItems=each or MOST_STEPS)))
     if reply.cut_off:
         raise Refused("The Manager's reply was too long. Try again, or ask for less at once.")
@@ -111,6 +112,8 @@ def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form
         {"title": step["title"].strip(), "agent": "fixer" if step["kind"] == "fix" else "upgrader", "files": PAGE, "goal": step["goal"].strip(), "checks": []}
         for step in json.loads(reply.text)["steps"]
     ]
+    if len(steps) == len(wishes):
+        steps = [step | {"goal": wish} for step, wish in zip(steps, wishes)]
     for place, step in enumerate(steps):
         say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
         steps[place] = step | {"checks": find_check(ask, start, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
@@ -244,7 +247,8 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
             return {}
 
     kind = answer({"kind": one_of(left)}, 30).get("kind", left[-1])
-    if not (asks := start.more[kind].asks):
+    asks = {name: (question.partition(" Leave this empty")[0], shape) for name, (question, shape) in start.more[kind].asks.items() if name not in start.more[kind].optional or NAMED[name].search(feature)}
+    if not asks:
         return kind, {}
     shapes = {name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else {"type": "number"} if shape == NUMBER else TEXT for name, (_, shape) in asks.items()}
     questions = "\n".join(f"{name}: {question}" for name, (question, _) in asks.items())

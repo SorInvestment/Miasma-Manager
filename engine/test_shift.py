@@ -178,6 +178,24 @@ class Shifts(PageCase):
 
 
 class Parts(PageCase):
+    def test_a_step_says_what_the_player_approved(self) -> None:
+        wish = 'The page shows how many expenses there are, such as "3 expenses".'
+        written = lambda *goals: json.dumps({"steps": [{"title": "Count", "kind": "change", "goal": goal} for goal in goals]})
+        reworded = "A count is next to the total amount."  # With this, the check would look for the amount.
+        picked = (json.dumps({"kind": "result"}), json.dumps({"words": "expenses", "works_out": "the sum", "counts": "all of them", "number": "Amount", "choice_of": "Category"}))
+        engine = self.open(f"## Goal\nA page.\n\n## Features\n- {wish}\n\n## Done when\n- It works.", written(reworded), *picked, written(reworded), *picked, written("It counts.", "It greets."), *picked * 2)
+        engine.start_project("Money")
+        engine.brainstorm("money", "I want to track my expenses.")
+        engine.approve_plan("money")
+        [step], _ = engine.draft("money")
+        self.assertIn("Use 1 step.", self.model.asked[1]["messages"][0]["content"])
+        self.assertEqual((step["goal"], step["checks"][0]["works"]), (wish, "count"))
+        engine.approve_steps("money", [step])
+        [step], _ = engine.draft("money", wish + " Nothing else.")
+        self.assertEqual(step["goal"], wish + " Nothing else.")
+        steps, _ = engine.draft("money", "Count them, and greet me.")  # Two steps for one wish are two parts of it.
+        self.assertEqual([step["goal"] for step in steps], ["It counts.", "It greets."])
+
     def test_each_part_is_planned_when_it_is_next(self) -> None:
         names = ["Shops", "Limits", "Notes", "Colors", "Undo"]
         plan = "## Goal\nA page.\n\n## Features\n" + "\n".join(f"- {name}" for name in names) + "\n\n## Done when\n- It works."

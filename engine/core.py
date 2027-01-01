@@ -293,9 +293,13 @@ class Engine:
         about = f"Make only this change: {request}" if done and not now else f"The approved plan:\n\n{project['plan']}" + (f"\n\nThe person also asked: {request}" if request else "")
         if now:
             about = "Build only these parts of the plan now:\n" + "\n".join(f"- {feature}" for feature in now["features"]) + (f"\n\nThe person also asked: {request}" if request else "")
+        if request:
+            wishes = [request] if done and not now else []
+        else:
+            wishes = now["features"] if now else [] if done else shift.features(project["plan"])
         self.may_open(project, files)
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, pages.with_new(read_form(files), coming), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"), len(now["features"]) if now and not request else 0)
+            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, pages.with_new(read_form(files), coming), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"), wishes, len(wishes) if now or not done and len(wishes) == 1 else 0)
         return self.offer(name, request, steps, step_problems(steps, page=True), now and now["id"])
 
     def may_open(self, project: dict, files: dict[str, str]) -> None:

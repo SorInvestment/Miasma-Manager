@@ -9,7 +9,8 @@ MOST_TOGETHER = 4  # Features in one part of a big plan. Each can take more than
 def features(plan: str) -> list[str]:
     """The bullets under the plan's heading for features."""
     section = re.search(r"^#+ *features\b[^\n]*\n(.*?)(?=^#|\Z)", plan, re.MULTILINE | re.DOTALL | re.IGNORECASE)
-    return [line.replace("**", "").strip() for line in re.findall(r"^\s*(?:[-*]|\d+\.)\s+(.+)$", section[1] if section else "", re.MULTILINE)]
+    found = [line.replace("**", "").strip() for line in re.findall(r"^\s*(?:[-*]|\d+\.)\s+(.+)$", section[1] if section else "", re.MULTILINE)]
+    return [line for line in found if line.lower().strip(".") != "nothing new"]
 
 
 def parts(plan: str) -> list[list[str]]:
