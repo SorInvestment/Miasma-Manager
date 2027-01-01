@@ -133,6 +133,7 @@ class InWords(unittest.TestCase):
             ({"kind": "choice", "field": "Category", "choice": "Rent"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The form must offer Rent, and the list must show it."),
             ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', and no longer after the first entry."),
             ({"kind": "words", "words": "3 expenses", "when": "entries"}, "Add 40, 800.5, and 7.25. The page must show '3 expenses'."),
+            ({"kind": "words", "words": "Undo", "when": "entries", "button": True}, "Add 40, 800.5, and 7.25. The page must have a button called 'Undo'."),
             ({"kind": "own", "saved": {}, "now": 0, "steps": [{"do": "type", "into": "Amount", "text": "5"}, {"do": "click", "on": "Delete", "near": "40 Food"}, {"do": "reload"}], "words": "$5.00", "shown": False},
              "Enter 5 as Amount, click Delete at 40 Food, and open the page again. Then the page must not show '$5.00'."),
             ({"kind": "own", "saved": {"entries": "[]"}, "now": 0, "steps": [], "words": "Hi", "shown": True}, "With what was saved then, open the page. Then the page must show 'Hi'."),

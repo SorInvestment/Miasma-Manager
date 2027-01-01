@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
-from .features import KINDS, make_check
+from .features import KINDS, ask_for_button, make_check
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
 
@@ -112,7 +112,7 @@ def find_check(ask: Callable, feature: str, form: list[dict], seed: int, fails: 
     for number in range(seed, seed + 3):
         kind, about = pick(ask, feature, form, number, passes)
         try:
-            check = make_check(kind, form, **about)
+            check = ask_for_button(make_check(kind, form, **about), feature)
         except Refused:
             check = None
         if not check or len(about.get("words", "").split()) > MOST_WORDS:

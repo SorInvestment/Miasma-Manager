@@ -232,11 +232,12 @@ def describe_feature(check: dict) -> str:
     if kind == "field":
         new = check["new"]["name"]
         return f"Add three entries. Their {new} is {listing([entry[new] for entry in entries])}, and the page must show that."
+    shows = f"{'have a button called' if check.get('button') else 'show'} {check['words']!r}"
     if check["when"] == "empty":
-        return f"The empty page must show {check['words']!r}, and no longer after the first entry."
+        return f"The empty page must {shows}, and no longer after the first entry."
     if check["when"] != "entries":
-        return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then, and not before."
-    return f"{add}. The page must {'have a button called' if check.get('button') else 'show'} {check['words']!r}."
+        return f"{add}. Only the last one goes above {check['limit']}, so the page must {shows} then, and not before."
+    return f"{add}. The page must {shows}."
 
 
 def in_words(check: dict) -> str:
@@ -290,6 +291,10 @@ def is_button(words: str, goal: str) -> bool:
     return bool(re.search(rf"""\bbuttons?(?:\s+(?:called|named|labell?ed|titled|that\s+says|with\s+the\s+(?:name|words?|text|label)))?[\s:"'“‘]+{name}(?!\w)|(?<!\w){name}["'”’]?\s+button\b""", goal, re.IGNORECASE))
 
 
+def ask_for_button(check: dict, goal: str) -> dict:
+    return check | {"button": True} if check.get("kind") == "words" and is_button(check["words"], goal) else check
+
+
 def update_check(before: dict[str, str], form: list[dict]) -> dict:
     """Entries from before a change have to survive it. No other check can notice that, because they all start with an empty page."""
     return {"kind": "update", "before": one_file(before), "form": form}
@@ -319,7 +324,7 @@ def can_repeat(files: dict[str, str], check: dict) -> bool:
 
 def remake(check: dict, form: list[dict]) -> dict:
     """The same kind of check for a page whose form is different now."""
-    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "choice", "words", "when", "limit")})
+    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "choice", "words", "when", "limit", "button")})
 
 
 def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
