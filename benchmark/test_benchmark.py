@@ -9,7 +9,7 @@ from engine.ollama import Reply
 from engine.page import find_browsers
 
 from . import __main__ as command
-from .changes import CHANGES, WEB, judge, try_change
+from .changes import CHANGES, FRESH, WEB, judge, try_change
 from .client import read_chip
 from .grade import extract_files, grade
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
@@ -237,10 +237,22 @@ class Pages(unittest.TestCase):
         return try_change(self.CHANGES[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1)
 
     def test_every_solution_is_right_and_no_start_is(self):
-        for change in CHANGES:
+        for change in CHANGES + FRESH:
             with self.subTest(change.id):
                 self.assertIsNone(judge(change, change.solution))
                 self.assertIsNotNone(judge(change, change.start))
+
+    def test_mistakes_that_the_app_would_miss(self):
+        fresh = {change.id: change for change in FRESH}
+        for name, right, wrong, problem in (
+            ("tracker-biggest", "entries.length ? ", "true ? ", "Infinity"), ("tracker-share", " / 2", "", "Each pays: $30.50"), ("tracker-limit", "amount > 1000", "amount >= 1000", "Everything: $1052.00"),
+            ("todo-next", "= tasks.filter((task) => !task.done)", "= [...tasks]", "Next: Milk"), ("todo-busy", ".filter((task) => !task.done)", "", "still shows"),
+            ("tracker-reset", "entries.length = 0;\n  save();", "entries.length = 0;\n  show();", "still shows"),
+        ):
+            with self.subTest(name):
+                files = fresh[name].solution
+                self.assertEqual(files["script.js"].count(right), 1)
+                self.assertIn(problem, judge(fresh[name], files | {"script.js": files["script.js"].replace(right, wrong)}) or "")
 
     def test_the_engine_accepts_a_solution(self):
         for name in ("tracker-paid", "todo-crossed"):
@@ -253,7 +265,7 @@ class Pages(unittest.TestCase):
         row = self.made("todo-clear", solution.replace("tasks.filter((task) => !task.done)", "[]"))
         self.assertEqual((row["accepted"], row["passed"]), (True, False))
         self.assertIn('doesn\'t show "Bread"', row["detail"])
-        self.assertIn("| fake | x | 0 of 1 | 0 | 1 | 0 |", build_page_report([row | {"way": "x"}]))
+        self.assertIn("| fake | x | 0 of 1 | 0 | 1 | 0 |", build_page_report([row | {"way": "x"}], "first"))
 
     def test_the_laptops_false_pass_is_noticed(self):
         broken = "function show() {\n  if (!entries.length) return say('Nothing here yet');\n  showList();\n  showTotals();\n}\n"
@@ -261,6 +273,13 @@ class Pages(unittest.TestCase):
         script = start["script.js"].replace("function show() {\n  showList();\n  showTotals();\n}\n", broken)
         self.assertNotEqual(script, start["script.js"])
         self.assertIn("still shows", judge(self.CHANGES["tracker-empty"], start | {"script.js": script}))
+
+    def test_the_same_try_gets_the_same_question(self):
+        asked = []
+        for number in (1, 1, 2):
+            try_change(self.CHANGES["tracker-note"], "fake", lambda model, messages, **options: asked.append(messages) or Reply("No.", False), number)
+        self.assertEqual(asked[:4], asked[4:8])
+        self.assertNotEqual(asked[:4], asked[8:])
 
     def test_a_step_that_gets_stuck(self):
         row = self.made("tracker-count", *["I can't do that."] * 4)

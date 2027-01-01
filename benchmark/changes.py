@@ -7,6 +7,7 @@ measured with it, and an engine that is tuned to its answers would make it worth
 """
 import hashlib
 import json
+import random
 import tempfile
 import time
 from collections.abc import Callable
@@ -224,6 +225,7 @@ def try_change(change: Change, model: str, chat: Callable, number: int, drafts: 
     def ask(name: str, messages: list[dict], seed: int = 0, **options):
         return chat(name, messages, seed=seed + number * 1000, **options)
 
+    random.seed(f"{change.id} {number}")  # The checks' entries are random. With the same ones, two ways of working get the same question.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         engine = Engine(Path(folder), model, ask)
         engine.drafts, engine.second = drafts, second
@@ -242,5 +244,5 @@ def try_change(change: Change, model: str, chat: Callable, number: int, drafts: 
     return {
         "change": change.id, "run": number, "model": model, "solved_by": task["model"], "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
         "fixes": len(answers) - 1, "seconds": round(seconds, 1), "changed": [line for key in ("added", "changed", "removed", "other") for line in report["changes"][key]],
-        "answers": [answer["text"] for answer in answers],
+        "answers": [answer["text"] for answer in answers], "result": task["result"],
     }

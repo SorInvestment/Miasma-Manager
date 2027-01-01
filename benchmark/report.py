@@ -1,7 +1,7 @@
 from collections import defaultdict
 from statistics import median
 
-from .changes import CHANGES, PLACES
+from .changes import PLACES, SETS
 from .tasks import GROUPS
 
 
@@ -129,7 +129,7 @@ def build_retry_report(results: list[dict], retries: list[dict]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_page_report(rows: list[dict]) -> str:
+def build_page_report(rows: list[dict], name: str) -> str:
     """What the app's engine gets right on web pages, and how often it is wrong without noticing."""
     if not rows:
         return ""
@@ -137,7 +137,7 @@ def build_page_report(rows: list[dict]) -> str:
     for row in rows:
         ways[row["model"], row["way"]].append(row)
     lines = [
-        "", "## Web pages", "",
+        "", f"## Web pages, the {name} set", "",
         "Ten changes to two small pages, made by the app's own engine. A change only counts as right if it also passes checks that the agent never sees.", "",
         "| Model | Way | Right | Right at once | Wrongly marked done | Got stuck | Median time |", "|---|---|---|---|---|---|---|",
     ]
@@ -145,8 +145,10 @@ def build_page_report(rows: list[dict]) -> str:
         right = [row for row in found if row["passed"]]
         wrong, stuck = sum(row["accepted"] and not row["passed"] for row in found), sum(not row["accepted"] for row in found)
         lines.append(f"| {model} | {way} | {len(right)} of {len(found)} | {sum(not row['fixes'] for row in right)} | {wrong} | {stuck} | {median(row['seconds'] for row in found):.0f}s |")
+    if name == "first":
+        lines += ["", "The engine was improved by looking at these answers, so its later scores here are too good. The fresh set is the fair one."]
     lines += ["", "| Change | " + " | ".join(f"{model}, {way}" for model, way in ways) + " |", "|---" * (len(ways) + 1) + "|"]
-    for change in sorted(CHANGES, key=lambda change: list(PLACES).index(change.places)):
+    for change in sorted(SETS[name], key=lambda change: list(PLACES).index(change.places)):
         cells = [f"{sum(row['passed'] for row in same)} of {len(same)}" if (same := [row for row in found if row["change"] == change.id]) else "not run" for found in ways.values()]
         lines.append(f"| {change.title} ({PLACES[change.places].lower()}) | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"

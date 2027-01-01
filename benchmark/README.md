@@ -56,13 +56,13 @@ Run the benchmark and the retries one after the other, not at the same time, or 
 python -m benchmark pages
 ```
 
-The app's own engine makes ten changes to two small pages, the expense tracker and a to-do list, three times each. Without a graphics card, this takes one to three hours. It needs Edge, Chrome, or Chromium.
+The app's own engine makes ten changes to two small pages, the expense tracker and a to-do list, three times each. There are two sets. The engine was improved by looking at what went wrong in the first one (`--set first`), so only the fresh one, which is the default, gives a fair score. Without a graphics card, this takes one to three hours. It needs Edge, Chrome, or Chromium.
 
 - **The agent sees the checks that the app would use.** It gets up to 3 fixes, as in the app.
 - **Other checks decide whether the change is right.** They were written by hand, and the agent never sees them. So the report also shows how often the app says "passed" when the page is wrong.
-- **One change is about looks**, and the app has no check for that. The engine accepts it untested, and only the hidden checks say whether it worked.
+- **One change in the first set is about looks**, and the app has no check for that. The engine accepts it untested, and only the hidden checks say whether it worked. The fresh set has none, because nothing in build 2 can change that.
 
-`python -m benchmark check` proves that all ten can be done: a finished answer passes, and the unfinished page doesn't.
+`python -m benchmark check` proves that all twenty can be done: a finished answer passes, and the unfinished page doesn't.
 
 ### The graphics chip and newer models
 

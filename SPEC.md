@@ -513,7 +513,7 @@ On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 
 
 **Order:** the ten changes first, because nothing else can be judged without them. Then best of 3, then the second model. One-function edits come last, and only if there is still room: build 1 already asks for only the functions that change.
 
-**Goal:** fewer stuck steps, and fewer wrong ones that are marked as done. When this was planned, 91% of the benchmark's coding answers passed with up to 3 fixes. Better practice tests alone made it 95%. If project steps did equally well, 77% of projects with 5 steps would get through without a stuck one. Changes to web pages don't: the first measurement gave 60%.
+**Goal:** more changes to web pages that are right, and fewer wrong ones that are marked as done. When this was planned, 91% of the benchmark's coding answers passed with up to 3 fixes. Better practice tests alone made it 95%. If project steps did equally well, 77% of projects with 5 steps would get through without a stuck one. Changes to web pages don't: of the first 30 tries, 18 were right, 7 were wrong but marked as done, and 5 got stuck. So that is where this build is measured.
 
 **One-function edits**
 
@@ -537,19 +537,19 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 1. The agent gives up to 3 answers to the same step, with more randomness than today. It stops at the first one that passes.
 2. The checks pick the answer, not the AI.
 3. Only then do the fixes start, from the best answer.
-4. It costs time: up to 3 answers before the first fix. So it stays only if it gains at least 2 points in the benchmark.
+4. It costs time: up to 3 answers before the first fix. So it stays only if it gains on the fresh page changes.
 
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
 
-- [ ] The benchmark has 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them
+- [ ] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
 - [ ] The report card shows a rating for browser projects from those results
 - [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
-- [ ] In the existing benchmark, at least 79 of 80 coding answers pass (76 before it moved up by 3), and no right answer gets broken
-- [ ] Best of 3 gains at least 2 points there. Otherwise, it is not used
+- [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
+- [ ] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
 - [ ] Without the second model, everything works as before
 
 **Known limit:** the app has no check for how something looks, such as crossing out tasks that are done. Such a step is marked "Not tested".

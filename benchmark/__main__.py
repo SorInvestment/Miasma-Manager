@@ -12,7 +12,7 @@ from pathlib import Path
 from engine import ollama
 from engine.page import find_browsers
 
-from .changes import CHANGES, changes_id, judge, try_change
+from .changes import CHANGES, FRESH, SETS, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .grade import grade, grade_code
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
@@ -48,9 +48,9 @@ def write_report(suite: str) -> None:
     if not results:
         sys.exit("No results for the current tasks yet.")
     path = RESULTS / "REPORT.md"
-    pages, retries = read_results(changes_id(), "pages.jsonl"), read_retries(suite)
-    now = [row for row in pages if row["way"] == way()]
-    path.write_text(build_report(results, pages=now, retries=retries) + build_retry_report(results, retries) + build_page_report(pages) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
+    retries, pages = read_retries(suite), {name: read_results(changes_id(changes), "pages.jsonl") for name, changes in SETS.items()}
+    now = [row for row in pages["fresh"] if row["way"] == way()]  # The engine was improved with the first set, so only the fresh one is fair.
+    path.write_text(build_report(results, pages=now, retries=retries) + build_retry_report(results, retries) + "".join(build_page_report(rows, name) for name, rows in pages.items()) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
 
@@ -73,7 +73,7 @@ def check() -> None:
         print(f"{'ok  ' if ok else 'FAIL'} {task.id}" + ("" if ok else f": {detail}, unfinished code passes: {start_passes}"))
     if not find_browsers():
         print("The changes to web pages were left out, because they need Edge, Chrome, or Chromium.")
-    for change in CHANGES if find_browsers() else []:
+    for change in CHANGES + FRESH if find_browsers() else []:
         problem, start_passes = judge(change, change.solution), judge(change, change.start) is None
         bad += bool(problem) or start_passes
         print(f"{'ok  ' if not problem and not start_passes else 'FAIL'} page/{change.id}" + (f": {problem}" if problem else ": the unfinished page passes" if start_passes else ""))
@@ -182,15 +182,15 @@ def way(drafts: int = 1, second: str | None = None) -> str:
     return "sharper checks, " + "best of 3, then " * (drafts > 1) + "up to 3 fixes" + (f", then {second}" if second else "")
 
 
-def run_pages(models: list[str], runs: int, drafts: int, second: str | None) -> None:
-    """Let the app's own engine make ten changes to two small pages, several times each."""
+def run_pages(name: str, models: list[str], runs: int, drafts: int, second: str | None) -> None:
+    """Let the app's own engine make a set of ten changes to two small pages, several times each."""
     connect([*models, second] if second else models)
-    suite = changes_id()
+    changes, suite = SETS[name], changes_id(SETS[name])
     RESULTS.mkdir(exist_ok=True)
     done = {(row["model"], row["change"], row["run"]) for row in read_results(suite, "pages.jsonl") if row["way"] == way(drafts, second)}
     for number in range(1, runs + 1):
         for model in models:
-            todo = [change for change in CHANGES if (model, change.id, number) not in done]
+            todo = [change for change in changes if (model, change.id, number) not in done]
             if todo:
                 print(f"\nPass {number} of {runs}: {model}", flush=True)
             for change in todo:
@@ -198,7 +198,7 @@ def run_pages(models: list[str], runs: int, drafts: int, second: str | None) -> 
                 save_row("pages.jsonl", {"suite": suite, "way": way(drafts, second), **row})
                 word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "FAIL"
                 print(f"  {word}: {change.id}, {row['fixes']} fixes ({row['seconds']:.0f}s)" + ("" if row["passed"] else f": {row['detail']}"), flush=True)
-    print(build_page_report(read_results(suite, "pages.jsonl")))
+    print(build_page_report(read_results(suite, "pages.jsonl"), name))
     if read_results(suite_id(load_tasks())):
         write_report(suite_id(load_tasks()))
 
@@ -270,6 +270,7 @@ def main() -> None:
     retrier.add_argument("--models", nargs="+", help="default: every model with saved answers")
     retrier.add_argument("--timeout", type=float, default=600, help="seconds allowed per answer (default 600)")
     pages = commands.add_parser("pages", help="let the app make ten changes to two small web pages, or continue a test that was stopped")
+    pages.add_argument("--set", default="fresh", choices=SETS, help="the first ten changes, which the engine was improved with, or the fresh ones (default)")
     pages.add_argument("--models", nargs="+", default=[DEFAULT])
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
     pages.add_argument("--drafts", type=int, default=1, choices=(1, 3), help="how many answers the agent may give before the first fix (default 1)")
@@ -288,7 +289,7 @@ def main() -> None:
             if args.command == "retry":
                 run_retries(args.models, args.timeout)
             elif args.command == "pages":
-                run_pages(args.models, args.runs, args.drafts, args.second)
+                run_pages(args.set, args.models, args.runs, args.drafts, args.second)
             elif args.command == "laptop":
                 test_laptop(args.models, args.runs, args.timeout)
             else:
