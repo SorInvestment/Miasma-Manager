@@ -16,6 +16,7 @@ from engine.page import find_browsers
 from . import project
 from .changes import NEWEST, SETS, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
+from .coding import coding_report, rules_id, try_task
 from .grade import grade, grade_code
 from .memory import Peak
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
@@ -53,7 +54,7 @@ def write_report(suite: str) -> None:
     path = RESULTS / "REPORT.md"
     retries, pages = read_retries(suite), {name: read_results(changes_id(changes), "pages.jsonl") for name, changes in SETS.items()}
     now = [row for row in pages[NEWEST] if row["way"] == way()]
-    path.write_text(build_report(results, pages=now, retries=retries) + build_retry_report(results, retries) + "".join(build_page_report(rows, name) for name, rows in pages.items()) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
+    path.write_text(build_report(results, pages=now, retries=retries) + build_retry_report(results, retries) + "".join(build_page_report(rows, name) for name, rows in pages.items()) + coding_report([row for row in read_results(suite, "coding.jsonl") if row["rules"] == rules_id()]) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
 
@@ -262,6 +263,28 @@ def test_laptop(models: list[str], runs: int, timeout: float) -> None:
     print(build_chip_report(read_results(suite_id(load_tasks()), "chip.jsonl")))
 
 
+def run_coding(model: str, runs: int) -> None:
+    """Let the app's own engine do the coding tasks, several times each."""
+    connect([model])
+    tasks, suite, rules = [task for task in load_tasks() if task.group != "plan"], suite_id(load_tasks()), rules_id()
+    RESULTS.mkdir(exist_ok=True)
+
+    def saved() -> list[dict]:
+        return [row for row in read_results(suite, "coding.jsonl") if row["rules"] == rules]
+
+    done = {(row["model"], row["task"], row["run"]) for row in saved()}
+    for number in range(1, runs + 1):
+        for task in tasks:
+            if (model, task.id, number) in done:
+                continue
+            row = try_task(task, model, ollama.chat, number)
+            save_row("coding.jsonl", {"suite": suite, "rules": rules, **row})
+            word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "stuck"
+            print(f"  {word}: {task.id}, run {number} of {runs}, {row['fixes']} fixes ({row['seconds']:.0f}s)", flush=True)
+    write_report(suite)
+    print(coding_report(saved()))
+
+
 def run_project(model: str, number: int) -> None:
     """Let the team build one big project from a long wish, in parts. A new number starts a new project."""
     connect([model])
@@ -291,6 +314,9 @@ def main() -> None:
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
     pages.add_argument("--drafts", type=int, nargs="+", default=[3], choices=(1, 3), help="how many answers the agent may give before the first fix (default 3, as in the app). Use 1 3 to compare both")
     pages.add_argument("--second", help="a second model that starts over when the first one is stuck")
+    coder = commands.add_parser("coding", help="let the app's own engine do the 16 coding tasks, or continue a test that was stopped")
+    coder.add_argument("--model", default=DEFAULT)
+    coder.add_argument("--runs", type=int, default=5, help="passes over all 16 coding tasks (default 5)")
     big = commands.add_parser("project", help="let the team build one big project in parts, working alone, or continue one that was stopped")
     big.add_argument("--model", default=DEFAULT)
     big.add_argument("--number", type=int, default=1, help="a new number starts a new project (default 1)")
@@ -310,6 +336,8 @@ def main() -> None:
             elif args.command == "pages":
                 for drafts in args.drafts:
                     run_pages(args.set, args.models, args.runs, drafts, args.second)
+            elif args.command == "coding":
+                run_coding(args.model, args.runs)
             elif args.command == "project":
                 run_project(args.model, args.number)
             elif args.command == "laptop":

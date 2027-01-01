@@ -212,17 +212,17 @@ def explain(error: BaseException, folder: Path) -> str:
 
 
 def try_call(check: dict) -> str | None:
-    names = {}
+    code, names = ast.parse(check["call"]), {}
+    found = [node for node in ast.walk(code) if isinstance(node, ast.Name)]
+    own = {(alias.asname or alias.name).partition(".")[0] for node in ast.walk(code) if isinstance(node, (ast.Import, ast.ImportFrom)) for alias in node.names}
+    own |= {node.id for node in found if isinstance(node.ctx, ast.Store)} | vars(builtins).keys()
     for file in reversed(check["files"]):
-        if Path(file).exists():
+        if Path(file).exists() and any(node.id not in own for node in found):  # A check can also start the program itself.
             try:
                 names |= vars(importlib.import_module(Path(file).stem))
             except EOFError:
                 return f"{file} asks a question as soon as it is imported. Put that part under: if __name__ == \"__main__\":"
-    code = ast.parse(check["call"])
-    found = [node for node in ast.walk(code) if isinstance(node, ast.Name)]
-    known = names.keys() | {node.id for node in found if isinstance(node.ctx, ast.Store)} | vars(builtins).keys()
-    if missing := [node.id for node in found if node.id not in known]:
+    if missing := [node.id for node in found if node.id not in names.keys() | own]:
         return f"{missing[0]} is missing from {' and '.join(check['files'])}."
     # A check can do something first, such as saving. Only the last part is compared.
     last = ast.Expression(code.body.pop().value)

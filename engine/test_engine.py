@@ -1371,6 +1371,11 @@ class Checks(unittest.TestCase):
             self.assertIsNone(self.run_one(code, call="load('a')", gives=gives))
         self.assertIsNotNone(self.run_one(code, call="load('a')", gives="[(5, 'Food')]"))
 
+    def test_a_check_can_start_the_program_itself(self) -> None:
+        start = "import subprocess, sys; subprocess.run([sys.executable, 'calc.py', '%s'], capture_output=True, text=True).stdout"
+        self.assertIsNone(self.run_one("import sys\nprint(int(sys.argv[1]) * 2)\n", call=start % 21, gives="'42\\n'"))
+        self.assertIsNone(self.run_one("def f():\n    return [1]\n", call="import json; json.dumps(f())", gives="'[1]'"))
+
     def test_a_check_can_do_something_first(self) -> None:
         code = "def save(name, items):\n    open(name, 'w').write(' '.join(items))\n\n\ndef load(name):\n    return open(name).read().split()\n"
         self.assertIsNone(self.run_one(code, call="save('a.txt', ['pen', 'cup']); load('a.txt')", gives="['pen', 'cup']"))

@@ -9,11 +9,13 @@ from unittest import mock
 
 from engine.ollama import ModelError, Reply
 from engine.page import find_browsers
+from engine.review import run_checks
 from engine.test_engine import FakeModel
 
 from . import __main__ as command
 from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
+from .coding import CHECKS, checks_for, coding_report, try_task
 from .grade import extract_files, grade
 from .memory import Peak, read_tasklist
 from .project import IDEA, WISHES, build, project_report
@@ -156,6 +158,11 @@ class Retry(unittest.TestCase):
         self.assertIn("nothing_here", feedback)
         self.assertNotIn("/tmp", feedback)
 
+    def test_the_same_mistake_gets_the_same_words(self):
+        errors = practice(self.task, {"vowels.py": "def count_vowels(text):\n    return 99\n"})
+        self.assertIn("Ran 4 tests", errors)
+        self.assertNotRegex(errors, r"\d\.\d+s")
+
     def test_no_practice_case_is_copied_from_hidden_tests(self):
         for task in TASKS.values():
             if task.group == "plan":
@@ -166,6 +173,28 @@ class Retry(unittest.TestCase):
             ]
             shared = {line for line in cases[0] & cases[1] if "returncode" not in line}
             self.assertFalse(shared, task.id)
+
+
+class Coding(unittest.TestCase):
+    def go(self, name: str, *replies: str) -> dict:
+        replies = list(replies)
+        return try_task(TASKS[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1)
+
+    def test_every_solution_passes_and_no_start_does(self):
+        self.assertEqual(set(CHECKS), {name for name, task in TASKS.items() if task.group != "plan"})
+        for name, task in TASKS.items():
+            if task.group != "plan":
+                with self.subTest(name):
+                    self.assertEqual([result["problem"] for result in run_checks(task.solution, [check | {"files": list(task.solution)} for check in checks_for(task)]) if result["problem"]], [])
+                    if task.start:
+                        self.assertTrue(any(result["problem"] for result in run_checks(task.start, [check | {"files": list(task.solution)} for check in checks_for(task)])))
+
+    def test_right_wrong_and_stuck(self):
+        reply = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return %s\n```"
+        right, cheat, bad = reply % "sum(c in 'aeiou' for c in text.lower())", reply % "{'banana': 3, 'IDEA': 3, 'yes': 1}.get(text, 0)", reply % 99
+        rows = [self.go("function/count_vowels", *replies) for replies in ([right], [bad, right], [cheat], [bad] * 4)]
+        self.assertEqual([(row["first_passed"], row["passed"], row["accepted"], row["fixes"]) for row in rows], [(True, True, True, 0), (False, True, True, 1), (False, False, True, 0), (False, False, False, 3)])
+        self.assertIn("| fake | 1 of 4 | 2 of 4 | 1 | 1 | 0 |", coding_report(rows))
 
 
 class Report(unittest.TestCase):
