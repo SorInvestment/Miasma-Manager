@@ -10,13 +10,16 @@ export const JOBS = {
 /** What the player reads for each state of a task. */
 export const STATES = {
   waiting: 'Waiting', working: 'Working', 'in review': 'In review', fixing: 'Fixing', 'needs you': 'Needs you', stopped: 'Needs you',
-  done: 'Done', kept: 'Not tested', rejected: 'Thrown away', skipped: 'Skipped', undone: 'Undone',
+  start: 'Ready', done: 'Done', kept: 'Not tested', rejected: 'Thrown away', skipped: 'Skipped', undone: 'Undone',
 };
 const BUSY = ['working', 'fixing', 'in review'];
 
 export const send = (action, body = {}) => ask(`/api/team/${action}`, body);
 /** The first step that is not finished. It is the one in progress, or the one the player has to look at. */
 export const openTask = (project) => project.tasks.find((task) => ['waiting', 'needs you', 'stopped', ...BUSY].includes(task.state));
+
+/** Whether any work was ever asked for. A page that a project starts from doesn't count. */
+export const begun = (project) => project.tasks.some((task) => task.state !== 'start');
 
 /** Whether the player has to say if something from an earlier step should be different now. */
 const asks = (task) => task?.state === 'stopped' && task.report.asks;
@@ -38,14 +41,14 @@ export function now(team) {
   if (project.draft) return ask('manager', 'Read the steps');
   if (!project.plan) return ask('manager', 'Tell the Manager your idea');
   if (!project.approved) return ask('manager', 'Read the plan');
-  return project.tasks.length ? null : ask('manager', 'Ask the Manager for the steps');
+  return begun(project) ? null : ask('manager', 'Ask the Manager for the steps');
 }
 
 /** Up to four steps around the one that counts now, with a word for each. Nothing if the project is finished. */
 export function roadmap(project) {
   const { tasks, approved, draft } = project, at = tasks.indexOf(openTask(project));
   if (at >= 0) return tasks.slice(Math.max(0, Math.min(at - 1, tasks.length - 4))).slice(0, 4).map((task) => [task.title, STATES[task.state]]);
-  if (tasks.length && !draft) return null;
+  if (begun(project) && !draft) return null;
   return [['Make a plan', approved ? 'Done' : 'Next'], ['Split it into steps', approved ? 'Next' : 'Later'], ['Build each step', 'Later']];
 }
 

@@ -1,7 +1,7 @@
 # Product Spec: Homegrown
 
 **Name:** Homegrown software is software you build yourself instead of buying it. Here, the AI runs at home too.
-**Status:** Draft v0.3, adds the plan for the next four builds (section 14)
+**Status:** Draft v0.4, adds the plan for the next four builds (section 14) and the phases after them (section 15)
 **Scope:** Version 1, beginner edition
 
 ## 1. Problem
@@ -267,6 +267,7 @@ These thresholds are starting assumptions, not industry standards.
 | 3. Office computer | R1, R2, R6, R7, R11 | One quest finished using only the computer screens |
 | 4. The office | R9, R10, R12 | Beginner test in section 11 passes |
 | 5. Expand | The four builds in section 14. After them, developer mode, more agents and quests, then terminal | Testers return in week two |
+| 6 to 11. Bigger projects | Section 15 | Section 15 has one for each phase |
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
@@ -321,7 +322,37 @@ If time runs short, cut in this order: decorations, then the Upgrader, then ques
 
 ## 11. Beginner test
 
+**A real beginner has not tried the app yet.**
+
+- [ ] A real beginner tries the app. Until then, nothing public may claim that beginners can use it
+
 Five people with little or no coding experience each install the app on their own computer and finish one quest without help. Record completion, time to first chat, where they got stuck, whether they could tell what each agent was doing, and whether they can explain one function in their project.
+
+**Simulated beginner test.** Until people have tried it, an AI plays a first-time programmer. It starts without any knowledge of this project, uses only what the app shows, and everything it does and gets stuck on is written down. That finds unclear words, dead ends, and bugs. It can't show whether a person understands the app, enjoys it, or learns from it: an AI reads every word, never gives up, and can already program. So it replaces none of the goals in section 3.
+
+- [x] The simulated beginner test has run, and its results are written down here
+
+**Results, January 2027.** One run with the real model on the development computer. The goal was a page that tracks spending, with a note on each expense, and then one more wish. The simulated beginner was "Sam", who has never programmed.
+
+| Part | Result |
+|---|---|
+| Get the page with a note | Worked, after about 6.5 minutes of waiting |
+| Use it for two expenses | Worked. Both were still there after the next change |
+| Add "Games" to the categories | **Sam would have given up.** Carried on past that point, it took about 9 more minutes and a check that had to be removed |
+
+| What went wrong | What happens now |
+|---|---|
+| No kind of check fits "one more choice in a list", so the steps for "Games" came back without a check 3 times out of 3. "Try again" only repeated that | Fixed. There is a kind for it now, "It adds a choice to a list". If no kind fits, the screen says so and opens the list of checks |
+| The form for picking a check was preset to "When the list is empty". That gave the check "must show 'Games', and no longer after the first entry", which no right page can pass | Fixed: nothing is preset |
+| The agent then spent its 3 fixes on a page that was already right, and the advice was too hard to understand | The advice is clearer. The red button still says "Let the agent try again" |
+| The plan listed what the page lacks as if those were its features, and so seemed to refuse the note | Open |
+| The Secretary says "Tell the Manager", but not where the Manager is. The quest marker leads to the quiz game, not to an own idea | Open |
+| At the end, it said "Nothing is waiting. This is a normal folder with Git history" instead of "Your page is ready" | Fixed |
+| A step that an earlier one had already done was still shown for a decision, with no changes | Open |
+| Checks such as "Their Note is 149, 490, and 33" read like homework. "Python", "terminal window", "model", and "agents" were not understood either | Open |
+| Nothing says how long a step usually takes | Open |
+
+Asked afterwards, Sam could not say how the Upgrader differs from the Builder, and knew that the page worked from using it, not from the word "Passed". Two other complaints came from the test tool: lists that ignored the mouse, and a click on the Manager that did nothing.
 
 ## 12. Risks
 
@@ -347,15 +378,12 @@ Section 14 names the three biggest risks of the next builds.
 - Is 16 GB RAM without a GPU a workable minimum?
 - Which operating system ships first?
 
-**Blocking build 1**
-- Can the target laptop run its browser without a window?
-
 **Blocking build 3**
 - Which banks' files should the finance starting point read first?
 
 ## 14. The next four builds
 
-Planned in January 2027. Nothing here is built yet. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is written and tested on the target laptop. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -368,7 +396,7 @@ Rules for all four:
 
 - Each build is one pull request. The next one starts when every box under "Done when" is checked.
 - A build that misses its numbers gets smaller, not bigger.
-- The beginner test (section 11) is still open. It has to happen before build 2 starts.
+- The simulated beginner test (section 11) comes before build 2. The one with real people is still open. It no longer holds up the builds, only public claims.
 - Terminal projects keep working as they do now, and their tests don't change.
 - No new 3D work. New states use the signs and screens the office already has.
 
@@ -385,13 +413,13 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 | Can the model write such checks? | No. Written freely, 1 of 5 was usable. With a strict form to fill in, 0 of 5 |
 | Can it choose checks from a list? | Yes. It only said what kind of feature it is and which field it is about, and plain code did the rest. The 5 checks for a tracker passed on a correct one and caught all 5 planted mistakes. For 20 features from 4 different apps, it chose right 17 times, in 2 to 9 seconds each |
 | Can the player's own clicks become a check? | Yes, without any AI |
-| Can a page be locked in? | Yes. It could not reach the office, saved data, the local server, or the internet. A page stuck in an endless loop was stopped after 8 seconds |
+| Can a page be locked in? | Yes, with three locks. It could not reach the office, saved data, the local server, or the internet. A page stuck in an endless loop was stopped after 8 seconds |
 
 ### Three ways this can fail
 
 1. **Checks pass while the page is wrong.** This is the biggest risk. A fake Pong that only printed a menu passed all 3 checks the Manager had written for it. So for a page, the AI chooses checks but never writes them, and a check counts only if it fails before the step.
 2. **The laptop doesn't allow it.** Managed laptops can [forbid a browser without a window](https://learn.microsoft.com/deployedge/microsoft-edge-policies/headlessmodeenabled). Build 1 starts by testing that on the target laptop. If it is blocked, the open office page runs the same checks.
-3. **It grows while nobody uses it.** No beginner has tried the app yet. That is why the beginner test comes before builds 2, 3, and 4.
+3. **It grows while nobody uses it.** No beginner has tried the app yet, and a simulated one (section 11) can't replace that. The sooner a real one does, the less gets built on guesses.
 
 ### Build 1: Browser projects with real checks
 
@@ -418,18 +446,45 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
    | Delete | One is deleted. It must be gone, and the others must stay |
    | Refuse | A wrong value is entered. The page must say something and not add it |
    | Keep | The page is closed and opened again. It must look the same |
-   | Words | The page must show words that the player chose |
+   | Words | The page must show words that the player chose. They can also depend on a limit, such as "Over budget" above 500 |
+   | New field | The form must ask for something new, and the page must show what was entered |
+   | New choice | The form must offer the new choice, and the list must show it |
 
-4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, and those of all earlier steps.
+   New field was added while building, because most requests for a tracker need it. New choice came after the simulated beginner test, which got stuck without it.
+
+4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, those of all earlier steps, one that enters things before the change and looks for them after it, and one that deletes every entry. None of them and no old total may be left then.
 5. **Saving works in the locked frame.** The page uses the browser's normal `localStorage`, which a locked frame doesn't have. So the office stands in for it and keeps the data in a file in the project folder, outside of Git.
 6. **R5 and R8 stay.** The player still has to allow a project before its code runs, although a locked page can do far less than a terminal program. The warning about changes that were claimed but never made learns to read JavaScript.
 
-**What changes:** new files `engine/page.py` and `engine/page.js`. In the engine, `core.py`, `project.py`, `agent.py`, `manager.py`, and `review.py`. In the office, `team.py`, `__main__.py`, and `web/build.js`. One new database column says what kind a project is, so saved projects keep working.
+**What changes:** new files `engine/page.py`, `engine/page.js`, and `engine/try_browser.py`, which is the laptop test. In the engine, `core.py`, `project.py`, `agent.py`, `manager.py`, and `review.py`. In the office, `team.py`, `__main__.py`, and `web/build.js`. One new database column says what kind a project is, so saved projects keep working.
+
+`engine/pages.py`, `engine/features.py`, and `engine/javascript.py` came on top of that, and so did `engine/try_features.py`, which adds the 5 features on the target laptop.
 
 **Order of work:** the laptop test, the checker with the tracker's starting page, the engine, the Manager, the office, then 5 features on the target laptop.
 
 **Details the tests turned up**
 
+- The model can't judge where a project should run: it was right for 10 of 17 ideas. So a plain word rule suggests the place, and the player decides.
+- The model picked the right kind of check for 12 of 12 features, but the details only for 9. Plain code now reads quoted words, limits, and choices from the request itself.
+- Told only once to send just its changes, the model often sent whole files. With a reminder at the end, a small feature took 26 seconds instead of 208.
+- The first feature that a real model added showed "undefined" for everything entered before it, and all checks passed. So that is checked now.
+- On the development computer, `engine/try_features.py` got 4 of 5 features right in 8 minutes, in both runs. Counting the expenses failed each time: the model used the line that already showed "Over budget". The checks noticed it every time.
+- **On the target laptop, 3 of the 5 features were really right.** The team's own checks said 4. All five took 15 minutes, on battery:
+
+  | Request | The checks said | Really | Fixes | Time |
+  |---|---|---|---|---|
+  | A note for each expense | Passed | Right | 0 | 4 min |
+  | The most expensive one first | Passed | Right | 0 | 2 min |
+  | "Nothing here yet" for an empty list | Passed | **Wrong** | 0 | 2 min |
+  | "Over budget" above 500 | Did not pass | Wrong | 3 | 5 min |
+  | A count, such as "3 expenses" | Passed | Right | 0 | 2 min |
+
+  The empty list was a false pass. After the last expense was deleted, its row and the old totals stayed next to "Nothing here yet", and no check ever deleted the last entry. Now one always does. It catches that answer, and the starting page passes it. The five features were not run on the laptop again.
+
+  "Over budget" failed because all 4 answers hid the list above 500. The checks noticed it each time, but the fixes never left that first idea.
+- On the development computer, the features accepted in the two earlier runs pass the new check too. A third run, with the new check, got all five right, and "Games" as a new category after them, with 1 fix. The finished page was also used by hand, and nothing was wrong. That is one run, and the laptop's 3 of 5 is the number that counts.
+- It takes three locks to keep a page in. From a frame that is only marked as locked, 13 of 16 ways to send something out still worked. With rules inside the frame for what the page may load, 3 were left, all by opening another address. A rule on the page around the frame stops those too. The office's own page needs that rule before it can show a project.
+- A browser contacts its maker by itself, even when it only shows a page on this computer. The one for the checks treats every other computer as not found.
 - A frame has no size until the browser has drawn it once. Checks have to wait for that.
 - A locked frame can't take the keyboard focus by itself, so the checker has to remember which field it used last.
 - Words the check typed are still in their fields. They must not count as seen.
@@ -439,15 +494,18 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 
 **Done when**
 
-- [ ] One command on the target laptop says whether its browser can run checks, and if not, why. Nothing else is built before that
-- [ ] The tracker has a starting page, and its checks catch all 5 planted mistakes: it never saves, deletes nothing, sorts the wrong way, adds up wrong, or accepts -5
-- [ ] A page that only shows the expected words fails, and so does a page that reports success by itself
-- [ ] A page stuck in an endless loop is stopped within 10 seconds, and the next check still runs
-- [ ] A page can't reach the office, the player's files, or the internet
-- [ ] "That's wrong" makes a check that fails before the fix, without any AI
-- [ ] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures
-- [ ] The report card says "Not measured yet" for browser projects
-- [ ] All existing tests pass unchanged
+- [x] One command on the target laptop says whether its browser can run checks, and if not, why. Nothing else is built before that. Result in January 2027: everything works in Edge 159
+- [x] The tracker has a starting page, and its checks catch all 5 planted mistakes: it never saves, deletes nothing, sorts the wrong way, adds up wrong, or accepts -5
+- [x] A page that only shows the expected words fails, and so does a page that reports success by itself
+- [x] A page stuck in an endless loop is stopped within 10 seconds, and the next check still runs. On the target laptop, it took 8 seconds
+- [x] A page can't reach the office, the player's files, or the internet
+- [x] "That's wrong" makes a check that fails before the fix, without any AI
+- [x] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures. 3 of 5 were right, and one of the other two was a false pass
+- [x] The report card says "Not measured yet" for browser projects
+- [x] All existing tests pass unchanged
+- [x] Every wrong answer is kept in a file in the project's folder, outside of Git, with its task, its checks, and the model. Phase 10 learns from it, and it shows which real requests fail
+
+On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 and Edge. That was before the last two checks were added. The 35 JavaScript tests ran only on the development computer, because the laptop has no Node.js.
 
 **Left out:** games and drawings (build 3), more than one page, libraries, and data from the internet.
 
@@ -472,6 +530,13 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 4. It is optional. Without it, a stuck step waits for the player, as it does today.
 5. The desk shows which model is working, and the Secretary can say which one solved a step.
 
+**Best of 3**
+
+1. The agent gives up to 3 answers to the same step, with more randomness than today. It stops at the first one that passes.
+2. The checks pick the answer, not the AI.
+3. Only then do the fixes start, from the best answer.
+4. It costs time: up to 3 answers before the first fix. So it stays only if it gains at least 2 points in the benchmark.
+
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
@@ -479,7 +544,10 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 - [ ] The benchmark has 10 changes to two small pages, with checks written by a person, each tried 3 times
 - [ ] The report card shows a rating for browser projects from those results
 - [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
-- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, up from 73, and no right answer gets broken. First, its practice tests get the cases they were missing, such as an empty list
+- [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
+- [ ] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained
+- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, and no right answer gets broken
+- [ ] Best of 3 gains at least 2 points there. Otherwise, it is not used
 - [ ] Without the second model, everything works as before
 
 **Left out:** a bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
@@ -555,3 +623,91 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 - [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
 
 **Left out:** several agents at the same time, and work that starts by itself.
+
+## 15. After the four builds: phases 6 to 11
+
+Planned in January 2027. The goal is a free, local app in which AI agents reliably build small, working projects for beginners. From there, it grows toward spreadsheets, data tools, data science, and strategy games. It gets there by extending starting points that already work, not by writing big apps from scratch.
+
+The rules of section 14 apply here too: one pull request for each phase, every box checked before the next one starts, and a phase that misses its numbers gets smaller. Everything stays free, works offline, and runs on a 16 GB laptop. The details of a phase are planned when it is next, with what the ones before it have shown.
+
+| Target | Today | Goal |
+|---|---|---|
+| Coding answers in the benchmark that pass, with fixes | 91% | 95 to 97% |
+| Projects with 5 steps and no stuck one | 63%, calculated | 75 to 85% |
+| Longest finished project | 5 steps | 30 or more, in modules |
+
+### Phase 6: Libraries stored locally
+
+**Goal:** charts, tables, and games that would be too much code for the AI to write.
+
+Four or five libraries come with the app: one for charts, a spreadsheet grid, SQLite in the browser, and one for 2D games. Each has a license that allows it, and brings its own kinds of checks. There are never more than 5, because each one is more code to trust and more for the AI to get wrong.
+
+**Done when**
+
+- [ ] Each library works without an internet connection
+- [ ] Each one has its own kinds of checks, and they catch planted mistakes
+- [ ] The test that forbids internet addresses still passes
+
+### Phase 7: Starting points for data
+
+**Goal:** three starting points, made like the ones in build 3.
+
+- **Data cleaner:** finds duplicates, missing values, and wrong types in a CSV file.
+- **Spreadsheet:** cells with formulas.
+- **Chart tool:** opens a CSV file and shows it as one of 5 or 6 kinds of charts, with filters.
+
+**Done when**
+
+- [ ] For each one, at least 4 of 5 typical requests work on the target laptop
+
+### Phase 8: Data science with Python
+
+**Goal:** projects with pandas and matplotlib, installed for free on the player's computer, with their own kinds of checks. In a "teach me" mode, an agent explains an idea, and the team then builds a small example of it.
+
+**Done when**
+
+- [ ] The report card has a rating from 10 data science tasks, each tried 3 times
+
+### Phase 9: Starting points for games
+
+**Goal:** three more starting points.
+
+- **Board game:** a board, resources, building, and one simple computer opponent.
+- **Strategy on a grid:** turns, cities, units, and one resource.
+- **Racing game:** 2D, seen from above.
+
+**Done when**
+
+- [ ] For each one, at least 4 of 5 typical requests work on the target laptop
+- [ ] A computer opponent plays a full game
+
+### Phase 10: A model trained on our own results
+
+**Goal:** a model that no longer makes the mistakes this app has seen most.
+
+- It starts from `qwen3.5:4b`, or from whichever model is the default by then, and learns small additions to it (a LoRA). That is free on Kaggle's graphics cards, with Unsloth.
+- It learns from the wrong answers that projects have kept since build 1, each with the version that passed.
+- Training data comes only from sources whose license allows it. Answers from Claude or OpenAI models are never used.
+- The log can hold what a player typed into their project, and training happens on someone else's computer. So nothing is sent unless the player has looked at it and agreed.
+
+**Done when**
+
+- [ ] At least 20 tasks were set aside before training and never trained on
+- [ ] The new model passes more of them than the one it started from
+- [ ] Nothing that passed before fails now
+
+### Phase 11: Modules for bigger projects
+
+**Goal:** projects that are too big for the AI to see at once. A project becomes modules with fixed connections between them, and the AI changes one module at a time.
+
+**Done when**
+
+- [ ] A project with 30 or more steps is finished on the target laptop
+
+### Three ways this can fail
+
+1. **It grows while nobody uses it.** Each phase does what its boxes say and nothing more.
+2. **A library causes more trouble than it saves.** That is why there are at most 5.
+3. **The trained model only looks better.** Only the tasks it has never seen count.
+
+**Left out:** strategy games the size of Civilization or Hearts of Iron, 3D games, websites with servers and logins, and training real neural networks. When a request is too big, the report card says so.

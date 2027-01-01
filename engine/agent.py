@@ -2,7 +2,9 @@
 import ast
 import re
 
-from .manager import open_ended, show
+from . import javascript
+from .manager import LANGUAGES, fenced, open_ended, show
+from .project import PAGE
 from .review import describe, shorten
 
 NAMES = {"builder": "Builder", "fixer": "Fixer", "upgrader": "Upgrader"}
@@ -22,12 +24,32 @@ print("hello")
 
 Do only what the task asks, with no demo code. Put code that asks questions or starts the program under: if __name__ == "__main__":
 After the files, say in one or two sentences what you changed."""
+PAGE_RULES = """You are a coding assistant for beginners. {job} The project is one web page with exactly three files: index.html, style.css, and script.js. Use plain HTML, CSS, and JavaScript, with no libraries and nothing from the internet.
+
+Reply with the files you change, and leave out a file that stays the same. Before each file, write its name on its own line like this:
+
+FILE: script.js
+```javascript
+function show() {{
+  // ...
+}}
+```
+
+- index.html: always the complete file.
+- script.js and style.css: only the functions, lines, or rules that you add or change, each one complete. Everything you leave out stays as it is.
+- Do only what the task asks, and keep everything that works now.
+- Show messages on the page, never with alert(). Save everything with localStorage.
+- Entries that were saved before don't have a new field yet, and the page has to work with them too. Show nothing for those, as in ${{entry.size ?? ''}}. A new field can stay empty, unless the task says something else.
+
+After the files, say in one or two sentences what you changed."""
 BLOCK = re.compile(r"^[ \t]*```([^\n]*)\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
-LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.py[\W_]*", re.IGNORECASE)
+LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.(?:py|html|css|js)[\W_]*", re.IGNORECASE)
 LONGEST_ERROR = 1500
+ONLY_CHANGES = "Send only the functions and lines of script.js that you add or change, and not the whole file. Leave out style.css and index.html if they stay the same."
+REPEATED = "Your last reply was the same code as before, so it failed the same way. Change your approach."
 
 
-def task_messages(task: dict, files: dict[str, str], problems: list[str], settled: list[str]) -> list[dict]:
+def task_messages(task: dict, files: dict[str, str], problems: list[str], settled: list[str], repeated: bool = False) -> list[dict]:
     parts = [f"Task: {task['title']}\n\n{task['goal']}", f"Change only: {', '.join(task['files'])}"]
     if names := [*map(describe, task["checks"]), *settled]:
         order = " Calls run in this order, and files saved by one are still there for the next." if any("call" in check for check in task["checks"]) else ""
@@ -43,10 +65,15 @@ def task_messages(task: dict, files: dict[str, str], problems: list[str], settle
         parts.append(f"Other files in this project. They are finished, so don't copy anything from them.\n\n{how}{show(others)}")
     for name in task["files"]:
         if name in files:
-            parts.append(f"FILE: {name}\n```python\n{files[name]}```")
+            parts.append(fenced(name, files[name]))
     if problems and any(name in files for name in task["files"]):
         parts.append("I ran the checks on this code, and these fail now:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR])
-    return [{"role": "system", "content": RULES.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
+    if repeated:
+        parts.append(REPEATED)
+    if task["files"] == PAGE:
+        parts.append(ONLY_CHANGES)
+    rules = PAGE_RULES if task["files"] == PAGE else RULES
+    return [{"role": "system", "content": rules.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
 
 
 def imports(files: dict[str, str]) -> str:
@@ -65,7 +92,7 @@ def imports(files: dict[str, str]) -> str:
 def fix_messages(first: list[dict], reply: str, problems: list[str], repeated: bool, files: list[str]) -> list[dict]:
     request = "I ran your code and it is not right yet:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR]
     if repeated:
-        request += "\n\nYour last reply was the same code as before, so it failed the same way. Change your approach."
+        request += f"\n\n{REPEATED}"
     request += f"\n\nFind the cause and fix it. Reply with the complete contents of {' and '.join(files)} and no other file, in the same format as before."
     # Only the latest reply is kept, so repeated fixes don't fill the model's memory.
     return [*first, {"role": "assistant", "content": reply}, {"role": "user", "content": request}]
@@ -85,10 +112,13 @@ def read_reply(reply: str, expected: list[str]) -> tuple[dict[str, str], str]:
         # A line holding only a file name is a label. A sentence that mentions one may just explain how to run it.
         titles = [line for line in before if LABEL.fullmatch(line)]
         words += text[:-1] if titles else text
-        comment = [line for line in code.lstrip().splitlines()[:1] if line.startswith("#")]
+        comment = [line for line in code.lstrip().splitlines()[:1] if line.startswith(("#", "//", "/*", "<!--"))]
+        language = info.strip().split(" ")[0].lower()
         if name := find([info, *titles, *comment]):
-            labeled[name] = code
-        elif info.strip().split(" ")[0].lower() not in ("", "python", "python3", "py"):
+            labeled[name] = labeled.get(name, "") + code if name.endswith((".js", ".css")) else code  # These can come in parts.
+        elif name := next((name for name in expected if LANGUAGES[name.rpartition(".")[2]] == language != "python"), None):
+            mentioned[name] = mentioned.get(name, "") + code
+        elif language not in ("", "python", "python3", "py"):
             continue
         elif name := find(before):
             mentioned.setdefault(name, code)
@@ -117,11 +147,15 @@ def pieces(code: str) -> list[tuple[str, str]]:
     return found
 
 
-def keep_rest(old: str, new: str) -> tuple[str, list[str]]:
+def keep_rest(old: str, new: str, file: str = "") -> tuple[str, list[str]]:
     """Put back what a reply left out of a file, and say which parts those were.
 
-    Small models often send only the part they worked on, which would delete everything else.
+    Small models often send only the part they worked on, which would delete everything else. For a page, they are asked to.
     """
+    if file.endswith((".js", ".css")):
+        return javascript.keep_rest(old, new, file.endswith(".css"))[0], []
+    if file.endswith(".html"):
+        return new, []
     try:
         before, after = pieces(old), pieces(new)
     except SyntaxError:

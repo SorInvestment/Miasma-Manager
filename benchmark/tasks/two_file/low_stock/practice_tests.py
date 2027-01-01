@@ -17,3 +17,6 @@ class Practice(unittest.TestCase):
 
     def test_report_with_nothing_low(self):
         self.assertEqual(stock_report([Item("mug", 30)]), "mug: 30\nLow items: 0")
+
+    def test_report_without_items(self):
+        self.assertEqual([stock_report([]), stock_report([Item("lamp", 1)])], ["Low items: 0", "lamp: 1 (LOW)\nLow items: 1"])

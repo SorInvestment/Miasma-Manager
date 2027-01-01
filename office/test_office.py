@@ -45,6 +45,16 @@ class Server(unittest.TestCase):
             with urllib.request.urlopen(f"{self.address}/{name}") as response:
                 self.assertTrue(response.headers["Content-Type"].startswith(kind), name)
 
+    def test_a_page_of_the_ai_cannot_open_other_addresses(self):
+        for name in ("", "page.js", "main.js"):
+            with urllib.request.urlopen(f"{self.address}/{name}") as response:
+                self.assertEqual(response.headers["Content-Security-Policy"], "frame-src 'none'")
+                response.read()
+        for name in ("page.py", "../engine/page.js", "../engine/page.py", "core.py"):
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                urllib.request.urlopen(f"{self.address}/{name}")
+            caught.exception.close()
+
     def test_office_works_offline(self):
         for path in office.WEB.glob("*.*"):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"https?://", path.name)

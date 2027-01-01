@@ -23,6 +23,7 @@ Reliable is 80% or higher, Shaky is 50 to 79%, and Not recommended is below 50%.
 | Build a small script | 90%, Reliable | 65%, Shaky | 55%, Shaky |
 | Edit across two files | 75%, Shaky | 60%, Shaky | 50%, Shaky |
 | Turn an idea into a plan | 100%, Reliable | 100%, Reliable | 100%, Reliable |
+| Change a web page | Not measured yet | Not measured yet | Not measured yet |
 
 ## Where they fail
 
@@ -79,6 +80,7 @@ Every saved answer to a coding task was checked with practice tests. If one fail
 
 ## Limits
 
+- **No real beginner has tried the app yet.** There was one [simulated beginner test](../SPEC.md#11-beginner-test), in which an AI played a first-time programmer. It is not proof that beginners can use the app.
 - 4 tasks per type is a small sample, and 5 runs of one task are not 5 independent results. The 100% for fixing bugs comes down to one task, `cold_weather`.
 - Every model passed every planning task, and the plan check only looks at structure. Coding only is the fairer score.
 - In a real project, the checks come from the Manager and the player instead of these practice tests, so expect smaller gains.

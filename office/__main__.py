@@ -17,6 +17,7 @@ from .game import QUESTS, Game
 from .team import Team
 
 WEB = Path(__file__).parent / "web"
+PAGE_SCRIPT = Path(__file__).parent.parent / "engine" / "page.js"  # It locks a page in, for the checks and for the player.
 PLAYER_FOLDER = Path(__file__).parent.parent / "my_office"
 PORT = 8765
 SPEED_PROMPT = "Write a long text adventure game in Python with at least ten rooms. Reply with code only."
@@ -39,8 +40,13 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *args) -> None:
         pass
 
+    def translate_path(self, path: str) -> str:
+        return str(PAGE_SCRIPT) if path == "/page.js" else super().translate_path(path)
+
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
+        # A page that the AI wrote stands in a frame, and this keeps it from opening any address there.
+        self.send_header("Content-Security-Policy", "frame-src 'none'")
         super().end_headers()
 
     def reply(self, status: int, body: dict) -> None:

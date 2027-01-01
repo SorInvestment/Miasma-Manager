@@ -5,12 +5,14 @@ import difflib
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from . import javascript
+from .features import describe_feature, run_features
+from .page import stop
 from .runner import NOTHING_LEFT
 
 RUNNER = Path(__file__).with_name("runner.py")
@@ -19,7 +21,7 @@ VERB = r"(?:add|creat|chang|updat|modif|renam|implement|introduc|fix|writ|wrote|
 CLAIM = re.compile(rf"\b{VERB}", re.IGNORECASE)
 NOT_CLAIM = re.compile(rf"(?:\b(?:not|no|never|without|cannot)|n't)\W+(?:\w+\W+){{0,2}}{VERB}|\bunchanged\b", re.IGNORECASE)
 NAMED = re.compile(
-    r"\b(\w+\.py)\b"  # game.py
+    r"\b(\w+\.(?:py|html|css|js))\b"  # game.py
     r"|\b([A-Za-z_]\w*)\("  # play(
     r"|\b(?:function|method|class)\s+[`'\"]([A-Za-z_]\w*)"  # function `play`
     r"|`([A-Za-z_]\w*)`\s+(?:function|method|class)\b"  # `play` function
@@ -27,6 +29,8 @@ NAMED = re.compile(
 
 
 def describe(check: dict) -> str:
+    if "kind" in check:
+        return describe_feature(check)
     if "call" in check:
         return f"{check['call']} gives {check['gives']}"
     typed = f"Typing {', '.join(part or '(just Enter)' for part in check['typed'])}" if check["typed"] else "Running it"
@@ -66,24 +70,17 @@ def put_into_words(failed: list[dict]) -> list[str]:
     for (earlier, _), group in groups.items():
         text = "\n".join(dict.fromkeys(result["problem"] for result in group))
         if screen := group[0]["screen"]:
-            text += f"\n\nThis is what the screen showed. What was typed is between < and >.\n{screen}"
+            text += f"\n\nThis is what the page showed then.\n{screen}" if "kind" in group[0] else f"\n\nThis is what the screen showed. What was typed is between < and >.\n{screen}"
         words.append(f"This worked before and is broken now. {text}" if earlier else text)
     return words
-
-
-def stop(process: subprocess.Popen) -> None:
-    """Stop the program and anything it started."""
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-    else:
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
 
 
 def run_checks(files: dict[str, str], checks: list[dict]) -> list[dict]:
     """Run every check on a separate copy of the project. Only call this after the player has allowed it."""
     if not checks:
         return []
+    if "kind" in checks[0]:
+        return run_features(files, checks)
     limit = TIME_LIMIT + len(checks)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temporary:
         source, work = Path(temporary).resolve() / "project", Path(temporary).resolve() / "work"
@@ -143,9 +140,13 @@ def compare(before: dict[str, str], after: dict[str, str]) -> dict:
     for file, code in after.items():
         if code == before.get(file):
             continue
-        new, old = definitions(code), definitions(before.get(file, ""))
+        if file.endswith((".html", ".css")):
+            changes["other"].append(f"{file} {'changed' if file in before else 'is a new file'}")
+            continue
+        read, rest = (javascript.definitions, javascript.outside) if file.endswith(".js") else (definitions, outside)
+        new, old = read(code), read(before.get(file, ""))
         if new is None or old is None:
-            changes["other"].append(f"{file} was rewritten" if new is not None else f"{file} is not working Python")
+            changes["other"].append(f"{file} was rewritten" if new is not None else f"{file} is not working {'JavaScript' if file.endswith('.js') else 'Python'}")
             continue
         changes["added"] += [f"{file}: {name}" for name in new if name not in old]
         changes["changed"] += [f"{file}: {name}" for name in new if name in old and new[name][0] != old[name][0]]
@@ -153,7 +154,7 @@ def compare(before: dict[str, str], after: dict[str, str]) -> dict:
         changes["lines"] |= {f"{file}: {name}": [file, line] for name, (_, line) in new.items()}
         if file not in before:
             changes["other"].append(f"{file} is a new file")
-        elif outside(code) != outside(before[file]):
+        elif rest(code) != rest(before[file]):
             changes["other"].append(f"{file} changed outside its functions")
         elif new == old:
             changes["other"].append(f"{file} only changed its comments or spacing")

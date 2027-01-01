@@ -7,14 +7,16 @@ from functools import partial
 from pathlib import Path
 
 from engine import ollama
-from engine.core import PERMISSION, Engine
+from engine.core import PAGE_PERMISSION, PERMISSION, Engine
+from engine.features import KINDS
 from engine.manager import SCREEN, open_ended, plan_problems
+from engine.pages import ALREADY
 from engine.project import Refused
 from engine.review import describe, shorten
 from engine.runner import NOTHING_LEFT
 
-ANYTIME = ("look", "agent", "stop")
-IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out")
+ANYTIME = ("look", "agent", "stop", "save_page")
+IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out", "switch", "pick", "open_page", "show_wrong", "export")
 CHOICES = ("accept", "reject", "again", "replace", "skip", "smaller")
 OPEN = ("waiting", "needs you", "stopped")
 
@@ -109,6 +111,11 @@ class Team:
     def plan(self, project: str, text: str) -> None:
         self.start(self.engine.brainstorm, project, self.typed(text))
 
+    def switch(self, project: str) -> None:
+        """Let it run in the other place: in the terminal, or as a page."""
+        ollama.check_ready(self.engine.model)
+        self.start(self.engine.switch, project)
+
     def approve(self, project: str) -> None:
         self.engine.approve_plan(project)
         self.start(self.engine.draft, project)
@@ -168,6 +175,26 @@ class Team:
     def prove(self, project: str, task: int, text: str, screen: bool) -> None:
         self.engine.prove(task, text, screen)
 
+    def pick(self, project: str, kind: str, about: dict, step: int | None = None, task: int | None = None) -> None:
+        """Judge a drafted step, or the fix for a problem, by the kind of check that the player picked."""
+        if task is None:
+            self.engine.pick_check(project, step, kind, about)
+        else:
+            self.engine.pick_proof(task, kind, about)
+
+    def open_page(self, project: str) -> dict:
+        return {"opened": self.engine.open_page(project)}
+
+    def save_page(self, project: str, saved: dict) -> None:
+        """Keep what the player enters on their page, even while the team works."""
+        self.engine.save_page(project, saved)
+
+    def show_wrong(self, project: str, saved: dict, now: int, steps: list[dict], words: str, shown: bool) -> None:
+        self.engine.show_wrong(project, saved, now, steps, words, shown)
+
+    def export(self, project: str) -> dict:
+        return {"file": str(self.engine.export(project))}
+
     def send(self, project: str, task: int, proof: bool) -> None:
         """Send work back, with or without the new check that proves the fix."""
         draft = self.engine.task(task)["draft"]
@@ -196,7 +223,7 @@ class Team:
     def status(self) -> dict:
         job = self.job
         return {
-            "model": self.engine.model, "permission": PERMISSION, "trouble": self.trouble,
+            "model": self.engine.model, "trouble": self.trouble, "kinds": KINDS, "already": ALREADY,
             "busy": {"text": job["text"], "seconds": int(time.monotonic() - job["since"]), "stopping": job["stopping"]} if job else None,
             "projects": [{**{key: project[key] for key in ("name", "title", "done")}, "folder": str(self.engine.code(project["name"]).root)} for project in self.engine.projects()],
             "open": self.details(self.opened, bool(job and job["planning"])) if self.opened else None,
@@ -204,10 +231,11 @@ class Team:
 
     def details(self, name: str, planning: bool) -> dict:
         project, tasks = self.engine.project(name), self.engine.tasks(name)
-        draft, plan = project["draft"], project["plan"]
+        draft, plan, page = project["draft"], project["plan"], project["kind"] == "page"
         asks = (plan and not project["approved"]) or draft or any(task["draft"] for task in tasks)
         return {
             **{key: project[key] for key in ("name", "title", "plan")}, "allowed": bool(project["allowed"]), "approved": bool(project["approved"]),
+            "page": page, "permission": PAGE_PERMISSION if page else PERMISSION, "form": known_form(tasks, draft) if page else [],
             "problems": plan_problems(plan) if plan else [],
             "draft": {"problems": draft["problems"], "steps": [readable(step, plan) for step in draft["steps"]]} if draft else None,
             "tasks": [
@@ -223,6 +251,15 @@ class Team:
             "undo": next((task["title"] for task in reversed(tasks) if task["saved"] and task["state"] in ("done", "kept")), None),
             "history": self.engine.history(name),
         }
+
+
+def known_form(tasks: list[dict], draft: dict | None) -> list[dict]:
+    """The fields of a page, for picking a check. They come from its latest check, with the fields that steps add."""
+    checks = [check for step in [*tasks, *(draft["steps"] if draft else [])] if step.get("state") not in ("rejected", "skipped", "undone") for check in step["checks"] if "form" in check]
+    if not checks:
+        return []
+    form = checks[-1]["form"]
+    return form + [check["new"] for check in checks if "new" in check and check["new"]["name"] not in {field["name"] for field in form}]
 
 
 def in_words(checks: list[dict]) -> list[str]:

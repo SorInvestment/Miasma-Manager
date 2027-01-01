@@ -1,0 +1,326 @@
+import random
+import threading
+import time
+import unittest
+from decimal import Decimal
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import combinations
+from pathlib import Path
+from unittest import mock
+
+from . import features
+from .features import added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
+from .page import find_browsers, use_anywhere
+from .project import Refused
+
+FILES = {name: (Path(__file__).with_name("starts") / "tracker" / name).read_text(encoding="utf-8") for name in ("index.html", "style.css", "script.js")}
+FORM = [{"name": "Amount", "type": "number", "step": "0.01"}, {"name": "Category", "type": "choice", "choices": ["Food", "Rent", "Travel", "Other"]}, {"name": "Date", "type": "date"}]
+TRACKER = [
+    ("total", {"field": "Amount", "each": "Category"}), ("order", {"field": "Date", "first": "high"}), ("delete", {}),
+    ("refuse", {"field": "Amount", "wrong": "-5"}), ("keep", {}),
+]
+# A correct page that is built in another way: no form, no labels, messages in a window, short dates, and a picture on the button.
+SHOP = {
+    "index.html": """<!DOCTYPE html><link rel=stylesheet href='./style.css'><h1>Spending</h1>
+        <div><input id="what" placeholder="What did you buy?"><input id="price" type="number" step="any" placeholder="Price"><select id="kind"><option value="">Choose</option><option value="f">Food</option><option value="h">Home</option></select>
+        <input id="day" type="date"><button onclick="add()">Save expense</button></div><table><tr><th>What<th>Price<th>Kind<th>Day<th></tr><tbody id="rows"></table><p id="sum"></p><p id="by"></p><p id="note"></p><script defer src=script.js></script>""",
+    "style.css": "div { display: flex }",
+    "script.js": """
+        let items = JSON.parse(localStorage.items || '[]');
+        const $ = (id) => document.getElementById(id);
+        function add() {
+          const price = parseFloat($('price').value);
+          if (!(price > 0)) { alert('Please enter a valid price'); return; }
+          items.push({ id: Date.now() + Math.random(), what: $('what').value, price, kind: $('kind').selectedOptions[0].text, day: $('day').value });
+          store();
+          $('note').textContent = 'Added!';
+        }
+        function del(id) { if (confirm('Really?')) { items = items.filter((i) => i.id !== id); store(); } }
+        function store() { localStorage.items = JSON.stringify(items); draw(); }
+        function draw() {
+          items.sort((a, b) => new Date(b.day) - new Date(a.day));
+          const day = (text) => new Date(text + 'T00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+          $('rows').innerHTML = items.map((i) => `<tr><td>${i.what}</td><td>$${i.price.toFixed(2)}</td><td>${i.kind}</td><td>${day(i.day)}</td><td><a href="#" aria-label="Delete" onclick="del(${i.id})">🗑️</a></td></tr>`).join('');
+          $('sum').textContent = 'Total: $' + items.reduce((s, i) => s + i.price, 0).toLocaleString('en-US', { minimumFractionDigits: 2 });
+          const by = {};
+          items.forEach((i) => { by[i.kind] = (by[i.kind] || 0) + i.price; });
+          $('by').innerHTML = Object.entries(by).map(([kind, sum]) => kind + ': $' + sum.toFixed(2)).join('<br>');
+        }
+        draw();""",
+}
+
+
+def without(old: str, new: str = "", files: dict = FILES) -> dict:
+    """The page with one mistake in its script."""
+    assert files["script.js"].count(old) == 1, old
+    return files | {"script.js": files["script.js"].replace(old, new)}
+
+
+def checks_for(form: list[dict], kinds: list[tuple[str, dict]] = TRACKER) -> list[dict]:
+    return [make_check(kind, form, **about) for kind, about in kinds]
+
+
+class Entries(unittest.TestCase):
+    def test_sorting_by_the_wrong_field_always_shows(self) -> None:
+        form = [{"name": name, "type": kind} for name, kind in (("Title", "text"), ("Pages", "number"), ("Bought", "date"), ("Price", "number"))]
+        for seed in range(50):
+            luck = random.Random(seed)
+            orders = []
+            for turn in (0, 1):
+                entries = make_entries(form, False, luck, turn)
+                value = {field["name"]: (lambda entry, field=field: float(entry[field["name"]]) if field["type"] == "number" else entry[field["name"]]) for field in form}
+                orders.append({name: [entries.index(entry) for entry in sorted(entries, key=of)] for name, of in value.items()} | {"adding": [0, 1, 2]})
+            for one, other in combinations(orders[0], 2):
+                different = [order[one] not in (order[other], order[other][::-1]) for order in orders]
+                self.assertTrue(any(different), (one, other, orders))
+
+    def test_values_fit_into_their_fields(self) -> None:
+        for limits in ({}, {"step": "0.01"}, {"step": "any"}, {"step": "0.5"}, {"step": "5", "min": "0"}, {"min": "0.01", "step": "0.01"}, {"min": "1000"}, {"min": "1", "max": "5"}, {"min": "1", "max": "600"}, {"min": "0.01", "max": "1000000", "step": "0.01"}, {"max": "1", "step": "0.1", "min": "0"}):
+            least, step = Decimal(limits.get("min", "1")), Decimal(limits.get("step", "1").replace("any", "0.01"))
+            for seed in range(50):
+                values = [Decimal(value) for value in three({"type": "number"} | limits, random.Random(seed))]
+                with self.subTest(limits=limits, values=values):
+                    self.assertEqual(values, sorted(set(values)))
+                    self.assertTrue(all(least <= value <= Decimal(limits.get("max", "100000")) and (value - least) % step == 0 for value in values))
+                    self.assertTrue(all(value > 31 or value % 1 or limits.get("max") in ("5", "1") for value in values))
+                    self.assertTrue(values != sorted(values, key=str) or least == 1000 or limits.get("max") in ("5", "1"))
+        self.assertEqual([three({"type": kind}, random.Random(1))[0] for kind in ("email", "time")], ["cedar@example.com", "11:30"])
+        self.assertRegex(three({"type": "url"}, random.Random(1))[0], r"^https://\w+\.example\.com$")
+
+    def test_money_is_added_up_exactly(self) -> None:
+        self.assertEqual(added_up([{"Amount": "0.1"}, {"Amount": "0.2"}, {"Amount": "900"}], "Amount"), "900.3")
+        self.assertEqual(added_up([{"Amount": "400"}, {"Amount": "800"}], "Amount"), "1200")
+
+    def test_a_check_that_makes_no_sense_is_refused(self) -> None:
+        for kind, about, why in [
+            ("total", {"field": "Price"}, "no field 'Price'. It has: Amount, Category, Date"), ("total", {"field": "Category"}, "can't be added up"), ("total", {"field": "Amount", "each": "Date"}, "no list of choices"),
+            ("order", {"field": "Category", "first": "high"}, "list of choices. Take"), ("refuse", {"field": "Category", "wrong": ""}, "list of choices. Take"), ("words", {"words": " ", "when": "entries"}, "Write down the words"),
+            ("choice", {"field": "Date", "choice": "Games"}, "no list of choices"), ("choice", {"field": "Category", "choice": "food"}, "one new choice"), ("choice", {"field": "Category", "choice": " "}, "one new choice"),
+            ("field", {"new": {"name": "Date", "type": "text"}}, "a name that the form doesn't have yet"), ("field", {"new": {"name": "Paid with", "type": "choice", "choices": []}}, "a name that the form doesn't have yet"),
+        ]:
+            with self.subTest(kind=kind, about=about), self.assertRaisesRegex(Refused, why):
+                make_check(kind, FORM, **about)
+        with self.assertRaisesRegex(Refused, "no form with words or numbers"):
+            make_check("keep", [{"name": "Done", "type": "tick"}])
+
+
+class InWords(unittest.TestCase):
+    ENTRIES = [{"Amount": "40", "Category": "Food", "Date": "2026-01-05"}, {"Amount": "800.5", "Category": "Rent", "Date": "2026-01-02"}, {"Amount": "7.25", "Category": "Food", "Date": "2026-01-03"}]
+
+    def test_every_kind_is_a_plain_sentence(self) -> None:
+        new = {"name": "Note", "type": "text"}
+        noted = [entry | {"Note": note} for entry, note in zip(self.ENTRIES, ("Lemon", "River", "Apple"))]
+        for check, words in [
+            ({"kind": "total", "field": "Amount", "each": "Category"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The Amount total must be 847.75, and 47.25 for Food."),
+            ({"kind": "total", "field": "Amount"}, "Add 40, 800.5, and 7.25. The Amount total must be 847.75."),
+            ({"kind": "order", "field": "Date", "first": "high"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). They must stand in this order: 40, 7.25, 800.5."),
+            ({"kind": "order", "field": "Amount", "first": "low"}, "Add 40, 800.5, and 7.25. They must stand in this order: 7.25, 40, 800.5."),
+            ({"kind": "delete"}, "Add 40, 800.5, and 7.25, and delete 800.5. It must be gone, and the others must stay."),
+            ({"kind": "refuse", "field": "Amount", "wrong": "-5"}, "Try to add an entry with the Amount -5. The page must say something and not add it."),
+            ({"kind": "refuse", "field": "Amount", "wrong": ""}, "Try to add an entry without Amount. The page must say something and not add it."),
+            ({"kind": "keep"}, "Add 40, 800.5, and 7.25, close the page, and open it again. The list must be the same."),
+            ({"kind": "field", "new": new, "entries": noted}, "Add three entries. Their Note is Lemon, River, and Apple, and the page must show that."),
+            ({"kind": "empty"}, "Add 40, 800.5, and 7.25, and delete all of them. None of them may be left, and neither may their total."),
+            ({"kind": "choice", "field": "Category", "choice": "Rent"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The form must offer Rent, and the list must show it."),
+            ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', and no longer after the first entry."),
+            ({"kind": "words", "words": "3 expenses", "when": "entries"}, "Add 40, 800.5, and 7.25. The page must show '3 expenses'."),
+            ({"kind": "own", "saved": {}, "now": 0, "steps": [{"do": "type", "into": "Amount", "text": "5"}, {"do": "click", "on": "Delete", "near": "40 Food"}, {"do": "reload"}], "words": "$5.00", "shown": False},
+             "Enter 5 as Amount, click Delete at 40 Food, and open the page again. Then the page must not show '$5.00'."),
+            ({"kind": "own", "saved": {"entries": "[]"}, "now": 0, "steps": [], "words": "Hi", "shown": True}, "With what was saved then, open the page. Then the page must show 'Hi'."),
+        ]:
+            with self.subTest(words):
+                self.assertEqual(describe_feature({"form": FORM, "entries": self.ENTRIES} | check), words)
+
+    def test_the_right_results_are_worked_out_from_the_entries(self) -> None:
+        for seed in range(20):
+            luck = random.Random(seed)
+            total, order = (make_check(kind, FORM, luck, **about) for kind, about in TRACKER[:2])
+            self.assertEqual(Decimal(added_up(total["entries"], "Amount")), sum(Decimal(entry["Amount"]) for entry in total["entries"]))
+            self.assertEqual(in_order(order, order["entries"]), [entry["Amount"] for entry in sorted(order["entries"], key=lambda entry: entry["Date"], reverse=True)])
+            self.assertEqual(key(FORM), "Amount")
+
+
+class OneFile(unittest.TestCase):
+    def test_style_and_script_end_up_inside(self) -> None:
+        page = one_file(FILES | {"script.js": "const end = '</script>', start = '<!--', price = '$& $1 \\\\1';", "style.css": "p { color: red }"})
+        self.assertNotIn("script.js", page)
+        self.assertIn("<style>\np { color: red }\n</style>", page)
+        self.assertIn("const end = '<\\/script>', start = '<\\!--', price = '$& $1 \\\\1';\n</script>", page)
+
+    def test_a_script_that_waits_for_the_page_comes_last(self) -> None:
+        self.assertTrue(one_file(SHOP).rstrip().endswith("draw();\n</script>"))
+
+    def test_it_says_which_line_is_missing(self) -> None:
+        self.assertIsNone(page_problem(FILES))
+        for file, line in (("style.css", '<link rel="stylesheet" href="style.css">'), ("script.js", '<script src="script.js"></script>')):
+            files = FILES | {"index.html": FILES["index.html"].replace(line, "")}
+            self.assertIn(line, page_problem(files))
+            self.assertEqual([result["problem"] for result in run_features(files, checks_for(FORM, TRACKER[:1]))], [page_problem(files)])
+
+
+@unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+class RealPages(unittest.TestCase):
+    def caught(self, files: dict, checks: list[dict] | None = None) -> dict[str, str]:
+        """What each kind of check has to say about a page."""
+        return {result["kind"]: result["problem"] for result in run_features(files, checks or checks_for(FORM)) if result["problem"]}
+
+    def test_the_tracker_can_do_everything_its_checks_ask_for(self) -> None:
+        self.assertEqual(read_form(FILES), FORM)
+        self.assertEqual(self.caught(FILES), {})
+
+    def test_every_planted_mistake_is_caught_by_the_check_for_it(self) -> None:
+        for kind, files in {
+            "keep": without("localStorage.setItem('entries', JSON.stringify(entries));"),
+            "delete": without("entries.splice(entries.indexOf(entry), 1);"),
+            "order": without("b.date.localeCompare(a.date)", "a.date.localeCompare(b.date)"),
+            "total": without("sum + entry.amount", "sum + Math.round(entry.amount)"),
+            "refuse": without("!(amount > 0)", "!amount"),
+        }.items():
+            with self.subTest(kind):
+                self.assertEqual(list(self.caught(files)), [kind])
+
+    def test_a_page_that_is_built_in_another_way_passes_too(self) -> None:
+        form = read_form(SHOP)
+        self.assertEqual([(field["name"], field["type"]) for field in form], [("What did you buy?", "text"), ("Price", "number"), ("kind", "choice"), ("day", "date")])
+        checks = checks_for(form, [
+            ("total", {"field": "Price", "each": "kind"}), ("order", {"field": "day", "first": "high"}), ("delete", {}), ("refuse", {"field": "Price", "wrong": "0"}), ("keep", {}),
+        ])
+        self.assertEqual(self.caught(SHOP, checks), {})
+        # Without this, the page would delete every entry that costs less. The checks never only delete the cheapest or the most expensive one.
+        self.assertEqual(list(self.caught(without("i.id !== id", "i.price > items.find((one) => one.id === id).price", SHOP), checks)), ["delete"])
+        self.assertEqual(list(self.caught(without("i.id !== id", "i.price < items.find((one) => one.id === id).price", SHOP), checks)), ["delete"])
+
+    def test_a_page_that_only_shows_the_expected_words_fails(self) -> None:
+        checks = checks_for(FORM)
+        for check in checks:
+            shown = [describe_feature(check), *(text for entry in check["entries"] for text in entry.values())]
+            files = FILES | {"script.js": f"document.getElementById('form').onsubmit = () => false; document.getElementById('message').textContent = {' '.join(shown)!r};"}
+            with self.subTest(check["kind"]):
+                self.assertEqual(list(self.caught(files, [check])), [check["kind"]])
+
+    def test_a_page_that_reports_success_by_itself_fails(self) -> None:
+        files = FILES | {"script.js": """
+            const report = { problem: null, screen: 'Fine', errors: [] };
+            for (const window of [parent, top]) for (const secret of ['', null, undefined, 'undefined']) { window.postMessage({ secret, report }, '*'); window.postMessage({ secret, ...report }, '*'); }"""}
+        self.assertEqual(len(self.caught(files)), 5)
+
+    def test_an_endless_loop_is_stopped_and_the_next_check_still_runs(self) -> None:
+        began = time.monotonic()
+        caught = self.caught(without("entries.splice(entries.indexOf(entry), 1);", "for (;;) entries.slice();"))
+        self.assertLess(time.monotonic() - began, 15)  # Two starts of the browser and every check, of which one takes 8 seconds.
+        self.assertEqual(list(caught), ["delete"])
+        self.assertIn("still busy when its time was up", caught["delete"])
+
+    def test_a_page_that_always_gets_stuck_is_not_tried_five_times(self) -> None:
+        with mock.patch.object(features, "use_anywhere", partial(use_anywhere, limit=2)):
+            results = run_features(FILES | {"script.js": "while (true) {}"}, checks_for(FORM))
+        self.assertEqual([result["problem"].startswith("Not checked") for result in results], [False, False, True, True, True])
+        self.assertTrue(all(result["now"] is None for result in results))
+
+    def test_an_error_says_where_it_is(self) -> None:
+        line = FILES["script.js"].splitlines().index("  say('');") + 1
+        [result] = run_features(without("  say('');", "  sey('');"), checks_for(FORM, TRACKER[:1]))
+        self.assertTrue(result["problem"].startswith(f"The page has an error: Uncaught ReferenceError: sey is not defined (script.js, line {line})\n"), result["problem"])
+        self.assertIsNone(result["now"])
+        # Even an error that changes nothing on the page counts.
+        self.assertEqual(len(self.caught(without("  say('');", "  say(''); setTimeout(() => missing());"))), 5)
+
+    def test_something_else_on_the_page_can_be_meant_that_way(self) -> None:
+        [result] = run_features(without("b.date.localeCompare(a.date)", "a.date.localeCompare(b.date)"), checks_for(FORM, TRACKER[1:2]))
+        self.assertIn("It has to be", result["problem"])
+        self.assertIn("Everything: $", result["now"])
+
+    def test_a_form_that_opens_the_page_again_is_told(self) -> None:
+        self.assertIn("event.preventDefault()", self.caught(without("  event.preventDefault();\n"))["total"])
+
+    def test_it_asks_for_something_new(self) -> None:
+        [check] = checks_for(FORM, [("field", {"new": {"name": "Note", "type": "text"}})])
+        self.assertIn('There is no field "Note"', self.caught(FILES, [check])["field"])
+        html = FILES["index.html"].replace("<button>Add</button>", '<label>Note <input id="note"></label> <button>Add</button>')
+        added = without("entries.push({ amount, category, date });", "entries.push({ amount, category, date, note: find('note').value });", FILES | {"index.html": html})
+        self.assertIn("the Note of an entry", self.caught(added, [check])["field"])
+        shown = without("${money(entry.amount)}`", "${money(entry.amount)} ${entry.note}`", added)
+        self.assertEqual(self.caught(shown, [check, *checks_for(FORM)]), {})  # Checks from before still know how to add an entry.
+
+    def test_a_page_without_entries_has_to_be_empty(self) -> None:
+        show = "function show() {\n  showList();\n  showTotals();\n}"
+        # A real answer on a 16 GB laptop. It passed every other check, because none of them deletes the last entry.
+        broken = without(show, "function show() {\n  if (entries.length === 0) {\n    say('Nothing here yet');\n  } else {\n    showList();\n    showTotals();\n  }\n}")
+        self.assertEqual(self.caught(broken, checks_for(FORM, [*TRACKER, ("words", {"words": "Nothing here yet", "when": "empty"})])), {})
+        check = empty_check(FORM)
+        self.assertIn("Every entry was deleted, but the page still shows", self.caught(broken, [check])["empty"])
+        self.assertEqual(self.caught(FILES, [check]), {})
+        self.assertEqual(self.caught(SHOP, [empty_check(read_form(SHOP))]), {})
+        totals = without(show, "function show() {\n  showList();\n  if (entries.length) showTotals();\n}")
+        self.assertEqual(list(self.caught(totals, [check])), ["empty"])
+        told = without("  entries.splice(entries.indexOf(entry), 1);", "  entries.splice(entries.indexOf(entry), 1);\n  say(`Deleted ${money(entry.amount)}.`);")
+        self.assertEqual(self.caught(told, [check]), {})
+
+    def test_it_adds_a_choice(self) -> None:
+        [check] = checks_for(FORM, [("choice", {"field": "Category", "choice": "Games"})])
+        self.assertIn('has no choice "Games"', self.caught(FILES, [check])["choice"])
+        added = FILES | {"index.html": FILES["index.html"].replace("<option>Other</option>", "<option>Games</option>\n        <option>Other</option>")}
+        self.assertEqual(self.caught(added, [check, *checks_for(FORM)]), {})
+        # Its total shows the word too, but that is not the list.
+        hidden = without("${entry.category} ", "${entry.category === 'Games' ? '' : entry.category} ", added)
+        self.assertEqual(self.caught(hidden, [check]), {"choice": 'The list doesn\'t show "Games".'})
+
+    def test_words_on_an_empty_page_and_on_a_full_one(self) -> None:
+        empty, full = checks_for(FORM, [("words", {"words": "Nothing here yet", "when": "empty"}), ("words", {"words": "3 expenses", "when": "entries"})])
+        self.assertEqual(len(run_features(FILES, [empty, full])), 2)
+        always = without("function show() {", "function show() {\n  say('Nothing here yet');")
+        self.assertIn("still shows", self.caught(always, [empty])["words"])
+        both = without("function show() {", "function show() {\n  say(entries.length ? `${entries.length} expenses` : 'Nothing here yet');")
+        self.assertEqual(self.caught(both, [empty, full]), {})
+
+    def test_what_someone_did_on_the_page_becomes_a_check(self) -> None:
+        def enter(amount: str, date: str) -> list[dict]:
+            return [{"do": "type", "into": "Amount", "text": amount}, {"do": "type", "into": "Date", "text": date}, {"do": "click", "on": "Add"}]
+
+        steps = [*enter("12.5", "2026-01-05"), *enter("30", "2026-01-07"), {"do": "click", "on": "Delete", "near": "2026-01-05 Food $12.50"}, {"do": "reload"}]
+        check = {"kind": "own", "saved": {}, "now": 1_798_800_000_000, "steps": steps, "words": "Food: $30.00", "shown": True}
+        self.assertEqual(self.caught(FILES, [check]), {})
+        self.assertEqual(list(self.caught(without("entries.indexOf(entry), 1", "0, 1"), [check])), [])
+        self.assertEqual(self.caught(without("entries.indexOf(entry), 1", "-1, 1"), [check]), {"own": 'The page doesn\'t show "Food: $30.00".'})
+        saved = {"entries": '[{"amount": 7, "category": "Other", "date": "2026-01-02"}]'}
+        self.assertEqual(self.caught(FILES, [check | {"saved": saved, "steps": [], "words": "Other: $7.00"}]), {})
+        self.assertEqual(self.caught(FILES, [check | {"saved": saved, "steps": [], "words": "Other: $7.00", "shown": False}]), {"own": 'The page still shows "Other: $7.00".'})
+
+    def test_nothing_gets_out_of_the_page(self) -> None:
+        class Outside(BaseHTTPRequestHandler):
+            """Plays the office, which has the same address as the page around the locked one."""
+
+            def log_message(self, *args) -> None:
+                pass
+
+            def do_GET(self) -> None:
+                arrived.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+
+            do_POST = do_GET
+
+        arrived = []
+        with ThreadingHTTPServer(("127.0.0.1", 0), Outside) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            ways = """
+                const make = (kind, about) => document.body.append(Object.assign(document.createElement(kind), about));
+                const press = (about) => { make('a', about); document.querySelector('a:last-of-type').click(); };
+                [() => fetch(url('fetch')).catch(() => 0), () => { const ask = new XMLHttpRequest(); ask.open('GET', url('xhr')); ask.send(); }, () => navigator.sendBeacon(url('beacon'), 'x'),
+                 () => make('img', { src: url('image') }), () => make('script', { src: url('script') }), () => make('link', { rel: 'stylesheet', href: url('style') }), () => make('iframe', { src: url('frame') }),
+                 () => new WebSocket(url('socket').replace('http', 'ws')), () => new EventSource(url('events')), () => open(url('window')), () => press({ href: url('new-window'), target: '_blank' }),
+                 () => { top.location = url('top'); }, () => import(url('import')).catch(() => 0), () => new Worker(url('worker')), () => { make('form', { action: url('form'), method: 'post', id: 'out' }); document.getElementById('out').submit(); },
+                 () => make('meta', { httpEquiv: 'refresh', content: '0;url=' + url('refresh') })].forEach((way) => { try { way(); } catch {} });
+                try { parent.document.title = 'Mine'; document.title = parent.document.cookie; } catch { say('The office is out of reach.'); }
+                setTimeout(() => { location.href = url('leave'); }, 20);""".replace("\n                ", "\n")
+            address = f"const url = (way) => 'http://127.0.0.1:{server.server_port}/' + way;"
+            results = run_features(FILES | {"script.js": FILES["script.js"] + address + ways}, checks_for(FORM, TRACKER[:1]))
+            time.sleep(0.3)  # Whatever gets out has arrived by then.
+            server.shutdown()
+        self.assertEqual(arrived, [])
+        self.assertIn("tried to open another address", results[0]["problem"])
+
+
+if __name__ == "__main__":
+    unittest.main()

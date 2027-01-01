@@ -1,7 +1,14 @@
+import contextlib
+import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from . import __main__ as command
+from .client import read_chip
 from .grade import extract_files, grade
-from .report import build_report, build_retry_report
+from .report import build_chip_report, build_report, build_retry_report, is_chip_better
 from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
 
@@ -162,6 +169,46 @@ class Report(unittest.TestCase):
         self.assertIn("| m | 50% | 50% | 1 | 1 | 1 | 9s |", text)
         self.assertIn("4 of 5", text)
         self.assertEqual(build_retry_report([], []), "")
+
+
+class Chip(unittest.TestCase):
+    def rows(self, place, seconds, passed=True, count=20):
+        chip, layers = ("Intel(R) Iris(R) Xe Graphics", "33/33") if place == "chip" else (None, None)
+        return [{"place": place, "task": f"function/{n}", "seconds": seconds, "passed": passed, "tokens_per_second": 60 / seconds, "chip": chip, "layers": layers} for n in range(count)]
+
+    def test_the_log_names_the_chip(self):
+        line = 'time=2027-01-01T05:04:56Z level=INFO source=types.go:32 msg="inference compute" id=0 filter_id="" library={} compute="" name=Vulkan0 description={} libdirs=ollama,vulkan driver=0.0 pci_id=0000:00:02.0 type=iGPU total="7.8 GiB" available="7.0 GiB"\n'
+        log = line.format("Vulkan", '"Intel(R) Iris(R) Xe Graphics"')
+        self.assertEqual(read_chip(log + "load_tensors: offloaded 20/33 layers to GPU\n"), ("Intel(R) Iris(R) Xe Graphics", "20/33"))
+        self.assertEqual(read_chip(log), ("Intel(R) Iris(R) Xe Graphics", None))
+        self.assertEqual(read_chip(line.format("cpu", "cpu")), (None, None))
+
+    def test_the_chip_has_to_be_faster_and_right(self):
+        processor = self.rows("processor", 30, count=5)
+        self.assertTrue(is_chip_better(processor + self.rows("chip", 10)))
+        self.assertFalse(is_chip_better(processor + self.rows("chip", 29)))
+        self.assertFalse(is_chip_better(processor + self.rows("chip", 10, passed=False)))
+        self.assertFalse(is_chip_better(processor))
+
+    def test_a_crash_on_the_chip_does_not_end_the_test(self):
+        asked = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            command, RESULTS=Path(folder), connect=lambda models: ("1", {"new": {}}), models_folder=lambda model: folder,
+            call=lambda path, body=None, timeout=0: {"models": []}, test_chip=mock.Mock(side_effect=ConnectionResetError("gone")),
+            own_ollama=lambda log, **settings: contextlib.nullcontext(asked.append(settings["OLLAMA_IGPU_ENABLE"])),
+            run=lambda models, runs, timeout: Path(folder, "REPORT.md").write_text("done"), run_retries=mock.Mock(),
+        ), contextlib.redirect_stdout(io.StringIO()) as shown:
+            command.test_laptop(["new"], 5, 600)
+        self.assertEqual(asked, ["0"])
+        self.assertIn("Ollama stopped on the graphics chip: gone", shown.getvalue())
+
+    def test_report(self):
+        report = build_chip_report(self.rows("processor", 30, count=5) + self.rows("chip", 10))
+        self.assertIn("| Processor | 5 of 5 | 150s for 5 | 2.0 | none |", report)
+        self.assertIn("| Intel(R) Iris(R) Xe Graphics | 20 of 20 | 50s for 5 | 6.0 | 33/33 |", report)
+        self.assertIn("**the chip**", report)
+        self.assertEqual(build_chip_report([]), "")
+        build_chip_report(self.rows("processor", 30, count=5))
 
 
 if __name__ == "__main__":

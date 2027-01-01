@@ -559,6 +559,18 @@ class Building(EngineCase):
         with self.assertRaises(Refused):
             engine.accept(1)
 
+    def test_every_wrong_answer_is_kept_outside_git(self) -> None:
+        engine = self.ready(answer(BAD), answer(GOOD))
+        engine.work("calc")
+        root = engine.code("calc").root
+        [failure] = [json.loads(line) for line in (root / "failures.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual((failure["title"], failure["model"], failure["try"], failure["files"]), (ADD["title"], engine.model, 1, {}))
+        self.assertEqual((failure["answer"], failure["checks"]), (answer(BAD), engine.task(1)["checks"]))
+        self.assertIn("add", failure["problems"][0])
+        engine.accept(1)
+        self.assertEqual(engine.code("calc").git("ls-files").split(), [".gitignore", "calc.py"])
+        self.assertEqual(engine.code("calc").git("status", "--porcelain"), "")
+
     def test_a_stuck_task_keeps_its_best_version(self) -> None:
         wrong = ADD | {"checks": [*ADD["checks"], {"call": "add(1, 1)", "gives": "3"}]}
         engine = self.ready(answer(BAD), answer(GOOD), answer(BAD), answer(BAD + "\n"), steps=[wrong])
@@ -638,6 +650,8 @@ class Building(EngineCase):
         self.model.replies = [answer(MORE)]
         task = engine.work("calc")
         self.assertEqual((task["state"], task["report"]["asks"], task["tries"], self.model.replies), ("stopped", True, 1, []))
+        [failure] = (engine.code("calc").root / "failures.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(failure)[key] for key in ("asks", "answer")], [True, answer(MORE)])
         self.assertEqual([(row["was"], row["now"]) for row in task["report"]["checks"]], [(None, None), ("add(2, 3) gives 5", "add(2, 3) gives 6"), ("add(0, 0) gives 0", "add(0, 0) gives 1")])
         engine.replace(2)
         task = engine.task(2)

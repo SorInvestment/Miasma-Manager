@@ -25,6 +25,15 @@ test("the player always knows what is next in a project", () => {
   assert.equal(text({ tasks: ["done", "kept", "rejected", "skipped", "undone"].map((state) => task(state)) }), undefined);
 });
 
+test("the page that a project starts from is not work", () => {
+  const start = { ...task("start"), title: "The page it starts from", agent: "manager" };
+  assert.equal(text({ tasks: [start] }), "Ask the Manager for the steps");
+  assert.equal(text({ tasks: [start], draft: { steps: [] } }), "Read the steps");
+  assert.equal(text({ tasks: [start, task("waiting", { title: "Note" })] }), "Start the next step: Note");
+  assert.deepEqual(roadmap(team({ tasks: [start] }).open)[0], ["Make a plan", "Done"]);
+  assert.equal(roadmap(team({ tasks: [start, task("done")] }).open), null);
+});
+
 test("the marker points at the one the player should talk to", () => {
   const who = (project) => now(team(project)).who;
   assert.equal(who({ approved: false }), "manager");

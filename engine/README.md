@@ -1,6 +1,6 @@
 # Engine
 
-The part of the [spec](../SPEC.md) that lets AI agents on your own computer build a small Python project with you. It has no screens of its own. The [3D office](../office/README.md) shows what it does, and a simple terminal script can drive it too.
+The part of the [spec](../SPEC.md) that lets AI agents on your own computer build a small Python program, or an expense tracker with its own page, with you. It has no screens of its own. The [3D office](../office/README.md) shows what it does, and a simple terminal script can drive it too.
 
 ## Try it
 
@@ -18,6 +18,22 @@ python -m engine
 
 Close it whenever you like. Your work is saved, and the same command continues it. Projects are normal folders in `my_office/builds/`. The office uses the same ones, so close it first.
 
+## Can your computer check web pages?
+
+Projects can have a [page of their own](#projects-with-a-page). Their checks use the browser that is already installed, without a window. This shows whether that works on your computer, and if not, why:
+
+```bash
+python -m engine.try_browser
+```
+
+It needs no AI, and nothing leaves your computer. If a browser without a window doesn't work, it tries the same in your normal one.
+
+To see how well the AI does with pages on your computer, let the team add five features to the tracker. It writes down every result, including the failures. Without a graphics card, this takes 10 to 30 minutes:
+
+```bash
+python -m engine.try_features
+```
+
 ## What happens
 
 1. **You describe an idea.** The Manager writes a plan with a goal, features, and checks for "done". Say what to change until you like it. Nothing is built before you approve it.
@@ -33,14 +49,38 @@ Close it whenever you like. Your work is saved, and the same command continues i
 
 If an agent is still stuck after 3 fixes, it stops, keeps its best version, and shows what failed. It also points out checks that failed every time, because the check may be the mistake. You can split the task into smaller ones, remove a check that is wrong or out of date, or leave the task out.
 
+## Projects with a page
+
+If your idea is about keeping track of things, such as expenses, the Manager suggests a page instead of the terminal. You can switch until you approve the plan.
+
+- **It starts from a page that works.** The expense tracker in `starts/tracker/` already adds, deletes, sorts, adds up, and saves. The agents add one feature at a time to its three files: `index.html`, `style.css`, and `script.js`.
+- **The AI picks the check, and plain code does it.** The Manager only says what kind of feature it is. Plain code makes up three entries, uses the page the way a person does, and works out the right result itself. You can pick another kind of check.
+
+  | Kind | What has to happen after the three entries |
+  |---|---|
+  | Adds up | The total is right, also for each choice, such as each category |
+  | Sorts | The entries are in the right order |
+  | Deletes | One is gone, and the others are still there |
+  | Refuses | A wrong value isn't added, and the page says something |
+  | Keeps | Everything looks the same after closing and opening the page |
+  | Asks for something new | The form has the new field, and the page shows what was entered |
+  | Adds a choice | The form offers the new choice, and the list shows it |
+  | Shows words | The page shows them for an empty list, for three entries, or only above a limit |
+
+- **Some checks always run.** The page can't have errors, the checks of earlier steps still have to pass, what you entered before a change has to survive it, and after deleting every entry, none of them and no old total may be left.
+- **Pages are locked in.** They open in a browser that is already on your computer, in a frame that can't reach your files, the internet, or the office. What a page saves is kept in `saved.json` in the project's folder, outside of Git.
+- **You can take it with you.** Saved as one file, the page opens with a double-click and needs nothing else. It starts empty, and it is no longer locked in.
+
+To use the page with your own data, open it in the office. Without Edge, Chrome, or Chromium, pages can't be checked.
+
 ## What it promises
 
 - **The agent's words never count as proof.** The list of changes comes from the code itself, and results come from running the checks. If an agent says it changed something that it didn't, you get a warning.
 - **"Done" means tested.** A change without checks says "Not tested", even after you accept it.
 - **Nothing leaves your computer.** The engine only talks to Ollama at `127.0.0.1`, and ignores any proxy settings.
 - **Nothing disappears by accident.** Small models often send back only the part they worked on. The engine keeps the rest of the file and tells you what the agent left out.
-- **Agents only touch their own project.** They can only name plain Python files, and links to other places are refused.
-- **It is not a sandbox.** After you allow a project to run code, that code runs with your own permissions. It is stopped if it takes too long.
+- **Agents only touch their own project.** They can only name plain Python files, or the three files of a page, and links to other places are refused.
+- **Python programs are not in a sandbox.** After you allow a project to run code, that code runs with your own permissions. It is stopped if it takes too long.
 
 **What it can't promise:** passing checks doesn't mean the program is right, only that it does what the checks ask. In our own test, a to-do list passed every check while marking the wrong task as done. Read the change and try the program.
 
@@ -51,13 +91,23 @@ If an agent is still stuck after 3 fixes, it stops, keeps its best version, and 
 | `core.py` | The task queue, the agent loop, the event log, and your decisions |
 | `manager.py` | Turns an idea into a plan and steps, and checks both with plain code |
 | `agent.py` | What each agent is told, how its reply is read, and what is kept from the old file |
+| `pages.py` | The Manager's part for pages: which ideas become one, and what kind of check fits a feature |
+| `features.py` | Turns a kind of check into steps on the page, and works out the right result |
+| `javascript.py` | Finds the parts of a script, to keep what an agent left out and to compare what it says with what it did |
 | `review.py` | Compares the code before and after, runs the checks, and finds false claims |
 | `runner.py` | Runs the checks in a separate process |
 | `project.py` | File safety, checkpoints, and undo |
+| `page.py` | Starts the installed browser with an empty profile, hands it the pages to check, and collects the results |
+| `page.js` | Runs in that browser. Locks each page into a frame, uses it the way a person does, and reads what it shows |
+| `starts/` | The pages that projects start from |
+| `try_browser.py` | Shows whether that works on your computer |
+| `try_features.py` | Lets the team add five features to the tracker, and writes down how each one went |
 | `ollama.py` | Talks to the model |
 | `__main__.py` | The terminal script |
 
 Agents' answers are saved word for word next to the events, so you can always see what an agent really wrote.
+
+Every wrong answer also goes into `failures.jsonl` in the project's folder, with its task, its checks, the files the agent got, what was wrong, and the model. `asks` marks an answer that changed an earlier step, where you decided which way is right. The file is outside of Git and never leaves your computer. If you showed a mistake on a page, the check in it has what you had entered there.
 
 Everything that happens becomes an event, such as "Builder started task 4", saved in `my_office/engine.db`. A screen can listen to events, but it can't change what they say. The states in them (waiting, working, in review, fixing, needs you) are the only source for what a character does in the office.
 
@@ -66,5 +116,7 @@ Everything that happens becomes an event, such as "Builder started task 4", save
 No AI needed:
 
 ```bash
-python -m unittest engine.test_engine
+python -m unittest engine.test_engine engine.test_page engine.test_features engine.test_javascript engine.test_pages
 ```
+
+The tests for pages need Edge, Chrome, or Chromium. Without one, 48 tests are skipped, two of them in the office.

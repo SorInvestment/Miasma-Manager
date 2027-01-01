@@ -152,6 +152,9 @@ button:disabled { opacity: .5; cursor: default; }
 .checks li { grid-template-columns: 82px 1fr; border-color: var(--line); }
 .checks b { color: #235c2b; } .checks .failed b { color: #9a2d17; }
 .checks pre { padding: 8px 12px; }
+.page iframe { display: block; width: 100%; height: min(560px, 60vh); border: 2px solid var(--line); border-radius: 2px; background: #fff; }
+.page-box .ask p { grid-column: 1 / -1; margin: 0; }
+.pick { display: grid; grid-column: 1 / -1; gap: 8px; }
 .sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 0 16px; margin-top: 14px; }
 .sides figure { display: grid; grid-template-rows: auto 1fr; min-width: 0; margin: 0; }
 .sides figcaption { font-weight: 700; }

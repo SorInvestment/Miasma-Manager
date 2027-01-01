@@ -26,3 +26,7 @@ class Practice(unittest.TestCase):
     def test_comma_inside_quotes(self):
         save("spending.csv", 'date,category,amount\n2026-02-01,"snacks, drinks",6\n')
         self.assertEqual(run("expenses.py", "spending.csv").stdout, "snacks, drinks: 6.00\nTOTAL: 6.00\n")
+
+    def test_no_rows(self):
+        save("spending.csv", "date,category,amount\n")
+        self.assertEqual(run("expenses.py", "spending.csv").stdout, "TOTAL: 0.00\n")

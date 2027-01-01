@@ -11,8 +11,10 @@ from unittest import mock
 from engine import ollama
 from engine.manager import SCREEN
 from engine.ollama import ModelError
+from engine.page import find_browsers
 from engine.project import Refused
 from engine.test_engine import ADD, BAD, GOOD, PLAN, PROGRAM, FakeModel, answer, written_calls, written_screen
+from engine.test_pages import ADDS_NOTE, IDEA, PICKED, STEP
 
 from .team import ANYTIME, IN_TURN, Team, readable
 
@@ -209,6 +211,52 @@ class Flow(TeamCase):
                 team.do(action, {"project": "calc", **body})
         self.assertEqual(team.opened, "calc")
         self.assertTrue(all(callable(getattr(team, name)) for name in ANYTIME + IN_TURN))
+
+
+@unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+class Pages(TeamCase):
+    """A project that runs as a page. The browser is real."""
+
+    def test_a_page_from_idea_to_one_file(self) -> None:
+        team = self.open(PLAN, PLAN, PLAN, STEP, *PICKED, ADDS_NOTE)
+        self.do("new", title="Money", text=IDEA)
+        self.assertTrue(self.project["page"])
+        self.do("switch")
+        self.assertEqual((self.project["page"], "sandbox" in self.project["permission"]), (False, True))
+        self.do("switch")
+        self.assertIn("locked in", self.project["permission"])
+        self.do("approve")
+        self.assertEqual(self.states(), ["start"])
+        self.assertEqual([field["name"] for field in self.project["form"]], ["Amount", "Category", "Date", "Note"])
+        with self.assertRaisesRegex(Refused, "does this already"):
+            self.do("pick", step=1, kind="keep", about={})
+        with self.assertRaisesRegex(Refused, "limit as a number"):
+            self.do("pick", step=1, kind="words", about={"words": "Over", "when": "total", "limit": "a lot"})
+        self.do("build")
+        self.do("allow")
+        self.assertEqual(self.states(), ["start", "needs you"])
+        self.assertFalse(self.do("open_page")["opened"]["keeps"])
+        team.do("save_page", {"project": "money", "saved": {"entries": "[1]"}})
+        self.do("decide", task=2, choice="accept")
+        self.assertEqual(self.do("open_page")["opened"]["saved"], {})
+        team.do("save_page", {"project": "money", "saved": {"entries": "[2]"}})
+        opened = self.do("open_page")["opened"]
+        self.assertEqual((opened["keeps"], opened["saved"], "id=\"note\"" in opened["page"]), (True, {"entries": "[2]"}, True))
+        self.assertIn("id=\"note\"", Path(self.do("export")["file"]).read_text(encoding="utf-8"))
+
+    def test_a_mistake_on_the_page_becomes_a_step_for_the_fixer(self) -> None:
+        self.open(PLAN, STEP, *PICKED, ADDS_NOTE)
+        self.do("new", title="Money", text=IDEA)
+        self.do("approve")
+        self.do("build")
+        self.do("allow")
+        self.do("decide", task=2, choice="accept")
+        with self.assertRaisesRegex(Refused, "fewer steps"):
+            self.do("show_wrong", saved={}, now=0, steps=[{"do": "see", "text": "x"}], words="x", shown=True)
+        asked = len(self.model.asked)
+        self.do("show_wrong", saved={}, now=1_800_000_000_000, steps=[{"do": "reload"}], words="Nothing here yet", shown=True)
+        [step] = self.project["draft"]["steps"]
+        self.assertEqual((step["agent"], len(step["checks"]), len(self.model.asked)), ("fixer", 1, asked))
 
 
 class Background(TeamCase):

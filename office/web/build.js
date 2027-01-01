@@ -1,7 +1,8 @@
 // The Build screen: one project from idea to finished. The AI team does the work, and the player decides.
 import { el, marked, select, typing } from './computer.js';
+import { picker, usePage } from './page-project.js';
 import { state } from './quest.js';
-import { NAMES, STATES, openTask, send, verdict } from './team.js';
+import { NAMES, STATES, begun, openTask, send, verdict } from './team.js';
 
 const $ = (id) => document.getElementById(id);
 export const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
@@ -13,8 +14,8 @@ let shown = ''; // what the screen was drawn from
 let last = ''; // what the player typed last, in case the team could not answer
 let clicked = false;
 
-const project = () => state.team.open;
-const tell = (action, body = {}) => {
+export const project = () => state.team.open;
+export const tell = (action, body = {}) => {
   last = body.text ?? '';
   return send(action, { project: project().name, ...body });
 };
@@ -22,7 +23,7 @@ const tell = (action, body = {}) => {
 /* ---------- small parts ---------- */
 
 /** Do one thing at a time. If it can't be done, say why next to the button that was used. */
-async function run(job, place) {
+export async function run(job, place) {
   if (clicked) return;
   clicked = true;
   place.querySelector('.trouble')?.remove();
@@ -108,6 +109,9 @@ function difference(diff) {
   return box;
 }
 
+/** Who does a step, and in which files. A page always has the same ones. */
+const by = ({ agent, files }) => (project().page ? NAMES[agent] : `${NAMES[agent]}, ${files.join(' and ')}`);
+
 /** What a step is about, with the sample screen or the checks that decide whether it is done. */
 function about(step) {
   const parts = [el('p', step.goal, { className: 'goal' })];
@@ -119,6 +123,9 @@ function about(step) {
   else if (step.checks.length) parts.push(el('p', 'It is done when:'), list(step.checks));
   return parts;
 }
+
+/** The program or the page, to use before deciding. */
+const tryIt = () => (!project().program ? [] : project().page ? usePage() : trying());
 
 /** The real program, to use before deciding. It runs again from the start with everything typed so far, which looks the same as one long run. */
 function trying() {
@@ -159,13 +166,13 @@ function review(task, wrong) {
     if (check.screen && !check.problem) item.append(el('p', 'This is what it showed. It is different every time, so only you can say whether it is right.'));
     // Checks of one screen share the picture, so show it once.
     if (check.screen && !report.checks.slice(i + 1).some((next) => next.screen === check.screen)) item.append(screen(check.screen));
-    if (check.problem && wrong) item.append(row(button(`This check is ${check.earlier ? 'out of date' : 'wrong'}. Remove it`, () => tell('wrong', { task: task.id, check: check.number }), 'plain')));
+    if (check.problem && wrong && !check.always) item.append(row(button(`This check is ${check.earlier ? 'out of date' : 'wrong'}. Remove it`, () => tell('wrong', { task: task.id, check: check.number }), 'plain')));
     return item;
   });
   if (report.still) rows.push(group('li', 'passed', el('b', 'Passed'), el('span', `${report.still} more from earlier steps`)));
   if (rows.length) parts.push(group('ul', 'checks', ...rows));
   if (report.verdict === 'failed' && !report.checks.some((check) => check.problem)) parts.push(...report.problems.map((text) => el('p', text)));
-  if (report.checks.some((check) => check.suspect)) parts.push(el('p', 'Some checks failed every time. Work out the answer yourself, because the check may be the mistake.', { className: 'warning' }));
+  if (report.checks.some((check) => check.suspect)) parts.push(el('p', 'A check failed every time, so the check itself may be wrong. Read it: is that really what you want? If not, remove it.', { className: 'warning' }));
   return { parts, after: changed(report, who) };
 }
 
@@ -198,15 +205,20 @@ function idea() {
   form.prepend(group('label', '', 'Name', title));
   return [
     el('h3', 'What do you want to build?', { tabIndex: -1 }),
-    el('p', 'Describe a small Python program that asks questions and shows answers in a terminal window. The Manager writes a plan, and nobody starts before you approve it.'),
+    el('p', 'Describe a small Python program that asks questions and shows answers in a terminal window, or an expense tracker with its own page. The Manager writes a plan, and nobody starts before you approve it.'),
     form,
   ];
 }
 
 const first = () => [askFor('What should it do?', 'Ask the Manager for a plan', (text) => tell('plan', { text }), '')];
 
+/** Where the project will run. The Manager suggests one, and the player decides. */
+const runs = () => (project().page
+  ? [el('p', 'It runs as a page in your browser. It starts from one that already works:'), list(state.team.already), row(button('Let it run in the terminal instead', () => tell('switch'), 'plain'))]
+  : [el('p', 'It runs in a terminal window, in Python.'), row(button('Make it a page instead', () => tell('switch'), 'plain')), el('p', 'A page starts from an expense tracker that already works, so it suits ideas that are close to that.', { className: 'quiet' })]);
+
 const plan = () => [
-  group('div', 'paper', ...paper(project().plan)),
+  group('div', 'paper', ...paper(project().plan)), el('h4', 'Where it runs'), ...runs(),
   ...(project().problems.length ? [el('p', "This plan can't be used yet.", { className: 'warning' }), list(project().problems)] : []),
   ...(project().problems.length ? [] : [choices(button('Approve the plan', () => tell('approve')))]),
   askFor('What should change?', 'Change the plan', (text) => tell('plan', { text })),
@@ -216,37 +228,38 @@ const planned = () => [
   el('p', 'You approved the plan. Next, the Manager splits it into steps.'),
   choices(button('Ask for the steps', () => tell('steps'))),
   askFor('Or change the plan first', 'Change the plan', (text) => tell('plan', { text })),
+  ...(project().page ? tryIt() : []),
 ];
 
 function steps({ steps: drafted, problems }) {
   const cards = drafted.map((step, i) => {
-    const more = el('details', '');
+    const more = el('details', '', { open: project().page && !step.checks.length });
     more.append(
       el('summary', drafted.length > 1 ? 'Change it or leave it out' : 'Change it'),
-      askFor(step.screen ? 'Correct it yourself. Put what the person types between < and >' : 'Correct it yourself, with one check on each line', 'Save my version', (text) => tell('rewrite', { step: i + 1, text }), '', step.screen || step.checks.join('\n')),
+      project().page ? picker('Pick how to check it', { step: i + 1 }) : askFor(step.screen ? 'Correct it yourself. Put what the person types between < and >' : 'Correct it yourself, with one check on each line', 'Save my version', (text) => tell('rewrite', { step: i + 1, text }), '', step.screen || step.checks.join('\n')),
       askFor('Or say what should change', 'Ask the Manager to change it', (text) => tell('change', { step: i + 1, text })),
     );
     if (drafted.length > 1) more.append(row(careful('Leave this step out', 'Really leave it out?', () => tell('drop', { step: i + 1 }))));
-    return group('section', 'step', el('h4', `${i + 1}. ${step.title}`), el('p', `${NAMES[step.agent]}, ${step.files.join(' and ')}`, { className: 'quiet' }), ...about(step), more);
+    return group('section', 'step', el('h4', `${i + 1}. ${step.title}`), el('p', by(step), { className: 'quiet' }), ...about(step), more);
   });
   return [
-    el('p', 'Read the samples and the checks. The AI worked them out, and it can be wrong. The agents are judged by them.', { className: 'warning' }),
+    el('p', `Read the ${project().page ? 'checks. The AI picked them' : 'samples and the checks. The AI worked them out'}, and it can be wrong. The agents are judged by them.`, { className: 'warning' }),
     ...cards,
-    ...(problems.length ? [el('p', "These steps can't be used yet.", { className: 'warning' }), list(problems)] : []),
+    ...(problems.length ? [el('p', project().page && drafted.some((step) => !step.checks.length) ? 'The Manager found no way to test a step. Pick one yourself in the list above, or let the Manager try again.' : "These steps can't be used yet.", { className: 'warning' }), list(problems)] : []),
     choices(problems.length ? button('Try again', () => tell('steps')) : button('Approve the steps', () => tell('build')), careful('Forget these steps', 'Really forget them?', () => tell('forget'))),
     askFor('Should all of it be different?', 'Ask for new steps', (text) => tell('steps', { text })),
   ];
 }
 
 const permission = () => [
-  el('h4', 'May the team run code on this computer?'),
-  el('p', state.team.permission),
-  el('p', 'The Reviewer has to run the code to test it. You are asked once for each project.'),
+  el('h4', project().page ? 'May the team open its pages on this computer?' : 'May the team run code on this computer?'),
+  el('p', project().permission),
+  el('p', `The Reviewer has to ${project().page ? 'use the page' : 'run the code'} to test it. You are asked once for each project.`),
   choices(button('Allow it for this project', () => tell('allow'))),
 ];
 
 const ready = (task) => [
-  el('h4', `Next: ${task.title}`), el('p', `${NAMES[task.agent]}, ${task.files.join(' and ')}`, { className: 'quiet' }), ...about(task),
+  el('h4', `Next: ${task.title}`), el('p', by(task), { className: 'quiet' }), ...about(task),
   choices(button('Start', () => tell('work')), careful('Skip this step', 'Really skip it?', () => tell('decide', { task: task.id, choice: 'skip' }))),
 ];
 
@@ -275,7 +288,7 @@ function decide(task) {
   const pick = (choice) => () => tell('decide', { task: task.id, choice });
   return [
     el('h4', stuck ? `The ${who} is stuck on: ${task.title}` : `The ${who} finished: ${task.title}`),
-    ...parts, ...(project().program ? trying() : []), ...after,
+    ...parts, ...tryIt(), ...after,
     stuck
       ? choices(button('Let the agent try again', pick('again')), button('Split it into smaller steps', pick('smaller'), 'plain'), careful('Skip this step', 'Really skip it?', pick('skip')))
       : choices(button('Accept', pick('accept')), careful('Throw it away', 'Really throw it away?', pick('reject'))),
@@ -294,7 +307,7 @@ function question(task) {
     el('p', `But something from an earlier step is different now. That can be what you want, or a mistake. If you keep the old way, the ${who} tries again.`),
     ...(report.again ? [el('p', `The ${who} already tried again, and it is still different.`, { className: 'warning' })] : []),
     ...report.sides.map(({ was, now }) => group('div', 'sides', side('Before', was, now), side('Now', now, was))),
-    ...(project().program ? trying() : []), ...changed(report, who),
+    ...tryIt(), ...changed(report, who),
     choices(button('The new way is right', pick('replace')), button('Keep the old way', pick('again')), careful('Skip this step', 'Really skip it?', pick('skip'))),
     askFor('Or keep the old way, and say what to do instead', 'Send it back', (text) => tell('problem', { task: task.id, text })),
   ];
@@ -304,7 +317,7 @@ function question(task) {
 function proof(task) {
   const { why, checks } = task.draft, said = el('p', `You said: ${why}`, { className: 'goal' });
   const forget = button('Never mind', () => tell('forget'), 'plain'), screen = Boolean(task.screen);
-  const own = askFor(screen ? 'Or write it yourself. Put what the person types between < and >' : 'Or write it yourself, with one check on each line', 'Use my check', (text) => tell('prove', { task: task.id, text, screen }), 'plain', task.screen || (checks.length ? checks : task.checks).join('\n'));
+  const own = project().page ? picker('Or pick a check yourself', { task: task.id }) : askFor(screen ? 'Or write it yourself. Put what the person types between < and >' : 'Or write it yourself, with one check on each line', 'Use my check', (text) => tell('prove', { task: task.id, text, screen }), 'plain', task.screen || (checks.length ? checks : task.checks).join('\n'));
   if (!checks.length) {
     return [
       el('h4', 'No check for this'), said, el('p', 'The Manager could not write a check that fails now, so nothing would prove the fix.', { className: 'warning' }),
@@ -319,10 +332,19 @@ function proof(task) {
   ];
 }
 
+/** A page that no longer needs this app, and is no longer locked in by it. */
+function asFile() {
+  const box = row(button('Save as one file', async () => {
+    const { file } = await tell('export');
+    box.replaceChildren(el('p', 'Saved. Open it with a double-click. It works without this app and starts empty. It is no longer locked in then: like any page you open, it could use the internet.'), el('pre', file));
+  }, 'plain'));
+  return box;
+}
+
 const finished = () => [
-  el('p', 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
-  el('pre', `${project().folder}${project().program ? `\npython ${project().program}` : ''}`),
-  ...(project().program ? trying() : []),
+  el('p', project().page ? 'Your page is ready. You can open it here at any time. Its files are in this folder:' : 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
+  el('pre', `${project().folder}${project().program && !project().page ? `\npython ${project().program}` : ''}`),
+  ...tryIt(), ...(project().page ? [asFile()] : []),
   el('h4', 'What is next?'),
   askFor('What do you want to add or fix?', 'Ask the Manager', (text) => tell('steps', { text }), ''),
   ...(project().undo ? [row(careful(`Undo: ${project().undo}`, 'Really undo it?', () => tell('undo')))] : []),
@@ -348,7 +370,7 @@ function view() {
   if (open.draft) return steps(open.draft);
   if (!open.plan) return first();
   if (!open.approved) return plan();
-  return open.tasks.length ? finished() : planned();
+  return begun(open) ? finished() : planned();
 }
 
 /* ---------- drawing ---------- */

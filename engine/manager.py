@@ -22,6 +22,7 @@ SCREEN = "This is how it looks on the screen. What a person types is between < a
 SHORT_PROJECT = 6000  # Letters of code the Manager can read in full. Longer projects are shown as a list of functions.
 BROKEN_VALUE = re.compile(r"""[{}"]|'\s*[\],:)]|[\[(,:]\s*'|^[\[(]\s*-?\d""")
 AGENTS = {"new": "builder", "fix": "fixer", "change": "upgrader"}
+LANGUAGES = {"py": "python", "html": "html", "css": "css", "js": "javascript"}
 
 PLAN_RULES = """You help beginners plan small Python programs that run in the terminal. Do not write any code.
 
@@ -143,7 +144,11 @@ def show(files: dict[str, str]) -> str:
     """The real code if the project is short, or a list of its functions if it is not."""
     if sum(map(len, files.values())) > SHORT_PROJECT:
         return outline(files)
-    return "\n\n".join(f"FILE: {name}\n```python\n{text}```" for name, text in files.items())
+    return "\n\n".join(fenced(name, text) for name, text in files.items())
+
+
+def fenced(name: str, code: str) -> str:
+    return f"FILE: {name}\n```{LANGUAGES[name.rpartition('.')[2]]}\n{code}```"
 
 
 def tidy_calls(calls: list[dict]) -> list[dict]:
@@ -297,6 +302,8 @@ def literal(text: str) -> str:
 
 def check_problem(check: dict) -> str | None:
     """Say why a check can't be used, or None if it is fine."""
+    if "kind" in check:  # Plain code made it.
+        return None
     if "prints" in check:
         if code := next((line for line in check["typed"] if re.fullmatch(r"\w+\(.*\)", line)), None):
             return f"A person never types code such as {code}. Show the words and numbers they type."
@@ -334,7 +341,7 @@ def check_problems(checks: list[dict]) -> list[str]:
     return problems
 
 
-def step_problems(steps: list[dict], checks: bool = True) -> list[str]:
+def step_problems(steps: list[dict], checks: bool = True, page: bool = False) -> list[str]:
     """Check a list of steps with plain code. Every step needs an agent, a goal, and a way to test it."""
     problems = []
     if not 1 <= len(steps) <= MOST_STEPS:
@@ -345,7 +352,7 @@ def step_problems(steps: list[dict], checks: bool = True) -> list[str]:
             problems.append(f"{where} needs a title and a goal.")
         if step["agent"] not in AGENTS.values():
             problems.append(f"{where} has no agent who can do it.")
-        problems += [f"{where}: {problem}" for name in step["files"] if (problem := file_problem(name))]
+        problems += [f"{where}: {problem}" for name in step["files"] if (problem := file_problem(name, page))]
         if not step["files"]:
             problems.append(f"{where} does not say which file to write.")
         if checks:
