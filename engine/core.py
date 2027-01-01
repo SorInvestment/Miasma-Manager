@@ -16,7 +16,7 @@ from pathlib import Path
 from . import ollama
 from . import pages
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .features import can_repeat, describe_feature, empty_check, make_check, one_file, page_problem, read_form, remake, update_check
+from .features import can_repeat, describe_feature, empty_check, is_button, make_check, one_file, page_problem, read_form, remake, update_check
 from .javascript import never_used, never_works
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, safe_name
@@ -507,11 +507,16 @@ class Engine:
         """The first problem, without the picture of the screen."""
         return report["problems"][0].partition("\n\n")[0]
 
+    @staticmethod
+    def checks_of(task: dict) -> list[dict]:
+        goal = f"{task['title']}. {task['goal']}"
+        return [{**check, "step": task["id"]} | ({"button": True} if check.get("kind") == "words" and is_button(check["words"], goal) else {}) for check in task["checks"]]
+
     def review(self, task: dict, before: dict[str, str], after: dict[str, str], explanation: str) -> dict:
         """Compare what the agent said with what it did. Every line comes from the real difference and real test runs."""
-        own = [{**check, "step": task["id"]} for check in task["checks"]]
+        own = self.checks_of(task)
         # Checks from finished work must keep passing.
-        earlier = [{**check, "step": row["id"]} for row in self.finished(task["project"]) for check in row["checks"]]
+        earlier = [check for row in self.finished(task["project"]) for check in self.checks_of(row)]
         # What the player has entered has to survive a change too, and a page without entries has to be empty. These checks are always the last ones, and nobody can remove them.
         always = []
         if task["files"] == PAGE and not page_problem(before):

@@ -188,9 +188,10 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     return Infinity;
   }
 
+  const plain = (text) => words(text).toLowerCase().replace(/[^\p{L}\p{N}$% ]+/gu, '').trim();
   /** Find something by its name. "Add" also finds "Add expense". If several things have it, near says which one is meant. */
   function find(kind, name, near) {
-    const naming = kind === FIELDS ? label : title, nodes = all(kind), plain = (text) => words(text).toLowerCase().replace(/[^\p{L}\p{N}$% ]+/gu, '').trim(), want = plain(name);
+    const naming = kind === FIELDS ? label : title, nodes = all(kind), want = plain(name);
     const ways = [(own) => own === words(name), (own) => plain(own) === want, (own) => plain(own).startsWith(want), (own) => plain(own).includes(want), (own) => plain(own).length > 2 && want.includes(plain(own))];
     const found = ways.slice(0, want ? 5 : 1).map((same) => nodes.filter((node) => same(naming(node)))).find(({ length }) => length);
     if (!found) throw new Error(`There is no ${kind === FIELDS ? 'field' : 'button'} "${name}". The page has: ${[...new Set(nodes.map(naming).filter(Boolean))].slice(0, 12).join(', ') || 'none'}.`);
@@ -332,6 +333,10 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     },
     wait: ({ seconds }) => pass(seconds * 1000),
     see({ text, what }) { if (!has([picture(), ...said].join('\n'), text)) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
+    button({ text }) {
+      const names = all(BUTTONS).map(title);
+      if (!names.some((name) => plain(name).includes(plain(text)))) throw new Error(`There is no button "${text}" that a person can click. The page has these buttons: ${[...new Set(names.filter(Boolean))].slice(0, 12).join(', ') || 'none'}.`);
+    },
     gone({ text, what }) { if (has(picture(), text)) throw new Error(`The page still shows ${what ? `${what}, ` : ''}"${text}".`); },
     order({ texts }) {
       const list = together(texts), now = [...texts].sort((a, b) => where(list, a) - where(list, b));

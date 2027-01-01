@@ -170,7 +170,7 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
     if kind == "field":
         new = check["new"]["name"]
         return [*adds, *({"do": "see", "text": text, "what": f"the {new} of an entry"} for text in dict.fromkeys(entry[new] for entry in entries))]
-    see = {"do": "see", "text": check["words"]}
+    see = {"do": "button" if check.get("button") else "see", "text": check["words"]}
     if check["when"] == "empty":
         return [see, adds[0], see | {"do": "gone"}]
     return [*adds, see] if check["when"] == "entries" else [*adds[:-1], see | {"do": "gone"}, adds[-1], see]
@@ -236,7 +236,7 @@ def describe_feature(check: dict) -> str:
         return f"The empty page must show {check['words']!r}, and no longer after the first entry."
     if check["when"] != "entries":
         return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then, and not before."
-    return f"{add}. The page must show {check['words']!r}."
+    return f"{add}. The page must {'have a button called' if check.get('button') else 'show'} {check['words']!r}."
 
 
 def in_words(check: dict) -> str:
@@ -282,6 +282,12 @@ def read_form(files: dict[str, str]) -> list[dict]:
     if result["problem"]:
         raise Refused(result["problem"])
     return result["form"]
+
+
+def is_button(words: str, goal: str) -> bool:
+    """Whether a step calls these words a button. Then it isn't enough that they stand somewhere on the page."""
+    name = r"\s+".join(map(re.escape, words.split()))
+    return bool(re.search(rf"""\bbuttons?(?:\s+(?:called|named|labell?ed|titled|that\s+says|with\s+the\s+(?:name|words?|text|label)))?[\s:"'“‘]+{name}(?!\w)|(?<!\w){name}["'”’]?\s+button\b""", goal, re.IGNORECASE))
 
 
 def update_check(before: dict[str, str], form: list[dict]) -> dict:

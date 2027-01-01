@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import features
-from .features import added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
+from .features import added_up, describe_feature, in_order, is_button, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
 from .page import find_browsers, use_anywhere
 from .project import Refused
 
@@ -167,6 +167,17 @@ class OneFile(unittest.TestCase):
             self.assertEqual([result["problem"] for result in run_features(files, checks_for(FORM, TRACKER[:1]))], [page_problem(files)])
 
 
+class Buttons(unittest.TestCase):
+    def test_a_step_can_call_its_words_a_button(self) -> None:
+        for goal in ("A button called Undo brings it back.", "Add an Undo button.", 'Each row has a button with the text "undo".', "The “Undo” button is always there."):
+            self.assertTrue(is_button("Undo", goal), goal)
+
+    def test_words_near_a_button_are_not_its_name(self) -> None:
+        for goal in ("When the button is clicked, the page shows Undo.", "After a click on the button, it says Undo", "A button called Undo all brings everything back, and Undone stays.", "Show Undo."):
+            self.assertFalse(is_button("Und", goal), goal)
+        self.assertFalse(is_button("Hello", "When the button is clicked, the page shows Hello."))
+
+
 @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
 class RealPages(unittest.TestCase):
     def caught(self, files: dict, checks: list[dict] | None = None) -> dict[str, str]:
@@ -274,6 +285,15 @@ class RealPages(unittest.TestCase):
         # A real answer. It puts a button on the page that was never found.
         files = FILES | {"script.js": FILES["script.js"] + "find('form').append(find('button'), 'Clear done');\n"}
         self.assertIn('The page shows "null".', self.caught(files, checks_for(FORM, [("words", {"words": "Clear done", "when": "entries"})]))["words"])
+
+    def test_words_are_not_a_button(self) -> None:
+        # Two real answers only wrote the name of the button into the message under the form.
+        [check] = checks_for(FORM, [("words", {"words": "Start over", "when": "entries"})])
+        written = FILES | {"index.html": FILES["index.html"].replace("<h2>Totals</h2>", "<h2>Start over</h2>")}
+        self.assertEqual(self.caught(written, [check]), {})
+        self.assertIn('There is no button "Start over" that a person can click. The page has these buttons: Add, Delete.', self.caught(written, [check | {"button": True}])["words"])
+        for button in ("<button>Start over!</button>", '<input type="button" value="Start over">', '<a href="#">Start over</a>'):
+            self.assertEqual(self.caught(FILES | {"index.html": FILES["index.html"].replace("<h2>Totals</h2>", button)}, [check | {"button": True}]), {}, button)
 
     def test_it_adds_a_choice(self) -> None:
         [check] = checks_for(FORM, [("choice", {"field": "Category", "choice": "Games"})])

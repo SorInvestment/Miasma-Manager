@@ -511,7 +511,7 @@ On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 
 
 ### Build 2: Second model and one-function edits
 
-**Order:** the ten changes first, because nothing else can be judged without them. Then best of 3, then the second model. One-function edits come last, and only if there is still room: build 1 already asks for only the functions that change.
+**Order:** the ten changes first, because nothing else can be judged without them. Then best of 3, then the second model. One-function edits were planned as the last step, but are skipped: build 1 already asks for only the functions that change, and no failure came from sending too much. The last step is a check for buttons instead.
 
 **Goal:** more changes to web pages that are right, and fewer wrong ones that are marked as done. When this was planned, 91% of the benchmark's coding answers passed with up to 3 fixes. Better practice tests alone made it 95%. If project steps did equally well, 77% of projects with 5 steps would get through without a stuck one. Changes to web pages don't: of the first 30 tries, 18 were right, 7 were wrong but marked as done, and 5 got stuck. So that is where this build is measured.
 
@@ -547,6 +547,8 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 | With all five of them | 18 | 5 | 7 | 123 s |
 | With the three that stayed | 17 | 5 | 8 | 123 s |
 | The same, with best of 3 | 19 | 3 | 8 | 169 s |
+| Then `qwen2.5-coder:7b` | 23 | 5 | 2 | 174 s |
+| Then `nemotron-3.5-bolt:e2b` | 22 | 5 | 3 | 174 s |
 
 One more right answer out of 30 is too little to call a gain. So only the three fixes that catch a wrong page stay: a constant that gets a new value, a total that is missing for a second choice, and "null" on the page. The first one also explains the extra right answer. Two others changed no result and were taken out again: a longer explanation when a value hides a function of the same name, and another rule for when a reply replaces the whole script.
 
@@ -556,6 +558,10 @@ The fresh set has now decided which fixes stay, whether best of 3 stays, and whe
 
 Tries that a change can't affect were not run again: with best of 3, a step whose first answer passes goes exactly the same way.
 
+The second model stays in the code, but turned off. Both candidates got more steps right, and both also marked more wrong ones as done. Nobody notices those, while a stuck step says so. In two of those four, the step asked for a button, and the model only wrote the button's name into a message.
+
+**Check for buttons:** when a step calls something a button, such as "a button called Undo", and its check looks for those words, the page needs a real button with that name. It is scored on a third set of ten changes, written before the check and before anything was measured with it. Best of 3 runs there with and without the check, and then `qwen2.5-coder:7b` gets one more chance.
+
 **Memory:** while a model is loaded, Ollama keeps the state of earlier questions, up to 8 GB. After 30 questions, `qwen3.5:4b` needed 12 GB instead of 3, and the development computer ran out of memory when the second model was loaded. So the app unloads a model after 10 questions, and always before it loads another one.
 
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
@@ -564,11 +570,12 @@ Tries that a change can't affect were not run again: with best of 3, a step whos
 
 - [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
 - [ ] The report card shows a rating for browser projects from those results
-- [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
+- [x] One-function edits pass more often there than whole files. Otherwise, they are not used. They are skipped, because there was no failure that they would have fixed
+- [ ] The check for buttons gets more right or fewer wrong ones marked as done on the third set
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
 - [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
-- [ ] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
+- [x] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
 - [ ] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off
 - [ ] Without the second model, everything works as before
 

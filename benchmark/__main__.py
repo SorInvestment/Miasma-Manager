@@ -179,7 +179,7 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
 
 def way(drafts: int = 3, second: str | None = None) -> str:
     """How the engine gets to an answer. Results of different ways are never mixed."""
-    return "sharper checks, " + "best of 3, then " * (drafts > 1) + "up to 3 fixes" + (f", then {second}" if second else "")
+    return "checks for real buttons, " + "best of 3, then " * (drafts > 1) + "up to 3 fixes" + (f", then {second}" if second else "")
 
 
 def run_pages(name: str, models: list[str], runs: int, drafts: int, second: str | None) -> None:
