@@ -498,7 +498,6 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (!button) throw new Error(`There is no button to delete "${text}".`);
       button.click();
     },
-    wait: ({ seconds }) => pass(seconds * 1000),
     /** Like type, but the field has to have this name. */
     enter({ into, text }) {
       const field = find(FIELDS, into);
