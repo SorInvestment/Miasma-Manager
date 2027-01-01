@@ -2,7 +2,7 @@
 
 Measured on a 16 GB laptop with no GPU, running Ollama 0.40.26 on Windows, in December 2026. Each model answered 20 tasks 5 times. Unless it says otherwise, a score is one attempt with no error feedback.
 
-**Decision: continue to phase 2 with `qwen3.5:4b` as the default model.** With up to 3 fixes, which is how the app works, 76 of its 80 coding answers pass. At the first try, 63 do. Counting the planning tasks too, 83 of 100 pass at the first try, and the spec asks for at least 60.
+**Decision: continue to phase 2 with `qwen3.5:4b` as the default model.** With up to 3 fixes, which is how the app works, 75 of its 80 coding answers passed in the last run, and 76 in the one before. At the first try, 63 do. Counting the planning tasks too, 83 of 100 pass at the first try, and the spec asks for at least 60.
 
 | Model | All tasks | Coding only | Typical answer | Tasks passed all 5 times |
 |---|---|---|---|---|
@@ -21,7 +21,16 @@ Measured on the same laptop, with more cases in the practice tests and one newer
 | **`qwen3.5:4b`** | 63 of 80 (79%) | **76 of 80 (95%)** | 0 | 83 of 100 | 3.1 GB |
 | `nemotron-3.5-bolt:e2b` | 68 of 80 (85%) | 71 of 80 (89%) | 2 | 87 of 100 | 4.2 GB |
 
-- **The practice tests made the difference.** With the older ones, `qwen3.5:4b` got to 73 of 80, and 3 wrong answers were marked as done. All 3 were `low_stock`, where the case with an empty list was missing. Its 4 remaining failures are all `format_duration`, and the practice tests catch them.
+The test with fixes ran once more for `qwen3.5:4b` at the end of build 2, on the same laptop with nothing else running:
+
+| Run | First try | Up to 3 fixes | Fixed | Right answers broken | Wrongly marked done | Median extra time | Still wrong |
+|---|---|---|---|---|---|---|---|
+| The one above | 63 of 80 | 76 of 80 (95%) | 13 | 0 | 0 | not noted | `format_duration` 4 times |
+| At the end of build 2 | 63 of 80 | **75 of 80 (94%)** | 12 | 0 | 0 | 74 s | `format_duration` 4 times, `word_count` once |
+
+By type, the last run got 80% of the functions right, 100% of the bug fixes, 95% of the small scripts, and 100% of the edits across two files. The goal was 76, so it was missed by one. The errors shown to the model say how many seconds the tests took, so the question is a little different in every run. That probably explains the one answer, but it isn't proven.
+
+- **The practice tests made the difference.** With the older ones, `qwen3.5:4b` got to 73 of 80, and 3 wrong answers were marked as done. All 3 were `low_stock`, where the case with an empty list was missing. All 4 `format_duration` failures are caught by the practice tests.
 - **The newer model is better at the first try, but worse at fixing.** Both leads rest on 2 or 3 tasks, and 5 runs of one task are not 5 independent results.
 - **Both wrongly marked answers** were `guessing_game` with two wrong inputs in a row. The practice tests have that case now, so the next run is not fully comparable.
 - **The graphics chip didn't help.** On an Intel Iris Xe, the same 5 tasks took 110 seconds at 11.1 tokens per second, and 102 seconds at 11.6 on the processor. Both got 4 of 5 right. The app stays on the processor.

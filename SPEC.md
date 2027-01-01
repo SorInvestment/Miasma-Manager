@@ -383,7 +383,7 @@ Section 14 names the three biggest risks of the next builds.
 
 ## 14. The next four builds
 
-Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 has begun. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 is finished too, except for one check that was missed by one answer and moved to build 4. Build 3 has begun. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -618,7 +618,7 @@ On the laptop, the peak was 5.5 GB, so unloading after 10 questions stays. Above
 - **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 19 right and 5 wrongly marked done with it, 20 and 5 without it. So it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
-- [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
+- **Missed by one, and moved to build 4, still open:** in the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaced the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left were all one task, `format_duration`. Fixing that one would be tuning to the benchmark. The last run on the target laptop got 75, and no right answer was broken. The question isn't the same each time, because the errors shown to the model say how many seconds the tests took. That probably explains the one answer more or less, but it isn't proven. So the 76 before was partly luck. This benchmark also has its own loop for fixes, so it never showed whether build 2 kept the coding steps of the app working
 - [x] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
 - [x] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off. It isn't: 88 s with it and 89 s without, for a typical step
 - [x] Without the second model, everything works as before. It is off, and a step that gets stuck stops where it did
@@ -649,13 +649,30 @@ A starting point is a small working project with its own checks and its own kind
 
 **What changes:** a new folder `engine/starts/` with one folder for each starting point, the checker in `engine/page.js`, and the Manager, which suggests one.
 
+**First of all: fewer wrong pages marked as done**
+
+Build 2 left 5 of 10 changes wrong but marked as done on the target laptop. The cause was the same in most of them: for a line such as "This month: $40.00", "Most: Rent", or "Next: Bread", the app only looked for the words, never for the value beside them. Three things changed:
+
+- **A new kind of check: "It works out something from the entries".** The app adds its own entries and works out the right value: a count, a sum, an average, the highest or lowest, the largest group, or the earliest or latest date, for all entries, this month, today, or one choice. Then it looks for that value beside the words, and looks again after one entry is deleted.
+- **A button has to keep doing its work.** A filter still has to filter after another entry is added. A button that changes ticked entries gets one ticked entry first, and one that must not add anything twice is checked for that.
+- **An empty list has to look like the first day.** After everything is deleted, no number or name that came from an entry may be left.
+
+To see whether the checks refuse right pages, they ran on all 78 pages that the app had ever marked as done in the benchmark. Each change got the kind of check that fits it best today:
+
+| Pages marked as done | How many | Refused now |
+|---|---|---|
+| Wrong | 19 | 18 |
+| Right | 59 | 0 |
+
+The one that is still accepted says "Added" when it shouldn't. This is the best case, for two reasons: these pages led to the checks, and in the app the Manager has to pick the kind. The fourth set led to some of them too. So the fifth set, written before anything was measured with it, is the fair one.
+
 **Done when**
 
-- [ ] Each starting point passes its own checks, and they catch 5 planted mistakes
+- [x] Each starting point passes its own checks, and they catch 5 planted mistakes
 - [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work
-- [ ] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one
-- [ ] All three work without an internet connection
-- [ ] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch
+- [x] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one. The layouts follow common exports of banks in the United States, with made-up payments only
+- [x] All three work without an internet connection. They are single pages without any outside address, and the locked frame would block one
+- [x] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch. It gets 9 right, and the ideas were written before its rules were tried on them
 
 **Left out:** live prices, bank connections, publishing a website, and 3D games.
 
@@ -696,6 +713,7 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 - [ ] After a night, the real project is unchanged until the player accepts a step
 - [ ] Rejecting a step removes the ones that need it, and the checks of the rest still pass
 - [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
+- [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says
 
 **Left out:** several agents at the same time, and work that starts by itself.
 
