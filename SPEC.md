@@ -666,6 +666,23 @@ To see whether the checks refuse right pages, they ran on all 78 pages that the 
 
 The one that is still accepted says "Added" when it shouldn't. This is the best case, for two reasons: these pages led to the checks, and in the app the Manager has to pick the kind. The fourth set led to some of them too. So the fifth set, written before anything was measured with it, is the fair one.
 
+**Then: the Manager has to pick the right check**
+
+The best check doesn't help if the Manager picks another one. On the target laptop, two of the first three requests for the bank file failed because of that. One check had a bracket as its limit instead of $500. The other one looked for bars of the money that came in, while the person had asked for what went out, so no right page could pass it. Three things changed:
+
+- **The Manager reads what it can choose from.** Before, its answer was only bent into one of the allowed ones, and it never saw the others.
+- **What the wish says itself counts more than the answer:** a limit such as $500, a button or a field that is named, "today", "the biggest".
+- **A click is sorting, copying, or deleting everything only if the wish says so.** Otherwise the check only looks whether the click changes something.
+
+This is how often the real model picked the check that fits, for wishes whose right answer was written down first:
+
+| Wishes | Before | Now |
+|---|---|---|
+| 49 from the five sets, which led to these rules | 20 | 39 |
+| 20 new ones, written before the last rule | 8 | 15 |
+
+One in four is still wrong. The player sees the check for every step before the work starts, and can pick another one.
+
 **Done when**
 
 - [x] Each starting point passes its own checks, and they catch 5 planted mistakes
