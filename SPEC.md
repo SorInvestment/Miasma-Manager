@@ -606,13 +606,13 @@ The laptop run reports the peak for every step. If it goes above 8 GB there, the
 - [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
 - [x] The report card shows a rating for browser projects from those results. It is Shaky, and measured on the development computer until the laptop run replaces it
 - [x] One-function edits pass more often there than whole files. Otherwise, they are not used. They are skipped, because there was no failure that they would have fixed
-- [ ] The check for buttons gets more right or fewer wrong ones marked as done on the third set. **Missed:** it did neither, so it was taken out
+- **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 19 right and 5 wrongly marked done with it, 20 and 5 without it. So it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
 - [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
 - [x] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
 - [ ] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off
-- [ ] Without the second model, everything works as before
+- [x] Without the second model, everything works as before. It is off, and a step that gets stuck stops where it did
 
 **Known limit:** the app has no check for how something looks, such as crossing out tasks that are done. Such a step is marked "Not tested".
 
