@@ -454,7 +454,73 @@ REQUESTS = [
         [[BEGIN, {"do": "wait", "seconds": 0.5}, {"do": "drawn", "part": "wall"}, {"do": "turned", "part": "ball", "at": "wall", "seconds": 60}, press("Restart"), *see("0 : 0")]],
     ),
 ]
-SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH, "fifth": FIFTH, "starts": REQUESTS}
+
+# ---------- five more for each, written before the engine was changed because of the first ones ----------
+
+MORE_REQUESTS = [
+    Change(
+        "bank-coffee", "bank", "Add up the treats", "Payments with the word Coffee in them belong to Treats. The page shows the word Treats and how much went out for all of them together.", None,
+        [[load(*NOVEMBER, "11/21/2025,Corner Coffee,-4.50", "12/02/2025,COFFEE TO GO,-3.25"), *see("Treats"), {"do": "see", "text": "$7.75", "other": "-$7.75", "what": "what went out for Treats"}, RELOAD, {"do": "see", "text": "$7.75", "other": "-$7.75", "what": "what went out for Treats"}, load(*NOVEMBER), *gone("7.75"), *see("$1,664.70", "$435.30")]],
+    ),
+    Change(
+        "bank-sort", "bank", "Sort by what it cost", "A button called Biggest first puts the payments in order, so that the one that cost the most stands at the top. Until someone clicks on it, the newest one stays at the top.", None,
+        [[load("11/03/2025,Salary,2100.00", "11/05/2025,House,-400.10", "11/20/2025,Green Market,-35.20", "12/12/2025,Night Market,-150.30"), {"do": "order", "texts": ["Night Market", "Green Market", "House"]}, press("Biggest first"), {"do": "order", "texts": ["House", "Night Market", "Green Market"]}, *see("Salary", "$435.30", "$1,664.70")]],
+    ),
+    Change(
+        "bank-average", "bank", "Show an average month", "The page shows how much goes out in an average month, such as Average month: $460.00", None,
+        [[*gone("NaN"), load(*NOVEMBER, *DECEMBER), *see("Average month: $492.85"), RELOAD, *see("Average month: $492.85", "$1,664.70"), load(*NOVEMBER), *see("Average month: $435.30")]],
+    ),
+    Change(
+        "bank-expensive", "bank", "Mark expensive months", "A month says Expensive if over $1,000 went out in it.", None,
+        [[load(*NOVEMBER, *DECEMBER), *gone("Expensive"), load(*NOVEMBER, "12/05/2025,House,-1000.00"), *gone("Expensive"), load(*NOVEMBER, "12/05/2025,House,-1000.01"), *see("Expensive"), RELOAD, *see("Expensive", "$1,664.70")]],
+    ),
+    Change(
+        "bank-forget", "bank", "Remove all payments", "A button called Forget everything removes all payments. They are also gone when the page is opened again.", None,
+        [[load(*NOVEMBER, *DECEMBER), press("Forget everything"), *gone("Salary", "Green Market", "$1,664.70"), RELOAD, *gone("Salary", "Green Market", "$1,664.70"), load(*NOVEMBER), *see("Salary", "$1,664.70"), RELOAD, *see("Salary")]],
+    ),
+    Change(
+        "website-way", "website", "Say how to find me", "There is a new part with the title How to find me, and the menu leads to it. It says: Take bus 12 to Mill Street.", None,
+        [[{"do": "part", "name": "How to find me", "texts": ["Take bus 12 to Mill Street"]}, {"do": "part", "name": "Contact", "texts": ["555-0100"]}, *SITE_STAYS]],
+    ),
+    Change(
+        "website-costs", "website", "Say what it costs", "The part What I offer shows what each thing costs: Bread $4, Cake $25, and Cookies $9. They replace the first thing and the second thing.", None,
+        [[{"do": "pairs", "pairs": [["Bread", "$4"], ["Cake", "$25"], ["Cookies", "$9"]]}, {"do": "part", "name": "What I offer", "texts": ["Bread", "$25", "Cookies"]}, *gone("The first thing", "The second thing"), *SITE_STAYS]],
+    ),
+    Change(
+        "website-photos", "website", "Add two pictures", "The About part shows two more pictures: Me at work, and My dog.", None,
+        [[{"do": "pictures", "names": ["A picture of my place", "Me at work", "My dog"]}, {"do": "part", "name": "About", "texts": ["Welcome!"]}, *SITE_STAYS]],
+    ),
+    Change(
+        "website-more", "website", "Tell more after a click", "In the About part, there is a button that says Read more. After a click on it, the page also shows: I started in 2009.", None,
+        [[*gone("I started in 2009"), press("Read more"), *see("I started in 2009", "Welcome!"), *SITE_STAYS]],
+    ),
+    Change(
+        "website-closed", "website", "Say that I am away", "Right below the title at the top, the page says: Closed until January 12.", None,
+        [[*see("My website", "Closed until January 12", "Welcome!"), *SITE_STAYS]],
+    ),
+    Change(
+        "game-space", "game", "Pause with the space bar", "The space bar stops the game. Pressed once more, the game goes on from there.", None,
+        [[BEGIN, {"do": "wait", "seconds": 0.3}, {"do": "hold", "key": " ", "seconds": 0.05}, {"do": "mark"}, {"do": "wait", "seconds": 0.5}, moved("ball", "still", "After the space bar"), {"do": "hold", "key": " ", "seconds": 0.05}, {"do": "mark"}, {"do": "wait", "seconds": 0.3}, moved("ball", "any", "After the space bar was pressed once more"), press("Stop"), {"do": "mark"}, {"do": "wait", "seconds": 0.5}, moved("ball", "still", "After Stop")]],
+    ),
+    Change(
+        "game-time", "game", "Play for 30 seconds", "After 30 seconds, the game stops, and the page shows: Time is up", None,
+        [[*gone("Time is up"), BEGIN, {"do": "wait", "seconds": 24}, *gone("Time is up"), {"do": "until", "text": "Time is up", "seconds": 12}, {"do": "mark"}, {"do": "wait", "seconds": 0.5}, moved("ball", "still", "After the time is up"), press("Restart"), *see("0 : 0"), *gone("Time is up"), BEGIN, {"do": "wait", "seconds": 20}, *gone("Time is up")]],
+    ),
+    Change(
+        "game-point", "game", "Make a sound for a point", "There is a short beep when a player gets a point.", None,
+        [[BEGIN, {"do": "until", "text": "1 : 0", "seconds": 20}, {"do": "heard", "why": "When a player gets a point"}, press("Restart"), *see("0 : 0")]],
+    ),
+    Change(
+        "game-second", "game", "Add a second ball", "There is a second ball, called ball 2. It moves and bounces like the first one.", None,
+        [[BEGIN, {"do": "wait", "seconds": 0.2}, {"do": "drawn", "part": "ball 2"}, {"do": "mark"}, {"do": "wait", "seconds": 0.3}, moved("ball 2", "any", "After Start"), moved("ball", "any", "After Start"), press("Stop"), {"do": "mark"}, {"do": "wait", "seconds": 0.5}, moved("ball 2", "still", "After Stop"), press("Restart"), *see("0 : 0")]],
+    ),
+    Change(
+        "game-names", "game", "Show the names of the players", "The names stand next to the score, such as Ana 0 : 0 Ben", None,
+        [[*see("Ana", "Ben", "0 : 0"), BEGIN, {"do": "until", "text": "1 : 0", "seconds": 20}, *see("Ana", "Ben"), press("Restart"), *see("Ana", "Ben", "0 : 0")]],
+    ),
+]
+
+SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH, "fifth": FIFTH, "starts": REQUESTS, "starts2": MORE_REQUESTS}
 NEWEST = "fifth"  # An engine that is tuned to the answers of a set gets scores there that are too good.
 
 

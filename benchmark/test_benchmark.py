@@ -301,6 +301,8 @@ class Pages(unittest.TestCase):
             ("bank-group", "/market/i", "/green/i", "what went out for Food"),
             ("bank-over", "> 50000", ">= 50000", "still shows"), ("bank-loan", "find('loan').value) * 100", "find('loan').value)", "$443.21"), ("bank-find", "payment.text.toLowerCase()", "payment.text", "Green Market"),
             ("game-computer", "gap)));", "-gap)));", "never hits"), ("game-winner", "  stop();\n", "", "3 : 2"), ("game-faster", "* 1.05", "* 1", "has to be faster"), ("game-wall", "hit(ball.right > 0 ? -1 : 1)", "say('Wall')", "never hits"),
+            ("bank-coffee", "/coffee/i", "/Coffee/", "what went out for Treats"), ("bank-sort", "a.cents - b.cents", "b.cents - a.cents", "The order is"), ("bank-average", "went / months", "went / 2", "Average month: $435.30"), ("bank-expensive", "> 100000", ">= 100000", "still shows"),
+            ("bank-forget", "value = '';\n  save();", "value = '';\n  show();", "still shows"), ("game-space", "running = !running", "running = false", "once more"), ("game-time", "30 * 60", "20 * 60", "still shows"), ("game-second", "  if (!running) return;\n", "", "After Stop"), ("game-names", " Ben`", "`", "Ben"),
         ):
             with self.subTest(name):
                 files = changes[name].solution
