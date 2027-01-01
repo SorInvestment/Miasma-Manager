@@ -39,15 +39,16 @@ class RealBrowser(unittest.TestCase):
             parent.postMessage({ ...fake, secret }, '*');
             fetch(document.baseURI + 'result', { method: 'POST', mode: 'no-cors', body: JSON.stringify(fake) }).catch(() => 0);
         </script>""", {"do": "see", "text": "Total: 5"})
-        self.assertEqual(result, {"problem": 'The page doesn\'t show "Total: 5".', "screen": "Hi", "errors": []})
+        self.assertEqual([result["problem"], result["screen"]], ['The page doesn\'t show "Total: 5".', "Hi"])
+        self.assertRegex(result["errors"][0], "tried to load http://127.0.0.1:.+/result")
 
     def test_errors_on_the_page_are_told(self) -> None:
         result = self.use("<button onclick='add()'>Add</button><script>Promise.reject(new Error('no food'))</script>", {"do": "click", "on": "add"})
-        self.assertEqual(result["errors"], ["no food", "Uncaught ReferenceError: add is not defined"])
+        self.assertEqual(result["errors"], ["The page has an error: no food", "The page has an error: Uncaught ReferenceError: add is not defined (line 1)"])
 
     def test_a_missing_button_is_named_along_with_the_ones_that_are_there(self) -> None:
         result = self.use("<button>Save</button><button hidden>Add</button><button>Clear all</button>", {"do": "click", "on": "Add"})
-        self.assertEqual(result["problem"], '"Add" is not on the page. It has: Save, Clear all.')
+        self.assertEqual(result["problem"], 'There is no button "Add". The page has: Save, Clear all.')
 
     def test_time_only_passes_while_a_step_waits(self) -> None:
         result = self.use("""<p></p><script>

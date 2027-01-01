@@ -5,6 +5,7 @@ import os
 import queue
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 
-from .review import stop
+from .project import Refused
 
 SCRIPT = Path(__file__).with_name("page.js")
 LIMIT = 8
@@ -111,6 +112,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
 
 
+def stop(process: subprocess.Popen) -> None:
+    """Stop the program and anything it started."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+    else:
+        with contextlib.suppress(ProcessLookupError):  # It may have ended by itself.
+            os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
 @contextlib.contextmanager
 def without_window(browser: str, address: str) -> Iterator[tuple[subprocess.Popen, Path]]:
     """Start a browser with an empty profile of its own, and remove both afterwards."""
@@ -149,18 +160,37 @@ def wait_for(results: queue.Queue, count: int, limit: float, process: subprocess
 
 def use_pages(uses: list[dict], browser: str | None, limit: float = LIMIT) -> Iterator[dict]:
     """Do the steps of every use on its page, and give each result as soon as it is there. Without a browser, this happens in a normal window of the player's own."""
-    results, secret = queue.Queue(), secrets.token_urlsafe(16)
-    with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, secret=secret, work={"uses": uses, "limit": limit}, results=results)) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        address = f"http://127.0.0.1:{server.server_port}/{secret}/"
-        try:
-            if browser:
-                with without_window(browser, address) as (process, log):
-                    yield from wait_for(results, len(uses), limit, process, log)
-            else:
+    done = 0
+    while done < len(uses):
+        results, secret = queue.Queue(), secrets.token_urlsafe(16)
+        with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, secret=secret, work={"uses": uses[done:], "limit": limit}, results=results)) as server:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            address = f"http://127.0.0.1:{server.server_port}/{secret}/"
+            if not browser:
                 webbrowser.open(address)
-                yield from wait_for(results, len(uses), limit)
-        except OSError as error:
-            raise NoAnswer(f"It could not be started: {error}") from error
-        finally:
-            server.shutdown()
+            try:
+                with without_window(browser, address) if browser else contextlib.nullcontext((None, None)) as started:
+                    for result in wait_for(results, len(uses) - done, limit, *started):
+                        done += 1
+                        yield result
+                        if result.get("stopped"):  # Its program can still be busy and hold up the next page, so that one gets a new browser.
+                            break
+            except OSError as error:
+                raise NoAnswer(f"It could not be started: {error}") from error
+            finally:
+                server.shutdown()
+
+
+works = []  # The browser that did it last time.
+
+
+def use_anywhere(uses: list[dict], limit: float = LIMIT) -> Iterator[dict]:
+    """Use pages in the first browser that can do it. If none can without a window, a normal window opens."""
+    done = 0
+    for browser in sorted([*find_browsers(), None], key=lambda browser: browser not in works):
+        with contextlib.suppress(NoAnswer):
+            for result in use_pages(uses[done:], browser, limit):
+                works[:], done = [browser], done + 1
+                yield result
+            return
+    raise Refused("No browser on this computer could try out the page. This shows why: python -m engine.try_browser")

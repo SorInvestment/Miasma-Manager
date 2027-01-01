@@ -1,17 +1,16 @@
 """Plain code that decides what really changed and whether it works. No AI is involved."""
 import ast
 import builtins
-import contextlib
 import difflib
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
+from .page import stop
 from .runner import NOTHING_LEFT
 
 RUNNER = Path(__file__).with_name("runner.py")
@@ -70,16 +69,6 @@ def put_into_words(failed: list[dict]) -> list[str]:
             text += f"\n\nThis is what the screen showed. What was typed is between < and >.\n{screen}"
         words.append(f"This worked before and is broken now. {text}" if earlier else text)
     return words
-
-
-def stop(process: subprocess.Popen) -> None:
-    """Stop the program and anything it started."""
-    if sys.platform == "win32":
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-    else:
-        with contextlib.suppress(ProcessLookupError):  # It may have ended by itself.
-            os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
 
 
 def run_checks(files: dict[str, str], checks: list[dict]) -> list[dict]:
