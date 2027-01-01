@@ -172,7 +172,7 @@ function review(task, wrong) {
   if (report.still) rows.push(group('li', 'passed', el('b', 'Passed'), el('span', `${report.still} more from earlier steps`)));
   if (rows.length) parts.push(group('ul', 'checks', ...rows));
   if (report.verdict === 'failed' && !report.checks.some((check) => check.problem)) parts.push(...report.problems.map((text) => el('p', text)));
-  if (report.checks.some((check) => check.suspect)) parts.push(el('p', 'Some checks failed every time. Work out the answer yourself, because the check may be the mistake.', { className: 'warning' }));
+  if (report.checks.some((check) => check.suspect)) parts.push(el('p', 'A check failed every time, so the check itself may be wrong. Read it: is that really what you want? If not, remove it.', { className: 'warning' }));
   return { parts, after: changed(report, who) };
 }
 
@@ -233,7 +233,7 @@ const planned = () => [
 
 function steps({ steps: drafted, problems }) {
   const cards = drafted.map((step, i) => {
-    const more = el('details', '');
+    const more = el('details', '', { open: project().page && !step.checks.length });
     more.append(
       el('summary', drafted.length > 1 ? 'Change it or leave it out' : 'Change it'),
       project().page ? picker('Pick how to check it', { step: i + 1 }) : askFor(step.screen ? 'Correct it yourself. Put what the person types between < and >' : 'Correct it yourself, with one check on each line', 'Save my version', (text) => tell('rewrite', { step: i + 1, text }), '', step.screen || step.checks.join('\n')),
@@ -245,7 +245,7 @@ function steps({ steps: drafted, problems }) {
   return [
     el('p', `Read the ${project().page ? 'checks. The AI picked them' : 'samples and the checks. The AI worked them out'}, and it can be wrong. The agents are judged by them.`, { className: 'warning' }),
     ...cards,
-    ...(problems.length ? [el('p', "These steps can't be used yet.", { className: 'warning' }), list(problems)] : []),
+    ...(problems.length ? [el('p', project().page && drafted.some((step) => !step.checks.length) ? 'The Manager found no way to test a step. Pick one yourself in the list above, or let the Manager try again.' : "These steps can't be used yet.", { className: 'warning' }), list(problems)] : []),
     choices(problems.length ? button('Try again', () => tell('steps')) : button('Approve the steps', () => tell('build')), careful('Forget these steps', 'Really forget them?', () => tell('forget'))),
     askFor('Should all of it be different?', 'Ask for new steps', (text) => tell('steps', { text })),
   ];
@@ -342,7 +342,7 @@ function asFile() {
 }
 
 const finished = () => [
-  el('p', 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
+  el('p', project().page ? 'Your page is ready. You can open it here at any time. Its files are in this folder:' : 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
   el('pre', `${project().folder}${project().program && !project().page ? `\npython ${project().program}` : ''}`),
   ...tryIt(), ...(project().page ? [asFile()] : []),
   el('h4', 'What is next?'),

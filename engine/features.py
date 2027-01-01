@@ -113,7 +113,7 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
     if kind == "field" and about["new"]["type"] not in ("text", "number", "date", "choice"):
         raise Refused("A new field is for text, a number, a date, or a choice.")
     if kind == "words" and about["when"] not in ("empty", "entries", "total", "entry"):
-        raise Refused("Words can show for an empty list, for three entries, or when the total or one entry is above a limit.")
+        raise Refused("Choose when the page shows the words: for an empty list, for three entries, or when the total or one entry is above a limit.")
     if kind == "words" and not about["words"].strip():
         raise Refused("Write down the words that the page has to show.")
     limited = about.get("when") in ("total", "entry")

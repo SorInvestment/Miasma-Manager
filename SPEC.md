@@ -330,7 +330,29 @@ Five people with little or no coding experience each install the app on their ow
 
 **Simulated beginner test.** Until people have tried it, an AI plays a first-time programmer. It starts without any knowledge of this project, uses only what the app shows, and everything it does and gets stuck on is written down. That finds unclear words, dead ends, and bugs. It can't show whether a person understands the app, enjoys it, or learns from it: an AI reads every word, never gives up, and can already program. So it replaces none of the goals in section 3.
 
-- [ ] The simulated beginner test has run, and its results are written down here
+- [x] The simulated beginner test has run, and its results are written down here
+
+**Results, January 2027.** One run with the real model on the development computer. The goal was a page that tracks spending, with a note on each expense, and then one more wish. The simulated beginner was "Sam", who has never programmed.
+
+| Part | Result |
+|---|---|
+| Get the page with a note | Worked, after about 6.5 minutes of waiting |
+| Use it for two expenses | Worked. Both were still there after the next change |
+| Add "Games" to the categories | **Sam would have given up.** Carried on past that point, it took about 9 more minutes and a check that had to be removed |
+
+| What went wrong | What happens now |
+|---|---|
+| No kind of check fits "one more choice in a list", so the steps for "Games" came back without a check 3 times out of 3. "Try again" only repeated that | **Open.** The screen now says what is missing and opens the list of checks. A kind that fits is still missing |
+| The form for picking a check was preset to "When the list is empty". That gave the check "must show 'Games', and no longer after the first entry", which no right page can pass | Fixed: nothing is preset |
+| The agent then spent its 3 fixes on a page that was already right, and the advice was too hard to understand | The advice is clearer. The red button still says "Let the agent try again" |
+| The plan listed what the page lacks as if those were its features, and so seemed to refuse the note | Open |
+| The Secretary says "Tell the Manager", but not where the Manager is. The quest marker leads to the quiz game, not to an own idea | Open |
+| At the end, it said "Nothing is waiting. This is a normal folder with Git history" instead of "Your page is ready" | Fixed |
+| A step that an earlier one had already done was still shown for a decision, with no changes | Open |
+| Checks such as "Their Note is 149, 490, and 33" read like homework. "Python", "terminal window", "model", and "agents" were not understood either | Open |
+| Nothing says how long a step usually takes | Open |
+
+Asked afterwards, Sam could not say how the Upgrader differs from the Builder, and knew that the page worked from using it, not from the word "Passed". Two other complaints came from the test tool: lists that ignored the mouse, and a click on the Manager that did nothing.
 
 ## 12. Risks
 

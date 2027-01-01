@@ -93,7 +93,7 @@ const PARTS = {
   ],
   words: () => [
     labeled('Which words?', typed()), labeled('The limit, if there is one', typed()),
-    labeled('When does it show them?', dropdown([['empty', 'When the list is empty'], ['entries', 'When there are three entries'], ['total', 'When the total is above the limit'], ['entry', 'When one entry is above the limit']])),
+    labeled('When does it show them?', dropdown([['', 'Pick one'], ['empty', 'Only when the list is empty'], ['entries', 'When there are three entries'], ['total', 'When the total is above the limit'], ['entry', 'When one entry is above the limit']])),
   ],
 };
 const ABOUT = {
