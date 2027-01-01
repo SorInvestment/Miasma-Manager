@@ -34,7 +34,7 @@ Add nothing that the person didn't ask for. It is one page on one computer: no a
 STEPS = """You split the work on a web page into steps for a coding assistant. Reply with JSON only.
 
 Rules:
-- Use 1 to {most} steps. Each step adds or changes one thing that a person can see on the page.
+- Use {count}. Each step adds or changes one thing that a person can see on the page.
 - Leave out everything that the page does already.
 - "kind" is "change" for something new or different, or "fix" to repair something that is wrong now.
 - "goal" says in one to three sentences what the page has to do, with the exact names, words, and numbers from the person. Never say how to write the code, and never add a wish of your own.
@@ -47,7 +47,7 @@ Rules:
 - "goal" says in one or two sentences what the page has to do, with the exact names, words, and numbers from the hard step. Never say how to write the code, and never add a wish of your own.
 
 Example: {example}"""
-STEP_SHAPE = _object(steps=_list(_object(title=TEXT, kind={"type": "string", "enum": ["change", "fix"]}, goal=TEXT), minItems=1, maxItems=MOST_STEPS))
+STEP = _object(title=TEXT, kind={"type": "string", "enum": ["change", "fix"]}, goal=TEXT)
 PICK = """You sort a feature of a web page, so that plain code can check it. Answer with the one kind that fits best.
 
 {kinds}"""
@@ -73,7 +73,9 @@ TYPES = {"words": "text", "a number": "number", "a date": "date"}
 WHEN = {"the list is empty": "empty", "there are entries in the list": "entries", "a date is before today": "before", "a date is today": "today", "a date is after today": "after"}
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
-EXAMPLE = re.compile(r"\bsuch as:? [\"'\u201c]?([^\"'\u201c\u201d]+?)[\"'\u201d]?(?:\.(?!\d)|,(?!\d)|$)")
+EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]?([^\"'\u201c\u201d]+?)[\"'\u201d]?(?:\.(?!\d)|,(?!\d)|$)")
+COUNTED = re.compile(r"\b(?:how many|count|number of)\b", re.IGNORECASE)
+MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
 LONG_IDEA = 60  # Words.
@@ -89,10 +91,13 @@ def finished(start: Start, titles: list[str]) -> str:
     return "What the page does already:\n" + "\n".join(f"- {line}" for line in [*start.already, *titles])
 
 
-def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable) -> list[dict]:
-    """Ask for steps, and find a check for each that fails now. A step without one stays without, and the player picks it."""
-    rules = STEPS.format(most=MOST_STEPS, example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
-    reply = ask([{"role": "system", "content": rules}, {"role": "user", "content": f"{finished(start, titles)}\n\n{about}"}], seed=seed, schema=STEP_SHAPE)
+def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable, each: int = 0) -> list[dict]:
+    """Ask for steps, and find a check for each that fails now. A step without one stays without, and the player picks it.
+
+    each is how many things a part of a big plan has. Left alone, a small model puts two of them into one step, and a check tests only one.
+    """
+    rules = STEPS.format(count=f"{each} steps, one for each line, in the same order" if each > 1 else f"1 to {MOST_STEPS} steps", example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
+    reply = ask([{"role": "system", "content": rules}, {"role": "user", "content": f"{finished(start, titles)}\n\n{about}"}], seed=seed, schema=_object(steps=_list(STEP, minItems=each or 1, maxItems=each or MOST_STEPS)))
     if reply.cut_off:
         raise Refused("The Manager's reply was too long. Try again, or ask for less at once.")
     steps = [
@@ -189,6 +194,8 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         shape = {"words": TEXT, "works_out": one_of([*works, ELSE]), "counts": one_of(list(only)), **({"number": one_of(fields["number"])} if fields["number"] else {}), **({"choice_of": one_of(fields["choice"])} if fields["choice"] else {})}
         found = then("Which words stand right next to it on the page, without the number or name that changes? What does the page work out, of which number, and which entries count?", **shape)
         if (works := found.get("works_out", ELSE)) != ELSE:
+            if RESULTS[works] == "sum" and COUNTED.search(feature) and not MONEY.search(feature):
+                works = WORKS["count"]
             counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
             about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
             return kind, about | ({} if RESULTS[works] in ("count", "early", "late") else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})

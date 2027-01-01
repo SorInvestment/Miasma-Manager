@@ -191,6 +191,7 @@ class Parts(PageCase):
         steps, _ = engine.draft("money")
         asked = self.model.asked[1]["messages"][1]["content"]
         self.assertTrue("- Shops\n- Limits" in asked and "Notes" not in asked)
+        self.assertIn("Use 2 steps, one for each line", self.model.asked[1]["messages"][0]["content"])
         engine.approve_steps("money", steps)
         self.assertEqual(engine.next_part("money")["features"], names[2:])
         # The next part can be planned before the first one is built, for a longer shift. Asking again stays with that part.

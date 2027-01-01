@@ -158,6 +158,9 @@ class Planning(PageCase):
         self.assertEqual(self.picked("The page shows where most of the money goes, such as Most: Rent.", {"kind": "result"}, found), {"kind": "result", "label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"})
         found |= {"words": "on food", "works_out": "how many there are", "counts": "only those with Food"}
         self.assertEqual(self.picked('The page shows how many expenses are for food, such as "2 meals".', {"kind": "result"}, found), {"kind": "result", "label": "meals", "works": "count", "counts": "choice", "by": "Category", "choice": "Food"})
+        found |= {"words": "expenses", "works_out": "the sum", "counts": "all of them"}
+        self.assertEqual(self.picked("When no expenses exist, the page shows 'Nothing here yet'. The list displays a total count of expenses like '3 expenses'.", {"kind": "result"}, found), {"kind": "result", "label": "expenses", "works": "count", "counts": "all"})
+        self.assertEqual(self.picked("The page shows how much was spent on a number of trips, such as Trips: $40.00.", {"kind": "result"}, found)["works"], "sum")
         self.assertEqual(self.picked("The page greets me.", {"kind": "result"}, found | {"works_out": "something else"}, {"words": "Hello", "when": "there are entries in the list"})["words"], "Hello")
 
     def test_nothing_is_added_twice(self) -> None:
