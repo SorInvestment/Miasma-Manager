@@ -290,7 +290,7 @@ def run_project(model: str, number: int) -> None:
     connect([model])
     folder = FOLDER / "tries" / f"project-{model.replace(':', '-').replace('/', '-')}-{number}"
     print(f"\nBuilding in {folder}", flush=True)
-    result = project.build(folder, model, ollama.chat, lambda event: print(f"  {event['agent']}: {event['text'].splitlines()[0]}", flush=True))
+    result = project.build(folder, model, ollama.chat, lambda event: print(f"  {event['who']}: {event['text'].splitlines()[0]}", flush=True))
     report = project.project_report(result)
     (folder / "RESULTS.md").write_text(report, encoding="utf-8", newline="\n")
     print(report)

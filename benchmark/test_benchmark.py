@@ -376,6 +376,13 @@ class BigProject(unittest.TestCase):
         self.assertEqual([wish for wish, problem in result["wishes"].items() if not problem], ["tracker-empty", "tracker-budget"])
         self.assertIn("| 2 | 2 | 2 | 0 | 2 of 12 |", project_report(result))
 
+    def test_the_command_shows_what_happens(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, contextlib.redirect_stdout(io.StringIO()) as screen:
+            with mock.patch.object(command, "FOLDER", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command.ollama, "chat", FakeModel(self.PLAN, ModelError("Ollama stopped answering."))):
+                with self.assertRaises(ModelError):
+                    command.run_project("test", 1)
+        self.assertIn("Manager: Started the project Project.", screen.getvalue())
+
     def test_every_wish_is_in_the_idea(self) -> None:
         self.assertEqual(IDEA.count("\n- "), len(WISHES))
 
