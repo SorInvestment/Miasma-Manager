@@ -161,14 +161,14 @@ def judge(change: Change, files: dict[str, str]) -> str | None:
     return None
 
 
-def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 1) -> dict:
+def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 1, second: str | None = None) -> dict:
     """Let the app's agent make one change in a new project, and judge what the player would get."""
     def ask(name: str, messages: list[dict], seed: int = 0, **options):
         return chat(name, messages, seed=seed + number * 1000, **options)
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         engine = Engine(Path(folder), model, ask)
-        engine.drafts = drafts
+        engine.drafts, engine.second = drafts, second
         name = engine.start_project("Page")
         engine.update("projects", name, kind="page", approved=1, allowed=1)
         engine.start_page(name, *STARTS[change.page])
@@ -182,7 +182,7 @@ def try_change(change: Change, model: str, chat: Callable, number: int, drafts: 
         accepted = task["state"] == "needs you"
         problem = judge(change, change.start | (task["result"] or {})) if accepted else engine.briefly(report) if report["problems"] else "Something from before is different now."
     return {
-        "change": change.id, "run": number, "model": model, "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
+        "change": change.id, "run": number, "model": model, "solved_by": task["model"], "accepted": accepted, "passed": accepted and problem is None, "detail": problem or "ok",
         "fixes": len(answers) - 1, "seconds": round(seconds, 1), "changed": [line for key in ("added", "changed", "removed", "other") for line in report["changes"][key]],
         "answers": [answer["text"] for answer in answers],
     }

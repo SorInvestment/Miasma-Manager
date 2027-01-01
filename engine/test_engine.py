@@ -42,7 +42,7 @@ class FakeModel:
         self.asked = []
 
     def __call__(self, model: str, messages: list[dict], **options) -> Reply:
-        self.asked.append({"messages": messages, **options})
+        self.asked.append({"model": model, "messages": messages, **options})
         reply = self.replies.pop(0)
         if isinstance(reply, BaseException):
             raise reply
@@ -577,6 +577,36 @@ class Building(EngineCase):
         self.assertIn("add(2, 3) gave -1", fix[-1]["content"])
         self.assertNotIn("gave 7", fix[-1]["content"])
         self.assertEqual((task["state"], task["tries"], task["result"]), ("stopped", 6, {"calc.py": half}))
+
+    def helped(self, *replies: str | Exception, has: list[str] = ["other-model"]) -> dict:
+        """The first model gets stuck. Then the second one gives these answers."""
+        engine = self.ready(*[answer(BAD)] * 4, *replies)
+        engine.second = "other-model"
+        with mock.patch.object(ollama, "installed", return_value=has):
+            return engine.work("calc")
+
+    def test_a_second_model_starts_over(self) -> None:
+        task = self.helped(answer(MORE), answer(GOOD))
+        self.assertEqual((task["state"], task["model"], task["tries"], task["result"]), ("needs you", "other-model", 6, {"calc.py": GOOD}))
+        self.assertEqual([asked["model"] for asked in self.model.asked], ["test-model"] * 4 + ["other-model"] * 2)
+        # It gets the same question as the first model did, and nothing that one wrote.
+        self.assertEqual(self.model.asked[4]["messages"], self.model.asked[0]["messages"])
+        self.assertIn(answer(MORE), [message["content"] for message in self.model.asked[5]["messages"]])
+
+    def test_two_models_can_be_stuck(self) -> None:
+        task = self.helped(*[answer(MORE)] * 3)
+        self.assertEqual((task["state"], task["tries"], self.model.replies), ("stopped", 7, []))
+        self.assertIn("Two models are stuck.", [event["text"] for event in self.heard][-1])
+
+    def test_without_the_second_model_a_step_stops_as_before(self) -> None:
+        task = self.helped(has=[])
+        self.assertEqual((task["state"], task["model"], task["tries"]), ("stopped", "test-model", 4))
+        self.assertIn("Stopped after 3 fixes.", self.heard[-1]["text"])
+
+    def test_a_second_model_that_cannot_run_changes_nothing(self) -> None:
+        task = self.helped(ModelError("Ollama could not do that: not enough memory"))
+        self.assertEqual((task["state"], task["model"], task["tries"], task["result"]), ("stopped", "test-model", 4, {"calc.py": BAD}))
+        self.assertIn("other-model could not help. Ollama could not do that: not enough memory", [event["text"] for event in self.heard])
 
     def test_every_wrong_answer_is_kept_outside_git(self) -> None:
         engine = self.ready(answer(BAD), answer(GOOD))

@@ -23,6 +23,7 @@ from .project import PAGE, Project, Refused, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
 
 MOST_FIXES = 3
+SECOND_TRIES = 3  # Answers from the second model, which starts over when the first one is stuck.
 DRAFTS = (0.2, 0.6, 0.9)  # How random each answer is when an agent may give more than one before the first fix.
 MOST_DONE = 200  # Steps that the player took on a page before they saw a mistake.
 BUSY = ("working", "fixing", "in review")
@@ -47,7 +48,8 @@ class Engine:
     def __init__(self, folder: Path, model: str = ollama.DEFAULT_MODEL, chat: Callable = ollama.chat, listen: Callable[[dict], None] = lambda event: None) -> None:
         self.folder = folder
         self.model = model
-        self.chat = partial(chat, model)
+        self.ask, self.chat = chat, partial(chat, model)
+        self.second = None  # Another model for steps that the first one can't do.
         self.listen = listen
         self.drafts = 1  # Up to 3 answers before the first fix. The benchmark decides whether that is worth the time.
         self.turn = threading.Lock()
@@ -417,18 +419,35 @@ class Engine:
         longest = ollama.LONGEST_REPLY if open_ended(task) else min(ollama.LONGEST_REPLY, 1200 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
         always, best = None, None
         work, changed, repeated, tries = dict(start), {}, False, task["tries"]
-        for turn in range(self.drafts + MOST_FIXES):
+        model, first_part = self.model, self.drafts + MOST_FIXES
+        for turn in range(first_part + SECOND_TRIES):
             fixes = max(0, turn - self.drafts + 1)
-            if 0 < turn < self.drafts:
+            if turn == first_part:
+                if not self.second or self.second not in ollama.installed():
+                    break
+                # What the first model tried is usually wrong from the start, so the second one never sees it.
+                model, start, repeated = self.second, before, False
+                work, first = dict(before), task_messages(task, before, self.review(task, before, before, "")["problems"], settled)
+                messages = first
+                self.move(task, "working", f"Stopped after {MOST_FIXES} fixes. {model} starts over.", model=model)
+            elif turn > first_part:
+                self.move(task, "fixing", f"Fixing it, try {turn - first_part} of {SECOND_TRIES - 1}.")
+            elif 0 < turn < self.drafts:
                 self.move(task, "working", f"Trying another way, {turn + 1} of {self.drafts}.")
-            if fixes:
+            elif fixes:
                 self.move(task, "fixing", f"Fixing it, try {fixes} of {MOST_FIXES}.")
             tries += 1
             # A model that repeats itself needs more randomness to get unstuck.
             started = time.monotonic()
-            reply = self.chat(messages, seed=task["id"] * 100 + tries, temperature=DRAFTS[turn] if turn < self.drafts else 0.8 if repeated else 0.2, longest=longest)
+            try:
+                reply = self.ask(model, messages, seed=task["id"] * 100 + tries, temperature=DRAFTS[turn] if turn < self.drafts else 0.8 if repeated else 0.2, longest=longest)
+            except ollama.ModelError as error:
+                if model == self.model:
+                    raise
+                self.tell("Reviewer", f"{model} could not help. {error}", task["project"], task["id"])  # It can need more memory than there is.
+                break
             with self.database() as db:
-                db.execute("INSERT INTO answers (task, model, seconds, text) VALUES (?, ?, ?, ?)", (task["id"], self.model, round(time.monotonic() - started, 1), reply.text))
+                db.execute("INSERT INTO answers (task, model, seconds, text) VALUES (?, ?, ?, ?)", (task["id"], model, round(time.monotonic() - started, 1), reply.text))
             files, explanation = read_reply(reply.text, task["files"])
             given, kept = dict(work), []
             for name in files:
@@ -450,13 +469,13 @@ class Engine:
                 failing = {row["name"] for row in report["checks"] if row["problem"] and not row["earlier"]}
                 always = failing if always is None else always & failing
                 if best is None or sum(bool(row["problem"]) for row in report["checks"]) < sum(bool(row["problem"]) for row in best[1]["checks"]):
-                    best = changed, report, work, reply.text
+                    best = changed, report, work, reply.text, model
             if report["verdict"] != "failed":
                 words = "All checks passed." if report["verdict"] == "passed" else "Not tested, because this task has no checks."
                 self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
                 return
             self.code(task["project"]).note_failure({
-                "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": self.model, "step": task["id"], "try": tries,
+                "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model, "step": task["id"], "try": tries,
                 **{key: task[key] for key in ("agent", "title", "goal", "note", "checks")},
                 "files": given, "answer": reply.text, "problems": report["problems"], "asks": report["asks"],
             })
@@ -465,7 +484,7 @@ class Engine:
                 continue
             text = reply.text
             if fixes == 0 and best:
-                changed, report, work, text = best
+                changed, report, work, text, _ = best
             if report["asks"]:
                 report["again"] = {row["name"] for row in report["checks"] if row["problem"]}.issubset(settled)
                 self.move(task, "stopped", "Something from an earlier step is different now. Which way is right?", "Reviewer", result=changed, report=report)
@@ -474,11 +493,13 @@ class Engine:
             # A reply for a page has only what changed, so the whole page as it is now says more than that reply.
             messages = task_messages(task, work, report["problems"], settled, repeated) if task["files"] == PAGE else fix_messages(first, text, report["problems"], repeated, task["files"])
         # A wrong check can talk an agent into breaking good code, so keep the first of its best versions.
-        changed, report = best[:2] if best else (changed, report)
+        words = f"Stopped after {MOST_FIXES} fixes." if model == self.model else "Two models are stuck."
+        if best:
+            changed, report, *_, model = best
         # A check that fails every time can be the mistake itself. Only the player can tell.
         own = zip(report["checks"], task["checks"])
         report["suspects"] = [number for number, (row, check) in enumerate(own, start=1) if row["name"] in (always or ()) and check.get("prints") != ""]
-        self.move(task, "stopped", f"Stopped after {MOST_FIXES} fixes. {self.briefly(report)}", "Reviewer", result=changed, report=report)
+        self.move(task, "stopped", f"{words} {self.briefly(report)}", "Reviewer", result=changed, report=report, model=model)
 
     @staticmethod
     def briefly(report: dict) -> str:
