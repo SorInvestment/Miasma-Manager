@@ -1,7 +1,7 @@
 from collections import defaultdict
 from statistics import median
 
-from .changes import PLACES, SETS
+from .changes import NEWEST, PLACES, SETS
 from .tasks import GROUPS
 
 
@@ -145,8 +145,8 @@ def build_page_report(rows: list[dict], name: str) -> str:
         right = [row for row in found if row["passed"]]
         wrong, stuck = sum(row["accepted"] and not row["passed"] for row in found), sum(not row["accepted"] for row in found)
         lines.append(f"| {model} | {way} | {len(right)} of {len(found)} | {sum(not row['fixes'] for row in right)} | {wrong} | {stuck} | {median(row['seconds'] for row in found):.0f}s |")
-    if name == "first":
-        lines += ["", "The engine was improved by looking at these answers, so its later scores here are too good. The fresh set is the fair one."]
+    if name != NEWEST:
+        lines += ["", f"The engine was improved by looking at these answers, so its later scores here are too good. The {NEWEST} set is the fair one."]
     lines += ["", "| Change | " + " | ".join(f"{model}, {way}" for model, way in ways) + " |", "|---" * (len(ways) + 1) + "|"]
     for change in sorted(SETS[name], key=lambda change: list(PLACES).index(change.places)):
         cells = [f"{sum(row['passed'] for row in same)} of {len(same)}" if (same := [row for row in found if row["change"] == change.id]) else "not run" for found in ways.values()]

@@ -61,7 +61,7 @@ The [office guide](office/README.md) explains the controls and how to build some
 |---|---|
 | [`office/`](office/README.md) | The 3D office, the office computer, and the quests. Made with [Three.js](https://threejs.org) and Python's standard library. The room's light is worked out ahead of time, to keep it fast on laptops without a graphics card |
 | [`engine/`](engine/README.md) | Runs the agents: plans, steps, checks, reports, and undo. It keeps its records in SQLite and every accepted change in Git |
-| [`benchmark/`](benchmark/README.md) | 20 beginner tasks and 20 changes to web pages that measure how well local models do |
+| [`benchmark/`](benchmark/README.md) | 20 beginner tasks and 30 changes to web pages that measure how well local models do |
 | [`SPEC.md`](SPEC.md) | What version 1 has to do, and what we learned while building it |
 
 334 Python tests and 35 JavaScript tests cover all of it, and they need no AI.

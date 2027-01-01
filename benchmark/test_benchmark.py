@@ -9,7 +9,7 @@ from engine.ollama import Reply
 from engine.page import find_browsers
 
 from . import __main__ as command
-from .changes import CHANGES, FRESH, WEB, judge, try_change
+from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
 from .grade import extract_files, grade
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
@@ -237,22 +237,24 @@ class Pages(unittest.TestCase):
         return try_change(self.CHANGES[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1, drafts=1)
 
     def test_every_solution_is_right_and_no_start_is(self):
-        for change in CHANGES + FRESH:
+        for change in sum(SETS.values(), []):
             with self.subTest(change.id):
                 self.assertIsNone(judge(change, change.solution))
                 self.assertIsNotNone(judge(change, change.start))
 
     def test_mistakes_that_the_app_would_miss(self):
-        fresh = {change.id: change for change in FRESH}
+        changes = {change.id: change for change in sum(SETS.values(), [])}
         for name, right, wrong, problem in (
             ("tracker-biggest", "entries.length ? ", "true ? ", "Infinity"), ("tracker-share", " / 2", "", "Each pays: $30.50"), ("tracker-limit", "amount > 1000", "amount >= 1000", "Everything: $1052.00"),
             ("todo-next", "= tasks.filter((task) => !task.done)", "= [...tasks]", "Next: Milk"), ("todo-busy", ".filter((task) => !task.done)", "", "still shows"),
             ("tracker-reset", "entries.length = 0;\n  save();", "entries.length = 0;\n  show();", "still shows"),
+            ("tracker-average", "/ entries.length", "/ 2", "Average: $40.00"), ("todo-late", "< new Date()", "<= new Date()", "still shows"), ("tracker-future", "date > new Date()", "date >= new Date()", "Everything: $52.00"),
+            ("tracker-undo", "deleted = null;\n  save();", "deleted = null;\n  show();", "doesn't show"), ("todo-later", "getDate() + 1", "getDate() + 2", "2026-01-06"), ("todo-sort", "byName ? ", "!byName ? ", "The order is"),
         ):
             with self.subTest(name):
-                files = fresh[name].solution
+                files = changes[name].solution
                 self.assertEqual(files["script.js"].count(right), 1)
-                self.assertIn(problem, judge(fresh[name], files | {"script.js": files["script.js"].replace(right, wrong)}) or "")
+                self.assertIn(problem, judge(changes[name], files | {"script.js": files["script.js"].replace(right, wrong)}) or "")
 
     def test_the_engine_accepts_a_solution(self):
         for name in ("tracker-paid", "todo-crossed"):

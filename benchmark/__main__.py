@@ -12,7 +12,7 @@ from pathlib import Path
 from engine import ollama
 from engine.page import find_browsers
 
-from .changes import CHANGES, FRESH, SETS, changes_id, judge, try_change
+from .changes import NEWEST, SETS, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .grade import grade, grade_code
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
@@ -49,7 +49,7 @@ def write_report(suite: str) -> None:
         sys.exit("No results for the current tasks yet.")
     path = RESULTS / "REPORT.md"
     retries, pages = read_retries(suite), {name: read_results(changes_id(changes), "pages.jsonl") for name, changes in SETS.items()}
-    now = [row for row in pages["fresh"] if row["way"] == way()]  # The engine was improved with the first set, so only the fresh one is fair.
+    now = [row for row in pages[NEWEST] if row["way"] == way()]
     path.write_text(build_report(results, pages=now, retries=retries) + build_retry_report(results, retries) + "".join(build_page_report(rows, name) for name, rows in pages.items()) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
@@ -73,7 +73,7 @@ def check() -> None:
         print(f"{'ok  ' if ok else 'FAIL'} {task.id}" + ("" if ok else f": {detail}, unfinished code passes: {start_passes}"))
     if not find_browsers():
         print("The changes to web pages were left out, because they need Edge, Chrome, or Chromium.")
-    for change in CHANGES + FRESH if find_browsers() else []:
+    for change in sum(SETS.values(), []) if find_browsers() else []:
         problem, start_passes = judge(change, change.solution), judge(change, change.start) is None
         bad += bool(problem) or start_passes
         print(f"{'ok  ' if not problem and not start_passes else 'FAIL'} page/{change.id}" + (f": {problem}" if problem else ": the unfinished page passes" if start_passes else ""))
@@ -270,7 +270,7 @@ def main() -> None:
     retrier.add_argument("--models", nargs="+", help="default: every model with saved answers")
     retrier.add_argument("--timeout", type=float, default=600, help="seconds allowed per answer (default 600)")
     pages = commands.add_parser("pages", help="let the app make ten changes to two small web pages, or continue a test that was stopped")
-    pages.add_argument("--set", default="fresh", choices=SETS, help="the first ten changes, which the engine was improved with, or the fresh ones (default)")
+    pages.add_argument("--set", default=NEWEST, choices=SETS, help="which ten changes (default: the newest ones, because the engine was improved with the others)")
     pages.add_argument("--models", nargs="+", default=[DEFAULT])
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
     pages.add_argument("--drafts", type=int, default=3, choices=(1, 3), help="how many answers the agent may give before the first fix (default 3, as in the app)")

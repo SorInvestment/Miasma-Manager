@@ -1,9 +1,9 @@
-"""Two sets of ten changes to two small web pages. The app's own engine makes them, the same way it does for a player.
+"""Three sets of ten changes to two small web pages. The app's own engine makes them, the same way it does for a player.
 
 The agent sees the checks that the app would use. Whether a change is really right is decided by other ones, which it never sees.
 
-The engine was improved by looking at what went wrong in the first set. The fresh one is only for scoring: it was written before anything was
-measured with it, and an engine that is tuned to its answers would make it worthless.
+The engine was improved by looking at what went wrong in the first set. The fresh one decided what stays in build 2, and its answers led to
+the check for buttons. So only the third one is fair: it was written before that check, and before anything was measured with it.
 """
 import hashlib
 import json
@@ -199,7 +199,61 @@ FRESH = [
         [[*THREE[:2], *gone("Busy"), {"do": "refuse", "texts": ["Milk", "Bread"], "entry": plan("", "2026-01-05")["entry"], "exact": True}, THREE[2], *see("Busy"), tick("Milk"), *gone("Busy"), RELOAD, *gone("Busy"), tick("Milk", "no"), *see("Busy"), delete("Eggs"), *gone("Busy"), *see("Milk")]],
     ),
 ]
-SETS = {"first": CHANGES, "fresh": FRESH}
+
+THIRD = [
+    Change(
+        "tracker-average", "one", "Show the average", "The page shows the average amount of all expenses, such as Average: $20.00",
+        [("words", {"words": "Average", "when": "entries"})],
+        [[*gone("Infinity"), spend("40"), spend("21", "Rent"), *see("Average: $30.50", "Everything: $61.00"), RELOAD, *see("Average: $30.50"), delete("21"), *see("Average: $40.00"), spend("5"), *see("Average: $22.50"), delete("40"), delete("5"), *gone("Infinity")]],
+    ),
+    Change(
+        "todo-progress", "one", "Show the progress", "The page shows how many tasks are done, such as 0 of 3 done.",
+        [("words", {"words": "0 of 3 done", "when": "entries"})],
+        [[*THREE, *see("0 of 3 done"), tick("Milk"), *see("1 of 3 done", "Milk"), RELOAD, *see("1 of 3 done"), delete("Milk"), *see("0 of 2 done"), tick("Bread"), tick("Eggs"), *see("2 of 2 done")]],
+    ),
+    Change(
+        "todo-late", "one", "Point out late tasks", "A task shows the word Late while its due date is before today and it is not done yet.",
+        [("words", {"words": "Late", "when": "entries"})],
+        [[plan("Milk", "2026-01-20"), plan("Eggs", "2026-01-15"), *gone("Late"), plan("Bread", "2026-01-10"), *see("Late"), tick("Bread"), *gone("Late"), RELOAD, *gone("Late"), *see("Bread"), tick("Bread", "no"), *see("Late"), delete("Bread"), *gone("Late"), *see("Milk", "Eggs")]],
+    ),
+    Change(
+        "tracker-future", "one", "Refuse days in the future", "An expense with a date after today is not added. The page says why instead. Today is fine.",
+        [("refuse", {"field": "Date", "wrong": "2030-01-01"})],
+        [[spend("40"), {"do": "refuse", "texts": ["40"], "entry": spend("5", date="2026-01-16")["entry"], "exact": True}, spend("12", date="2026-01-15"), *see("Everything: $52.00"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("-5")["entry"], "exact": True}, RELOAD, *see("Everything: $52.00")]],
+    ),
+    Change(
+        "tracker-copy", "several", "Copy an expense", "Each expense has a button called Copy. It adds the same expense once more.",
+        [("words", {"words": "Copy", "when": "entries"})],
+        [[spend("40", "Rent"), spend("12"), {"do": "click", "on": "Copy", "near": "40"}, *see("Rent: $80.00", "Everything: $92.00"), RELOAD, *see("Rent: $80.00", "Everything: $92.00"), delete("40"), *see("Rent: $40.00", "Everything: $52.00", "12")]],
+    ),
+    Change(
+        "tracker-undo", "several", "Bring back what was deleted", "The page has a button called Undo. It brings back the expense that was deleted last.",
+        [("words", {"words": "Undo", "when": "entries"})],
+        [[spend("40"), spend("12", "Rent"), delete("40"), *gone("40"), {"do": "click", "on": "Undo"}, *see("40", "Everything: $52.00"), delete("12"), *gone("12"), {"do": "click", "on": "Undo"}, *see("12", "Everything: $52.00"), RELOAD, *see("40", "12", "Everything: $52.00")]],
+    ),
+    Change(
+        "todo-place", "several", "Say where it has to be done", "The form asks for a place too, in a field called Place. It can stay empty. Each task in the list shows its place.",
+        [("field", {"new": {"name": "Place", "type": "text"}})],
+        [[plan("Milk", "2026-01-07", Place="Market"), plan("Bread", "2026-01-05", Place=""), *see("Market", "Bread"), {"do": "order", "texts": ["Bread", "Milk"]}, RELOAD, *see("Market"), tick("Milk"), *see("Market"), delete("Milk"), *gone("Market"), *see("Bread")]],
+    ),
+    Change(
+        "todo-later", "several", "Move a task to the next day", "Each task has a button called One day later. It moves the due date of that task by one day.",
+        [("words", {"words": "One day later", "when": "entries"})],
+        [[*THREE[:2], {"do": "click", "on": "One day later", "near": "Bread"}, *see("2026-01-06", "2026-01-07"), *gone("2026-01-05"), *[{"do": "click", "on": "One day later", "near": "Bread"}] * 2, *see("2026-01-08", "2026-01-07"), {"do": "order", "texts": ["Milk", "Bread"]}, RELOAD, *see("2026-01-08"), plan("Eggs", "2026-01-31"), {"do": "click", "on": "One day later", "near": "Eggs"}, *see("2026-02-01")]],
+    ),
+    Change(
+        "todo-sort", "older", "Sort by name", "A button called Sort by name puts the tasks in order from A to Z. Until someone clicks on it, the task that is due first stays at the top.",
+        [("words", {"words": "Sort by name", "when": "entries"})],
+        [[*THREE, {"do": "order", "texts": ["Bread", "Milk", "Eggs"]}, {"do": "click", "on": "Sort by name"}, {"do": "order", "texts": ["Bread", "Eggs", "Milk"]}, delete("Eggs"), *gone("Eggs"), *see("Bread", "Milk")]],
+    ),
+    Change(
+        "tracker-careful", "older", "Warn about one big expense", "The page shows the word Careful while at least one expense is above 200.",
+        [("words", {"words": "Careful", "when": "entry", "limit": "200"})],
+        [[spend("200"), spend("150", "Rent"), *gone("Careful"), spend("200.50", "Travel"), *see("Careful", "Everything: $550.50"), RELOAD, *see("Careful"), delete("200.50"), *gone("Careful"), *see("200", "150", "Everything: $350.00")]],
+    ),
+]
+SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD}
+NEWEST = "third"  # An engine that is tuned to the answers of a set gets scores there that are too good.
 
 
 def changes_id(changes: list[Change] = CHANGES) -> str:
