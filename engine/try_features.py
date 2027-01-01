@@ -31,10 +31,14 @@ def add_feature(engine: Engine, name: str, request: str, replaces: bool) -> tupl
     checks, fixes, left_out = [describe(check) for step in steps for check in step["checks"]], 0, False
     for number in engine.approve_steps(name, steps):
         task = engine.work(name)
+        if task["report"]["asks"]:  # Answer the way the person who asked for this would.
+            if replaces:
+                engine.replace(number)
+                task = engine.task(number)
+            else:
+                engine.again(number)
+                task = engine.work(name)
         fixes += len(engine.answers(number)) - 1
-        if replaces and task["report"]["asks"]:
-            engine.replace(number)
-            task = engine.task(number)
         if task["state"] == "needs you":
             engine.accept(number)
         else:

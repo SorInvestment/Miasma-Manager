@@ -436,6 +436,7 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 - The model picked the right kind of check for 12 of 12 features, but the details only for 9. Plain code now reads quoted words, limits, and choices from the request itself.
 - Told only once to send just its changes, the model often sent whole files. With a reminder at the end, a small feature took 26 seconds instead of 208.
 - The first feature that a real model added showed "undefined" for everything entered before it, and all checks passed. So that is checked now.
+- On the development computer, `engine/try_features.py` got 4 of 5 features right in 8 minutes, in both runs. Counting the expenses failed each time: the model used the line that already showed "Over budget". The checks noticed it every time.
 - It takes three locks to keep a page in. From a frame that is only marked as locked, 13 of 16 ways to send something out still worked. With rules inside the frame for what the page may load, 3 were left, all by opening another address. A rule on the page around the frame stops those too. The office's own page needs that rule before it can show a project.
 - A browser contacts its maker by itself, even when it only shows a page on this computer. The one for the checks treats every other computer as not found.
 - A frame has no size until the browser has drawn it once. Checks have to wait for that.

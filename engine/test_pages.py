@@ -346,4 +346,9 @@ class TryFeatures(PageCase):
         self.assertEqual(add_feature(engine, "money", "A note", False)[:2], ("Passed", 0))
         self.assertEqual(add_feature(engine, "money", "The highest amount first", True)[:2], ("Passed", 0))
         self.assertEqual(add_feature(engine, "money", "Something else", False), ("No check found", 0, ""))
-        self.assertEqual([task["state"] for task in engine.tasks("money")], ["start", "done", "done"])
+        by_date = by_amount.replace("b.amount - a.amount", "b.date.localeCompare(a.date)")
+        words = json.dumps({"kind": "words"}), json.dumps({"words": "Hello", "when": "there are entries in the list"})
+        hello = by_amount.replace("}\n```", "  say('Hello');\n}\n```")
+        self.model.replies = [STEP, *words, by_date.replace("}\n```", "  say('Hello');\n}\n```"), hello]
+        self.assertEqual(add_feature(engine, "money", "Say hello", False)[:2], ("Passed", 1))
+        self.assertEqual([task["state"] for task in engine.tasks("money")], ["start", "done", "done", "done"])
