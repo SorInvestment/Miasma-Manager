@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 
 from .features import KINDS, SAME, WORKS, make_check
-from .kinds import LINES
+from .kinds import LINES, NUMBER
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
 from .starts import Start
@@ -34,13 +34,13 @@ Add nothing that the person didn't ask for. It is one page on one computer: no a
 STEPS = """You split the work on a web page into steps for a coding assistant. Reply with JSON only.
 
 Rules:
-- Use 1 to {most} steps. Each step adds or changes one thing that a person can see on the page.
+- Use {count}. Each step adds or changes one thing that a person can see on the page.
 - Leave out everything that the page does already.
 - "kind" is "change" for something new or different, or "fix" to repair something that is wrong now.
 - "goal" says in one to three sentences what the page has to do, with the exact names, words, and numbers from the person. Never say how to write the code, and never add a wish of your own.
 
 Example: {example}"""
-STEP_SHAPE = _object(steps=_list(_object(title=TEXT, kind={"type": "string", "enum": ["change", "fix"]}, goal=TEXT), minItems=1, maxItems=MOST_STEPS))
+STEP = _object(title=TEXT, kind={"type": "string", "enum": ["change", "fix"]}, goal=TEXT)
 PICK = """You sort a feature of a web page, so that plain code can check it. Answer with the one kind that fits best.
 
 {kinds}"""
@@ -57,7 +57,7 @@ MEANS = {
     "words": "anything else. The page shows certain words, such as a message or a warning",
 }
 CLICKS = {  # What the Manager answers, and the word for it in a check.
-    "it sorts the list": "sort", "it shows only entries with one choice": "only", "it deletes all entries": "clear", "it copies an entry": "copy", "it brings back what was deleted": "undo", "something else": "change",
+    "it sorts the list": "sort", "it shows only entries with one choice": "only", "it deletes every entry, so that the list is empty": "clear", "it copies an entry": "copy", "it brings back what was deleted": "undo", "something else, such as hiding or changing entries": "change",
 }
 RESULTS = {text: works for works, text in WORKS.items()}
 ELSE = "something else"
@@ -66,7 +66,16 @@ TYPES = {"words": "text", "a number": "number", "a date": "date"}
 WHEN = {"the list is empty": "empty", "there are entries in the list": "entries", "a date is before today": "before", "a date is today": "today", "a date is after today": "after"}
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
-EXAMPLE = re.compile(r"\bsuch as:? [\"'\u201c]?([^\"'\u201c\u201d]+?)[\"'\u201d]?(?:\.(?!\d)|,(?!\d)|$)")
+EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]?([^\"'\u201c\u201d]+?)[\"'\u201d]?(?:\.(?!\d)|,(?!\d)|$)")
+# A small model often answers "the sum", whatever the feature says. These words say it plainly.
+NO_SUM = {"average": r"\baverage\b", "high": r"\b(?:biggest|largest|highest)\b", "low": r"\b(?:smallest|lowest|cheapest)\b", "count": r"\b(?:how many|count|number of)\b"}
+MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
+NAMED = {"field": re.compile(r"\bfield (?:called|named)\b|\bnew field\b|\b(?:form|page) (?:also )?asks\b", re.IGNORECASE), "button": re.compile(r"\bbutton\b", re.IGNORECASE)}  # Features that say themselves what they are.
+# A click counts as one of these only if the wish says so. Otherwise, its check would refuse a right page.
+SAYS = {does: re.compile(words, re.IGNORECASE) for does, words in {
+    "sort": r"\b(?:sorts?|sorted|order|top|first|last|from a to z)\b", "only": r"\b(?:only|hides?|filters?)\b", "copy": r"\b(?:cop(?:y|ies)|duplicates?|same|once more|repeats?)\b", "undo": r"\b(?:undo|undoes|brings? (?:\w+ ){0,5}back|restores?)\b",
+    "clear": r"\b(?:delete|remove|clear|empt(?:y|ie)|throw|forget)(?:e?s)?\b(?!.*\b(?:done|others?|only)\b)",
+}.items()}
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
 MOST_WORDS = 8  # More than this describes the page. It is nothing that the page would show.
@@ -80,16 +89,29 @@ def finished(start: Start, titles: list[str]) -> str:
     return "What the page does already:\n" + "\n".join(f"- {line}" for line in [*start.already, *titles])
 
 
-def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable) -> list[dict]:
-    """Ask for steps, and find a check for each that fails now. A step without one stays without, and the player picks it."""
-    rules = STEPS.format(most=MOST_STEPS, example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
-    reply = ask([{"role": "system", "content": rules}, {"role": "user", "content": f"{finished(start, titles)}\n\n{about}"}], seed=seed, schema=STEP_SHAPE)
+def features(plan: str) -> list[str]:
+    """The bullets under the plan's heading for features."""
+    section = re.search(r"^#+ *features\b[^\n]*\n(.*?)(?=^#|\Z)", plan, re.MULTILINE | re.DOTALL | re.IGNORECASE)
+    found = [line.replace("**", "").strip() for line in re.findall(r"^\s*(?:[-*]|\d+\.)\s+(.+)$", section[1] if section else "", re.MULTILINE)]
+    return [line for line in found if line.lower().strip(".") != "nothing new"]
+
+
+def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form: list[dict], seed: int, fails: Callable, say: Callable, wishes: list[str] = [], each: int = 0) -> list[dict]:
+    """Ask for steps, and find a check for each that fails now. A step without one stays without, and the player picks it.
+
+    wishes is what the player approved, or asked for. With one step for each of them, a step says exactly that: a small model that says it again
+    leaves out half of it, or adds a word that changes the check. each is how many steps there have to be. Left alone, it puts two wishes into one.
+    """
+    rules = STEPS.format(count=f"{each} steps, one for each line, in the same order" if each > 1 else "1 step" if each else f"1 to {MOST_STEPS} steps", example=json.dumps({"steps": [{"title": start.example["title"], "kind": "change", "goal": start.example["goal"]}]}))
+    reply = ask([{"role": "system", "content": rules}, {"role": "user", "content": f"{finished(start, titles)}\n\n{about}"}], seed=seed, schema=_object(steps=_list(STEP, minItems=each or 1, maxItems=each or MOST_STEPS)))
     if reply.cut_off:
         raise Refused("The Manager's reply was too long. Try again, or ask for less at once.")
     steps = [
         {"title": step["title"].strip(), "agent": "fixer" if step["kind"] == "fix" else "upgrader", "files": PAGE, "goal": step["goal"].strip(), "checks": []}
         for step in json.loads(reply.text)["steps"]
     ]
+    if len(steps) == len(wishes):
+        steps = [step | {"goal": wish} for step, wish in zip(steps, wishes)]
     for place, step in enumerate(steps):
         say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
         steps[place] = step | {"checks": find_check(ask, start, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
@@ -122,6 +144,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
     """Two short questions: what kind of feature is it, and what is it about? The answers can only be what the form really has."""
     fields = {name: [field["name"] for field in form if field["type"] in types] for name, types in (("number", ["number"]), ("choice", ["choice"]), ("plain", ["text", "number", "date", "time"]))}
     left = [kind for kind in KINDS if kind not in without and (kind != "total" or fields["number"]) and (kind != "choice" or fields["choice"])]
+    left = next(([kind] for kind, words in NAMED.items() if kind in left and words.search(feature)), left)
     system = PICK.format(kinds="\n".join(f"{kind}: {MEANS[kind]}." for kind in left))
     has = ", ".join(field["name"] + (f" ({', '.join(field['choices'])})" if field.get("choices") else "") for field in form)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"The form of the page: {has}.\nThe feature: {feature}"}]
@@ -134,7 +157,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
             return {}
 
     def then(question: str, **shape: dict) -> dict:
-        messages.extend([{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": question}])
+        messages.extend([{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": choose(shape) + question}])
         return answer(shape)
 
     kind = answer({"kind": one_of(left)}, 30).get("kind", "words")
@@ -161,8 +184,12 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         shape = {"words": TEXT, "works_out": one_of([*works, ELSE]), "counts": one_of(list(only)), **({"number": one_of(fields["number"])} if fields["number"] else {}), **({"choice_of": one_of(fields["choice"])} if fields["choice"] else {})}
         found = then("Which words stand right next to it on the page, without the number or name that changes? What does the page work out, of which number, and which entries count?", **shape)
         if (works := found.get("works_out", ELSE)) != ELSE:
+            if RESULTS[works] == "sum":
+                works = WORKS[not_a_sum(feature, fields["choice"])]
             counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
             about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
+            if counts in ("all", "month", "today") and RESULTS[works] != "top" and dated:
+                about["counts"] = "today" if re.search(r"\btoday\b", feature, re.IGNORECASE) else "month" if re.search(r"\bthis month\b", feature, re.IGNORECASE) else "all"
             return kind, about | ({} if RESULTS[works] in ("count", "early", "late") else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})
         kind = "words"
     if kind == "words":
@@ -171,7 +198,9 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         return kind, shown_words(plain(found.get("words", "")), WHEN[found.get("when", "there are entries in the list")], feature)
     if kind == "button":
         found = then("What is written on the button, and what does a click on it do?", button=TEXT, does=one_of([text for text, does in CLICKS.items() if does != "only" or fields["choice"]]))
-        about = {"button": plain(found.get("button", "")), "does": CLICKS[found.get("does", "something else")]}
+        about = {"button": plain(found.get("button", "")), "does": CLICKS.get(found.get("does"), "change")}
+        if about["does"] != "change" and not SAYS[about["does"]].search(feature):
+            about["does"] = "change"
         if quoted := QUOTED.findall(feature):
             about["button"] = "".join(quoted[0]).strip()
         if about["does"] == "sort":
@@ -197,17 +226,24 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
             return {}
 
     kind = answer({"kind": one_of(left)}, 30).get("kind", left[-1])
-    if not (asks := start.more[kind].asks):
+    asks = {name: (question.partition(" Leave this empty")[0], shape) for name, (question, shape) in start.more[kind].asks.items() if name not in start.more[kind].optional or NAMED[name].search(feature)}
+    if not asks:
         return kind, {}
+    shapes = {name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else {"type": "number"} if shape == NUMBER else TEXT for name, (_, shape) in asks.items()}
     questions = "\n".join(f"{name}: {question}" for name, (question, _) in asks.items())
-    messages += [{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": f"Answer these about the feature, with its exact names, words, and numbers:\n{questions}"}]
-    found = answer({name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else TEXT for name, (_, shape) in asks.items()}, 200)
-    about = {name: value if isinstance(value, list) else plain(value) for name, value in found.items()}
-    if "limit" in about:
-        about["limit"] = re.sub(r"[$,\s]", "", about["limit"])
+    messages += [{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": f"{choose(shapes)}Answer these about the feature, with its exact names, words, and numbers:\n{questions}"}]
+    found = answer(shapes, 200)
+    about = {name: value if isinstance(value, list) else plain(str(value)) for name, value in found.items()}
+    if "limit" in asks and (limit := LIMIT.search(feature)):
+        about["limit"] = limit[1].replace(",", "")
     if "words" in about and (quoted := QUOTED.findall(feature)):
         about["words"] = "".join(quoted[0]).strip()
     return kind, about
+
+
+def choose(shape: dict) -> str:
+    """The answers to choose from. The shape alone only bends whatever the model wanted to say into one of them, without telling it that there are others."""
+    return "".join(f"The answers for {name}: {' | '.join(one['enum'])}.\n\n" for name, one in shape.items() if "enum" in one)
 
 
 def one_of(words: list[str]) -> dict:
@@ -224,6 +260,14 @@ def new_field(name: str, kind: str, choices: list[str], feature: str) -> dict:
     """A new field for a check. Choices count only if the feature names at least two."""
     named = list(dict.fromkeys(choice.strip() for choice in choices if choice.strip() and choice.strip().lower() in feature.lower()))
     return {"name": name.strip().strip(":"), **({"type": "choice", "choices": named} if len(named) > 1 else {"type": kind})}
+
+
+def not_a_sum(feature: str, choices: list[str]) -> str:
+    """What the page works out instead of a sum, if the feature says so. The biggest category is the one with the highest sum, so that stays."""
+    found = [works for works, words in NO_SUM.items() if re.search(words, feature, re.IGNORECASE)]
+    if not found or (found[0] == "count" and MONEY.search(feature)) or (found[0] in ("high", "low") and any(name.lower() in feature.lower() for name in choices)):
+        return "sum"
+    return found[0]
 
 
 def label_in(words: str, feature: str, form: list[dict]) -> str:

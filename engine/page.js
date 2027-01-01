@@ -465,11 +465,13 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       const missing = names.find((name) => !shown.some((one) => one.includes(plain(name))));
       if (missing) throw new Error(`There is no picture with the description "${missing}".`);
     },
-    /** Things that belong together, such as a service and its price, have to stand next to each other. */
+    /** Things that belong together, such as a service and its price, have to stand next to each other. In one sentence, each price stands between its own name and the next or last one. */
     pairs({ pairs }) {
       for (const [one, two] of pairs) {
-        const box = together([one, two]), other = pairs.find(([name]) => name !== one && has(box, name));
-        if (other) throw new Error(`"${two}" has to stand next to "${one}", and not next to "${other[0]}".`);
+        const box = together([one, two]), at = where(box, one), names = pairs.map(([name]) => name).filter((name) => name !== one && has(box, name)), others = names.map((name) => where(box, name));
+        if (!names.length) continue;
+        const after = box.slice(at + one.length, Math.min(box.length, ...others.filter((other) => other > at))), before = box.slice(Math.max(0, ...names.map((name) => where(box, name) + name.length).filter((end) => end <= at)), at);
+        if (!has(after, two) && !has(before, two)) throw new Error(`"${two}" has to stand next to "${one}", and not next to "${names[0]}".`);
       }
     },
     /** Three bars, of which each is as long or as high as its number says. */

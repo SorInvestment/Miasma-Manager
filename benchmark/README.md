@@ -74,7 +74,13 @@ For the bank file, the website, and the game, there are five typical requests ea
 python -m benchmark pages --set starts --runs 1
 ```
 
-`python -m benchmark check` proves that all 65 changes can be done: a finished answer passes, and the unfinished page doesn't.
+The set `starts2` has five others for each. They were written before the engine was changed because of the first ones, so they show whether a change helps in general:
+
+```bash
+python -m benchmark pages --set starts2 --runs 1
+```
+
+`python -m benchmark check` proves that all 80 changes can be done: a finished answer passes, and the unfinished page doesn't.
 
 ### The graphics chip and newer models
 

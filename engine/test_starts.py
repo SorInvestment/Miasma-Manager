@@ -7,9 +7,10 @@ import unittest
 from .features import describe_feature, make_check, payments_check, read_form, run_features, use_for
 from .kinds import MORE, dollars, make_payments, month_sums, monthly_payment, write_file
 from .page import find_browsers
+from .pages import pick_more
 from .project import Refused
 from .starts import STARTS, TERMINAL, suggest
-from .test_engine import PLAN, EngineCase
+from .test_engine import PLAN, EngineCase, FakeModel
 
 FILES = {name: start.files for name, start in STARTS.items()}
 # Written down before the rules for suggesting a start were tried on them.
@@ -143,6 +144,17 @@ class RealPages(unittest.TestCase):
             ("phone", ("max-width: 20rem; height: auto", "width: 40rem; height: auto")), ("described", ('alt="A picture of my place"', 'alt=""')), ("described", ('<img alt="A picture', '<img src="place.jpg" alt="A picture')),
         ])
 
+    def test_prices_can_stand_in_one_sentence(self) -> None:
+        check = make_check("pairs", [], pairs="Haircut: $30, Beard: $15, Coloring: $80")
+        for right, page in (
+            (True, "<p>Haircut at $30, Beard at $15, Coloring at $80.</p>"), (False, "<p>Haircut at $15, Beard at $30, Coloring at $80.</p>"), (False, "<p>Haircut at $80, Beard at $30, Coloring at $15.</p>"),
+            (True, "<p>$30 for a haircut, $15 for a beard, and $80 for coloring</p>"), (False, "<p>$15 for a haircut, $30 for a beard, and $80 for coloring</p>"),
+            (True, "<dl><dt>Haircut</dt><dd>$30</dd><dt>Beard</dt><dd>$15</dd><dt>Coloring</dt><dd>$80</dd></dl>"), (False, "<p>Haircut, Beard, Coloring: $30, $15, $80</p>"),
+            (True, "<ul><li>Coloring $80</li><li>Beard $15</li><li>Haircut $30</li></ul>"), (False, "<ul><li>Coloring $30</li><li>Beard $15</li><li>Haircut $80</li></ul>"),
+        ):
+            with self.subTest(page):
+                self.assertEqual(not caught(without("website", ("<p>Welcome! Here you can say who you are and what you do.</p>", page)), [check]), right)
+
     def test_planted_mistakes_in_the_game(self) -> None:
         self.planted("game", [
             ("keys left", ("if (keys.w) movePaddle(left, -6)", "if (keys.w) movePaddle(right, -6)")), ("keys right", ("Math.max(0, Math.min(HEIGHT - PADDLE, paddle.y + down))", "paddle.y + down")),
@@ -201,8 +213,16 @@ class Building(EngineCase):
         engine.allow("mine")
         return engine
 
+    def test_a_button_is_asked_for_only_if_there_is_one(self) -> None:
+        answers = {"amount": "Loan", "rate": "Rate", "months": "Months"}
+        for wish, button in (("It works out a loan from Loan, Rate, and Months, after a click on a button that says Go.", {"button": "Go"}), ("It works out a loan from Loan, Rate, and Months.", {})):
+            model = FakeModel('{"kind": "loan"}', json.dumps(answers | button))
+            self.assertEqual(pick_more(model.ask, STARTS["bank"], wish, 1, []), ("loan", answers | button))
+            question = model.asked[1]["messages"][-1]["content"]
+            self.assertEqual(("Which button" in question, "Leave this empty" in question), (bool(button), False))
+
     def test_a_bank_file_from_idea_to_a_finished_step(self) -> None:
-        picked = json.dumps({"kind": "over"}), json.dumps({"words": "too much", "limit": "$900"})
+        picked = json.dumps({"kind": "over"}), json.dumps({"words": "too much", "limit": 0})  # A small model answers a limit of 0, or even only a bracket.
         engine = self.working("Show me what is in the CSV file from my bank.", "When more than $900 went out in a month, it says 'Too much'.", *picked, TOO_MUCH)
         self.assertEqual(engine.start("mine"), "bank")
         asked = [one["messages"] for one in self.model.asked]

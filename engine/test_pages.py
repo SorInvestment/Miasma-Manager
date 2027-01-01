@@ -1,6 +1,7 @@
 """Projects for the browser, from the idea to the finished page. The AI's answers are scripted, and the browser is real."""
 import io
 import json
+import re
 import sqlite3
 import unittest
 from contextlib import closing, redirect_stdout
@@ -151,6 +152,46 @@ class Planning(PageCase):
         kind, about = pages.pick(FakeModel(*map(json.dumps, answers)).ask, goal, read_form(STARTS["tracker"].files), 0, [])
         return {"kind": kind, **about}
 
+    def test_a_step_says_what_the_player_approved(self) -> None:
+        wish = 'The page shows how many expenses there are, such as "3 expenses".'
+        written = lambda *goals: json.dumps({"steps": [{"title": "Count", "kind": "change", "goal": goal} for goal in goals]})
+        reworded = "A count is next to the total amount."  # With this, the check would look for the amount.
+        picked = (json.dumps({"kind": "result"}), json.dumps({"words": "expenses", "works_out": "the sum", "counts": "all of them", "number": "Amount", "choice_of": "Category"}))
+        engine = self.open(f"## Goal\nA page.\n\n## Features\n- {wish}\n\n## Done when\n- It works.", written(reworded), *picked, written(reworded), *picked, written("It counts.", "It greets."), *picked * 2)
+        engine.start_project("Money")
+        engine.brainstorm("money", "I want to track my expenses.")
+        engine.approve_plan("money")
+        [step], _ = engine.draft("money")
+        self.assertIn("Use 1 step.", self.model.asked[1]["messages"][0]["content"])
+        self.assertEqual((step["goal"], step["checks"][0]["works"]), (wish, "count"))
+        [number] = engine.approve_steps("money", [step])
+        engine.update("tasks", number, state="done")
+        [step], _ = engine.draft("money", wish + " Nothing else.")
+        self.assertEqual(step["goal"], wish + " Nothing else.")
+        steps, _ = engine.draft("money", "Count them, and greet me.")  # Two steps for one wish are two parts of it.
+        self.assertEqual([step["goal"] for step in steps], ["It counts.", "It greets."])
+
+    def test_the_manager_reads_what_it_can_choose_from(self) -> None:
+        form = read_form(STARTS["tracker"].files)
+        for goal, kinds in (("A button called Undo brings back the last one.", ["button"]), ("The form asks for the shop too, in a field called Shop. A button brings the last one back.", ["field"]), ("The page brings the last one back.", None)):
+            model = FakeModel('{"kind": "button"}', '{"button": "Undo", "does": "it brings back what was deleted"}')
+            self.assertEqual(pages.pick(model.ask, goal, form, 0, []), ("button", {"button": "Undo", "does": "undo"}))
+            self.assertEqual(re.findall(r"^(\w+): ", model.asked[0]["messages"][0]["content"], re.MULTILINE), kinds or list(pages.MEANS))
+            question = model.asked[1]["messages"][-1]["content"]
+            self.assertTrue(all(text in question for text in pages.CLICKS))
+            self.assertLess(question.index("something else"), question.index("What is written on the button"))  # After the question, a small model takes one of these for the name.
+
+    def test_a_click_is_only_what_the_wish_says(self) -> None:
+        does = {word: text for text, word in pages.CLICKS.items()}
+        for goal, answer, expected in (
+            ("A button called Double makes an amount twice as high.", "copy", "change"), ("A button called Clear done deletes every task that is done.", "clear", "change"), ("A button called Start over deletes all expenses.", "clear", "clear"),
+            ("A button called Undo brings the last one back.", "undo", "undo"), ("A button called Star puts a star in front of it.", "clear", "change"),
+        ):
+            self.assertEqual(self.picked(goal, {"kind": "button"}, {"button": "x", "does": does[answer]})["does"], expected)
+        found = {"words": "Spent", "works_out": "the sum", "counts": "all of them", "number": "Amount", "choice_of": "Category"}
+        for goal, counts in (("It shows how much was spent today, such as Spent: $4.00", "today"), ("It shows how much was spent this month, such as Spent: $4.00", "month"), ("It shows how much was spent, such as Spent: $4.00", "all")):
+            self.assertEqual(self.picked(goal, {"kind": "result"}, found)["counts"], counts)
+
     def test_a_result_gets_a_check_that_works_it_out(self) -> None:
         found = {"words": "This month: $40.00", "works_out": "the sum", "counts": "only those from this month", "number": "Amount", "choice_of": "Category"}
         self.assertEqual(self.picked("The page shows how much was spent this month.", {"kind": "result"}, found), {"kind": "result", "label": "This month", "works": "sum", "field": "Amount", "counts": "month"})
@@ -158,6 +199,11 @@ class Planning(PageCase):
         self.assertEqual(self.picked("The page shows where most of the money goes, such as Most: Rent.", {"kind": "result"}, found), {"kind": "result", "label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"})
         found |= {"words": "on food", "works_out": "how many there are", "counts": "only those with Food"}
         self.assertEqual(self.picked('The page shows how many expenses are for food, such as "2 meals".', {"kind": "result"}, found), {"kind": "result", "label": "meals", "works": "count", "counts": "choice", "by": "Category", "choice": "Food"})
+        found |= {"words": "expenses", "works_out": "the sum", "counts": "all of them"}
+        self.assertEqual(self.picked("When no expenses exist, the page shows 'Nothing here yet'. The list displays a total count of expenses like '3 expenses'.", {"kind": "result"}, found), {"kind": "result", "label": "expenses", "works": "count", "counts": "all"})
+        self.assertEqual(self.picked("The page shows how much was spent on a number of trips, such as Trips: $40.00.", {"kind": "result"}, found)["works"], "sum")
+        for goal, works in (("The page shows the amount of the largest expense in the list, formatted as 'Biggest: $X.XX'.", "high"), ("The average of all amounts is shown.", "average"), ("The biggest category and its sum are shown.", "sum"), ("It shows the sum of the amounts.", "sum")):
+            self.assertEqual(self.picked(goal, {"kind": "result"}, found)["works"], works)
         self.assertEqual(self.picked("The page greets me.", {"kind": "result"}, found | {"works_out": "something else"}, {"words": "Hello", "when": "there are entries in the list"})["words"], "Hello")
 
     def test_nothing_is_added_twice(self) -> None:

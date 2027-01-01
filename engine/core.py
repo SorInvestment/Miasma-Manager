@@ -268,9 +268,10 @@ class Engine:
     def draft_page(self, project: dict, files: dict[str, str], request: str) -> tuple[list[dict], list[str]]:
         name, done = project["name"], [task["title"] for task in self.tasks(project["name"]) if task["state"] in ("done", "kept")]
         about = f"Make only this change: {request}" if done else f"The approved plan:\n\n{project['plan']}" + (f"\n\nThe person also asked: {request}" if request else "")
+        wishes = ([request] if done else []) if request else [] if done else pages.features(project["plan"])
         self.may_open(project, files)
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, read_form(files), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"))
+            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, read_form(files), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"), wishes, 1 if not done and len(wishes) == 1 else 0)
         return self.offer(name, request, steps, step_problems(steps, page=True))
 
     def may_open(self, project: dict, files: dict[str, str]) -> None:
