@@ -154,13 +154,24 @@ class Planning(PageCase):
 
     def test_the_manager_reads_what_it_can_choose_from(self) -> None:
         form = read_form(STARTS["tracker"].files)
-        for goal, kinds in (("A button called Undo brings back the last one.", ["button"]), ("The form asks for the shop too, in a field called Shop. A button is not needed.", ["field"]), ("The page greets me.", None)):
+        for goal, kinds in (("A button called Undo brings back the last one.", ["button"]), ("The form asks for the shop too, in a field called Shop. A button brings the last one back.", ["field"]), ("The page brings the last one back.", None)):
             model = FakeModel('{"kind": "button"}', '{"button": "Undo", "does": "it brings back what was deleted"}')
             self.assertEqual(pages.pick(model.ask, goal, form, 0, []), ("button", {"button": "Undo", "does": "undo"}))
             self.assertEqual(re.findall(r"^(\w+): ", model.asked[0]["messages"][0]["content"], re.MULTILINE), kinds or list(pages.MEANS))
             question = model.asked[1]["messages"][-1]["content"]
             self.assertTrue(all(text in question for text in pages.CLICKS))
             self.assertLess(question.index("something else"), question.index("What is written on the button"))  # After the question, a small model takes one of these for the name.
+
+    def test_a_click_is_only_what_the_wish_says(self) -> None:
+        does = {word: text for text, word in pages.CLICKS.items()}
+        for goal, answer, expected in (
+            ("A button called Double makes an amount twice as high.", "copy", "change"), ("A button called Clear done deletes every task that is done.", "clear", "change"), ("A button called Start over deletes all expenses.", "clear", "clear"),
+            ("A button called Undo brings the last one back.", "undo", "undo"), ("A button called Star puts a star in front of it.", "clear", "change"),
+        ):
+            self.assertEqual(self.picked(goal, {"kind": "button"}, {"button": "x", "does": does[answer]})["does"], expected)
+        found = {"words": "Spent", "works_out": "the sum", "counts": "all of them", "number": "Amount", "choice_of": "Category"}
+        for goal, counts in (("It shows how much was spent today, such as Spent: $4.00", "today"), ("It shows how much was spent this month, such as Spent: $4.00", "month"), ("It shows how much was spent, such as Spent: $4.00", "all")):
+            self.assertEqual(self.picked(goal, {"kind": "result"}, found)["counts"], counts)
 
     def test_a_result_gets_a_check_that_works_it_out(self) -> None:
         found = {"words": "This month: $40.00", "works_out": "the sum", "counts": "only those from this month", "number": "Amount", "choice_of": "Category"}

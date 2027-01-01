@@ -78,6 +78,11 @@ EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]
 NO_SUM = {"average": r"\baverage\b", "high": r"\b(?:biggest|largest|highest)\b", "low": r"\b(?:smallest|lowest|cheapest)\b", "count": r"\b(?:how many|count|number of)\b"}
 MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
 NAMED = {"field": re.compile(r"\bfield (?:called|named)\b|\bnew field\b|\b(?:form|page) (?:also )?asks\b", re.IGNORECASE), "button": re.compile(r"\bbutton\b", re.IGNORECASE)}  # Features that say themselves what they are.
+# A click counts as one of these only if the wish says so. Otherwise, its check would refuse a right page.
+SAYS = {does: re.compile(words, re.IGNORECASE) for does, words in {
+    "sort": r"\b(?:sorts?|sorted|order|top|first|last|from a to z)\b", "only": r"\b(?:only|hides?|filters?)\b", "copy": r"\b(?:cop(?:y|ies)|duplicates?|same|once more|repeats?)\b", "undo": r"\b(?:undo|undoes|brings? (?:\w+ ){0,5}back|restores?)\b",
+    "clear": r"\b(?:delete|remove|clear|empt(?:y|ie)|throw|forget)(?:e?s)?\b(?!.*\b(?:done|others?|only)\b)",
+}.items()}
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
 LONG_IDEA = 60  # Words.
@@ -201,6 +206,8 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
                 works = WORKS[not_a_sum(feature, fields["choice"])]
             counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
             about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
+            if counts in ("all", "month", "today") and RESULTS[works] != "top" and dated:
+                about["counts"] = "today" if re.search(r"\btoday\b", feature, re.IGNORECASE) else "month" if re.search(r"\bthis month\b", feature, re.IGNORECASE) else "all"
             return kind, about | ({} if RESULTS[works] in ("count", "early", "late") else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})
         kind = "words"
     if kind == "words":
@@ -210,6 +217,8 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
     if kind == "button":
         found = then("What is written on the button, and what does a click on it do?", button=TEXT, does=one_of([text for text, does in CLICKS.items() if does != "only" or fields["choice"]]))
         about = {"button": plain(found.get("button", "")), "does": CLICKS.get(found.get("does"), "change")}
+        if about["does"] != "change" and not SAYS[about["does"]].search(feature):
+            about["does"] = "change"
         if quoted := QUOTED.findall(feature):
             about["button"] = "".join(quoted[0]).strip()
         if about["does"] == "sort":
