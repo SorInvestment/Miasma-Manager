@@ -57,6 +57,10 @@ def tick(task: str, done: str = "yes") -> dict:
     return {"do": "type", "into": "Done", "text": done, "near": task}
 
 
+def ticked(*tasks: str, done: str = "yes") -> list[dict]:
+    return [{"do": "value", "of": "Done", "near": task, "text": done} for task in tasks]
+
+
 def crossed(text: str, no: bool = False) -> dict:
     return {"do": "look", "text": text, "style": "textDecorationLine", "has": "line-through", "no": no}
 
@@ -252,7 +256,59 @@ THIRD = [
         [[spend("200"), spend("150", "Rent"), *gone("Careful"), spend("200.50", "Travel"), *see("Careful", "Everything: $550.50"), RELOAD, *see("Careful"), delete("200.50"), *gone("Careful"), *see("200", "150", "Everything: $350.00")]],
     ),
 ]
-SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD}
+FOURTH = [
+    Change(
+        "tracker-month", "one", "Show this month", "The page shows how much was spent this month, such as This month: $40.00",
+        [("words", {"words": "This month", "when": "entries"})],
+        [[spend("40"), spend("21", "Rent", "2025-12-31"), *see("This month: $40.00", "Everything: $61.00"), spend("5", date="2026-01-31"), *see("This month: $45.00"), RELOAD, *see("This month: $45.00"), delete("40"), *see("This month: $5.00"), spend("9", date="2025-01-10"), *see("This month: $5.00")]],
+    ),
+    Change(
+        "tracker-most", "one", "Show where most of the money goes", "The page shows the category with the highest total, such as Most: Rent. Without any expenses, it doesn't show Most.",
+        [("words", {"words": "Most", "when": "entries"})],
+        [[*gone("Most"), spend("40"), *see("Most: Food"), spend("50", "Rent"), *see("Most: Rent"), spend("20"), *see("Most: Food"), RELOAD, *see("Most: Food"), delete("40"), *see("Most: Rent"), delete("50"), *see("Most: Food"), delete("20"), *gone("Most")]],
+    ),
+    Change(
+        "todo-today", "one", "Point out what is due today", "A task shows the word Today while it is due today and not done yet.",
+        [("words", {"words": "Today", "when": "entries"})],
+        [[plan("Milk", "2026-01-14"), plan("Eggs", "2026-01-16"), *gone("Today"), plan("Bread", "2026-01-15"), *see("Today"), tick("Bread"), *gone("Today"), RELOAD, *gone("Today"), tick("Bread", "no"), *see("Today"), delete("Bread"), *gone("Today"), *see("Milk", "Eggs")]],
+    ),
+    Change(
+        "todo-past", "one", "Refuse days that are over", "A task that is due before today is not added. The page says why instead. Today is fine.",
+        [("refuse", {"field": "Due", "wrong": "2020-01-01"})],
+        [[plan("Milk", "2026-01-20"), {"do": "refuse", "texts": ["Milk"], "entry": plan("Eggs", "2026-01-14")["entry"], "exact": True}, plan("Bread", "2026-01-15"), *see("Bread"), {"do": "refuse", "texts": ["Milk", "Bread"], "entry": plan("", "2026-01-20")["entry"], "exact": True}, RELOAD, *see("Milk", "Bread"), *gone("Eggs")]],
+    ),
+    Change(
+        "tracker-only", "several", "Show only the food", "A button called Only Food hides all expenses that are not for Food. Then the button is called Show all, and a click on it shows them again. The totals stay the same.",
+        [("words", {"words": "Only Food", "when": "entries"})],
+        [[spend("40"), spend("50", "Rent"), spend("7.25"), {"do": "click", "on": "Only Food"}, {"do": "only", "texts": ["40", "7.25"], "gone": "2026-01-05 Rent"}, *see("Rent: $50.00", "Everything: $97.25"), {"do": "click", "on": "Show all"}, *see("2026-01-05 Rent", "Only Food"), {"do": "click", "on": "Only Food"}, spend("9"), *see("Food: $56.25"), *gone("2026-01-05 Rent"), delete("40"), *gone("40", "2026-01-05 Rent")]],
+    ),
+    Change(
+        "tracker-oldest", "several", "Turn the order around", "A button called Oldest first puts the oldest expense at the top of the list. Until someone clicks on it, the newest one stays at the top.",
+        [("words", {"words": "Oldest first", "when": "entries"})],
+        [[spend("40", date="2026-01-07"), spend("50", "Rent", "2026-01-05"), spend("7.25", date="2026-01-09"), {"do": "order", "texts": ["7.25", "40", "50"]}, {"do": "click", "on": "Oldest first"}, {"do": "order", "texts": ["50", "40", "7.25"]}, delete("40"), *gone("40"), *see("50", "7.25", "Everything: $57.25")]],
+    ),
+    Change(
+        "todo-alldone", "several", "Finish everything at once", "A button called All done marks every task as done.",
+        [("words", {"words": "All done", "when": "entries"})],
+        [[*THREE, tick("Milk"), {"do": "click", "on": "All done"}, *ticked("Milk", "Bread", "Eggs"), RELOAD, *ticked("Milk", "Bread", "Eggs"), plan("Salt", "2026-01-20"), *ticked("Salt", done="no"), {"do": "click", "on": "All done"}, *ticked("Salt", "Milk")]],
+    ),
+    Change(
+        "todo-tomorrow", "several", "Put a task off until tomorrow", "Each task has a button called Tomorrow. It changes the due date of that task to tomorrow.",
+        [("words", {"words": "Tomorrow", "when": "entries"})],
+        [[*THREE[:2], {"do": "click", "on": "Tomorrow", "near": "Bread"}, *see("2026-01-16", "2026-01-07", "Bread"), *gone("2026-01-05"), {"do": "order", "texts": ["Milk", "Bread"]}, RELOAD, *see("2026-01-16", "2026-01-07"), {"do": "click", "on": "Tomorrow", "near": "Bread"}, *see("2026-01-16"), *gone("2026-01-17"), delete("Milk"), *gone("2026-01-07")]],
+    ),
+    Change(
+        "todo-cost", "several", "Add up what it costs", "The form asks what a task costs, in a field called Cost. Each task in the list shows its cost. The page also shows the cost of all tasks together, such as Altogether: 75",
+        [("field", {"new": {"name": "Cost", "type": "number"}}), ("total", {"field": "Cost"})],
+        [[plan("Milk", "2026-01-07", Cost="40"), plan("Bread", "2026-01-05", Cost="35"), *see("40", "35", "Altogether: 75"), tick("Milk"), *see("Altogether: 75"), RELOAD, *see("40", "Altogether: 75"), delete("Milk"), *see("Altogether: 35"), *gone("75", "40"), plan("Eggs", "2026-01-09", Cost="100"), *see("Altogether: 135")]],
+    ),
+    Change(
+        "tracker-big", "older", "Point out big expenses", "An expense in the list shows the word Big while its amount is above 100.",
+        [("words", {"words": "Big", "when": "entry", "limit": "100"})],
+        [[spend("100"), spend("40", "Rent"), *gone("Big"), spend("100.50", "Travel"), *see("Big", "Everything: $240.50"), RELOAD, *see("Big"), delete("40"), *see("Big"), delete("100.50"), *gone("Big"), *see("Everything: $100.00")]],
+    ),
+]
+SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH}
 NEWEST = "third"  # An engine that is tuned to the answers of a set gets scores there that are too good.
 
 

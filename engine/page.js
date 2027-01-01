@@ -333,6 +333,11 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
     wait: ({ seconds }) => pass(seconds * 1000),
     see({ text, what }) { if (!has([picture(), ...said].join('\n'), text)) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
     gone({ text, what }) { if (has(picture(), text)) throw new Error(`The page still shows ${what ? `${what}, ` : ''}"${text}".`); },
+    /** What a field says now, such as the box for done in the row of a task. */
+    value({ of, near, text }) {
+      const now = value(find(FIELDS, of, near));
+      if (now !== text) throw new Error(`${of}${near ? ` at ${near}` : ''} is "${now}". It has to be "${text}".`);
+    },
     order({ texts }) {
       const list = together(texts), now = [...texts].sort((a, b) => where(list, a) - where(list, b));
       if (now.join() !== texts.join()) throw new Error(`The order is ${now.join(', ')}. It has to be ${texts.join(', ')}.`);
