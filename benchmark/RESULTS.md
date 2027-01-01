@@ -39,7 +39,14 @@ Reliable is 80% or higher, Shaky is 50 to 79%, and Not recommended is below 50%.
 | Turn an idea into a plan | 100%, Reliable | 100%, Reliable | 100%, Reliable |
 | Change a web page | 67%, Shaky | Not measured yet | Not measured yet |
 
-The last row is measured differently: 10 changes to two small pages, 3 tries each, with the app's own engine, up to 3 answers, and up to 3 fixes. It comes from the development computer, not from the laptop. Of 30 tries, 20 were right, 5 were wrong but marked as done, and 5 got stuck. So look at every change to a page yourself before you keep it. [SPEC.md](../SPEC.md) has the details under build 2.
+The last row is measured differently: 10 changes to two small pages, 3 tries each, with the app's own engine, up to 3 answers, and up to 3 fixes. The rating comes from the development computer, because the laptop did only one try of each:
+
+| Computer | Tries | Right | Wrong, but marked as done | Stuck |
+|---|---|---|---|---|
+| Development computer | 30 | 20 | 5 | 5 |
+| Laptop | 10 | 5 | 5 | 0 |
+
+On the laptop, half of the changes were wrong although the app said they were done. So look at every change to a page yourself before you keep it. [SPEC.md](../SPEC.md) has the details under build 2.
 
 ## Where they fail
 
