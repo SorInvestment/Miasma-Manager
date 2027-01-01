@@ -281,8 +281,8 @@ def run_coding(model: str, runs: int) -> None:
             save_row("coding.jsonl", {"suite": suite, "rules": rules, **row})
             word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "stuck"
             print(f"  {word}: {task.id}, run {number} of {runs}, {row['fixes']} fixes ({row['seconds']:.0f}s)", flush=True)
-    write_report(suite)
     print(coding_report(saved()))
+    write_report(suite)
 
 
 def run_project(model: str, number: int) -> None:
