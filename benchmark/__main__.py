@@ -10,8 +10,10 @@ import urllib.error
 from pathlib import Path
 
 from engine import ollama
+from engine.__main__ import FOLDER
 from engine.page import find_browsers
 
+from . import project
 from .changes import NEWEST, SETS, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .grade import grade, grade_code
@@ -260,6 +262,17 @@ def test_laptop(models: list[str], runs: int, timeout: float) -> None:
     print(build_chip_report(read_results(suite_id(load_tasks()), "chip.jsonl")))
 
 
+def run_project(model: str, number: int) -> None:
+    """Let the team build one big project from a long wish, in parts. A new number starts a new project."""
+    connect([model])
+    folder = FOLDER / "tries" / f"project-{model.replace(':', '-').replace('/', '-')}-{number}"
+    print(f"\nBuilding in {folder}", flush=True)
+    result = project.build(folder, model, ollama.chat, lambda event: print(f"  {event['agent']}: {event['text'].splitlines()[0]}", flush=True))
+    report = project.project_report(result)
+    (folder / "RESULTS.md").write_text(report, encoding="utf-8", newline="\n")
+    print(report)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m benchmark", description="Test local AI models on beginner Python tasks.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -278,6 +291,9 @@ def main() -> None:
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
     pages.add_argument("--drafts", type=int, nargs="+", default=[3], choices=(1, 3), help="how many answers the agent may give before the first fix (default 3, as in the app). Use 1 3 to compare both")
     pages.add_argument("--second", help="a second model that starts over when the first one is stuck")
+    big = commands.add_parser("project", help="let the team build one big project in parts, working alone, or continue one that was stopped")
+    big.add_argument("--model", default=DEFAULT)
+    big.add_argument("--number", type=int, default=1, help="a new number starts a new project (default 1)")
     laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
     laptop.add_argument("--models", nargs="+", default=NEWER)
     laptop.add_argument("--runs", type=int, default=5, help="passes over all 20 tasks for each newer model (default 5)")
@@ -294,6 +310,8 @@ def main() -> None:
             elif args.command == "pages":
                 for drafts in args.drafts:
                     run_pages(args.set, args.models, args.runs, drafts, args.second)
+            elif args.command == "project":
+                run_project(args.model, args.number)
             elif args.command == "laptop":
                 test_laptop(args.models, args.runs, args.timeout)
             else:

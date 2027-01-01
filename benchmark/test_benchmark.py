@@ -7,14 +7,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from engine.ollama import Reply
+from engine.ollama import ModelError, Reply
 from engine.page import find_browsers
+from engine.test_engine import FakeModel
 
 from . import __main__ as command
 from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
 from .grade import extract_files, grade
 from .memory import Peak, read_tasklist
+from .project import IDEA, WISHES, build, project_report
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
@@ -322,6 +324,31 @@ class Pages(unittest.TestCase):
         self.assertIn("| Change a web page | Not measured yet |", build_report([row]))
         pages = [{"model": "m", "passed": passed} for passed in (True, True, False)]
         self.assertIn("| Change a web page | Shaky (67%) |", build_report([row], pages=pages))
+
+
+@unittest.skipUnless(find_browsers(), "needs a browser")
+class BigProject(unittest.TestCase):
+    PLAN = "## Goal\nA page for your expenses.\n\n## Features\n- A text for an empty list\n- A warning about the budget\n- A note\n- A shop\n- A second list\n\n## Done when\n- You add an expense."
+
+    def steps(self, title: str, goal: str, words: str, when: str) -> list[str]:
+        return [json.dumps({"steps": [{"title": title, "kind": "change", "goal": goal}]}), json.dumps({"kind": "words"}), json.dumps({"words": words, "when": when})]
+
+    def test_it_is_built_in_parts_and_goes_on_after_a_stop(self) -> None:
+        empty = self.steps("Say when it is empty", "When the list is empty, the page says 'Nothing here yet'.", "Nothing here yet", "the list is empty")
+        budget = self.steps("Warn", "When the total is above $500, the page says 'Over budget'.", "Over budget", "there are entries in the list")
+        solved = [(WEB / "solutions" / f"tracker-{name}.md").read_text(encoding="utf-8") for name in ("empty", "budget")]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            with self.assertRaises(ModelError):
+                build(Path(folder), "test", FakeModel(self.PLAN, *empty, ModelError("Ollama stopped answering.")))
+            model = FakeModel(solved[0], *budget, solved[1].replace("  showTotals();", "  showTotals();\n  find('empty').hidden = entries.length > 0;").replace('<p id="budget"', '<p id="empty">Nothing here yet</p>\n  <p id="budget"'))
+            result = build(Path(folder), "test", model)
+            self.assertEqual(build(Path(folder), "test", FakeModel())["wishes"], result["wishes"])
+        self.assertEqual((model.replies, result["parts"], [step["state"] for step in result["steps"]]), ([], 2, ["done", "done"]))
+        self.assertEqual([wish for wish, problem in result["wishes"].items() if not problem], ["tracker-empty", "tracker-budget"])
+        self.assertIn("| 2 | 2 | 2 | 0 | 2 of 12 |", project_report(result))
+
+    def test_every_wish_is_in_the_idea(self) -> None:
+        self.assertEqual(IDEA.count("\n- "), len(WISHES))
 
 
 if __name__ == "__main__":
