@@ -251,25 +251,40 @@ function steps({ steps: drafted, problems }) {
     el('p', `Read the ${project().page ? 'checks. The AI picked them' : 'samples and the checks. The AI worked them out'}, and it can be wrong. The agents are judged by them.`, { className: 'warning' }),
     ...cards,
     ...(problems.length ? [el('p', project().page && drafted.some((step) => !step.checks.length) ? 'The Manager found no way to test a step. Pick one yourself in the list above, or let the Manager try again.' : "These steps can't be used yet.", { className: 'warning' }), list(problems)] : []),
-    choices(problems.length ? button('Try again', () => tell('steps')) : button('Approve the steps', () => tell('build')), careful('Forget these steps', 'Really forget them?', () => tell('forget'))),
+    ...(!problems.length && project().allowed && aloneSteps(drafted) ? [night(aloneSteps(drafted))] : []),
+    choices(
+      problems.length ? button('Try again', () => tell('steps')) : button('Approve the steps', () => tell('build')),
+      ...(!problems.length && project().allowed && aloneSteps(drafted) ? [button('Approve, and work without me', () => tell('build', { alone: true }), 'plain')] : []),
+      ...(!problems.length && laterPart() && aloneSteps(drafted) && aloneSteps(drafted) <= project().most_alone / 2 ? [button('Approve, and plan the next part too', () => tell('build', { more: true }), 'plain')] : []),
+      careful('Forget these steps', 'Really forget them?', () => tell('forget'))),
     askFor('Should all of it be different?', 'Ask for new steps', (text) => tell('steps', { text })),
   ];
 }
+
+/** How many steps the team could do while the player is away. None if there is only one, or if nobody could tell whether they work. */
+const aloneSteps = (drafted = []) => {
+  const all = [...project().tasks.filter((task) => task.state === 'waiting'), ...drafted], decide = project().tasks.some((task) => task.state === 'needs you');
+  return all.length > 1 && all.length <= project().most_alone && !decide && all.every((step) => step.checks.length || step.screen) ? all.length : 0;
+};
+const night = (count) => el('p', `Going away, or to bed? The team can do all ${count} steps alone. Nothing changes in your project until you have looked at each one. Plug the laptop in, and leave it open. A step takes about 1 to 7 minutes.`);
 
 const permission = () => [
   el('h4', project().page ? 'May the team open its pages on this computer?' : 'May the team run code on this computer?'),
   el('p', project().permission),
   el('p', `The Reviewer has to ${project().page ? 'use the page' : 'run the code'} to test it. You are asked once for each project.`),
-  choices(button('Allow it for this project', () => tell('allow'))),
+  ...(aloneSteps() ? [night(aloneSteps())] : []),
+  choices(button('Allow it for this project', () => tell('allow')), ...(aloneSteps() ? [button('Allow it, and work without me', () => tell('allow', { alone: true }), 'plain')] : [])),
 ];
 
 const ready = (task) => [
   el('h4', `Next: ${task.title}`), el('p', by(task), { className: 'quiet' }), ...about(task),
-  choices(button('Start', () => tell('work')), careful('Skip this step', 'Really skip it?', () => tell('decide', { task: task.id, choice: 'skip' }))),
+  ...(aloneSteps() ? [night(aloneSteps())] : []),
+  choices(button('Start', () => tell('work')), ...(aloneSteps() ? [button('Work without me', () => tell('work', { alone: true }), 'plain')] : []), careful('Skip this step', 'Really skip it?', () => tell('decide', { task: task.id, choice: 'skip' }))),
 ];
 
 const working = () => [
   el('h4', '', { id: 'doing' }), el('p', '', { id: 'sofar', className: 'quiet' }),
+  ...(project()?.shift ? [el('p', `The team works alone. ${project().tasks.filter((task) => task.state === 'needs you').length} steps are finished so far. You will look at each one before it counts.`)] : []),
   el('pre', '', { id: 'writing', className: 'dark' }),
   row(button('Stop', () => send('stop'), 'plain')),
   el('p', 'You can close the computer and walk around, or even close the page. The team keeps working as long as the terminal window is open.'),
@@ -291,12 +306,15 @@ function follow({ text, seconds, stopping }) {
 function decide(task) {
   const who = NAMES[task.agent], stuck = task.state === 'stopped', { parts, after } = review(task, stuck);
   const pick = (choice) => () => tell('decide', { task: task.id, choice });
+  const more = project().tasks.filter((other) => other.state === 'needs you' && other !== task).length, lost = task.needing.length;
+  const sure = (text) => (lost ? `${text} ${lost} ${lost === 1 ? 'step needs' : 'steps need'} it and will go too` : text);
   return [
+    ...(more ? [el('p', `The team finished ${more + 1} steps. Look at them one at a time. ${more === 1 ? 'One more comes' : `${more} more come`} after this one.`, { className: 'warning' })] : []),
     el('h4', stuck ? `The ${who} is stuck on: ${task.title}` : `The ${who} finished: ${task.title}`),
     ...parts, ...tryIt(), ...after,
     stuck
-      ? choices(button('Let the agent try again', pick('again')), button('Split it into smaller steps', pick('smaller'), 'plain'), careful('Skip this step', 'Really skip it?', pick('skip')))
-      : choices(button('Accept', pick('accept')), careful('Throw it away', 'Really throw it away?', pick('reject'))),
+      ? choices(button('Let the agent try again', pick('again')), button('Split it into smaller steps', pick('smaller'), 'plain'), careful('Skip this step', sure('Really skip it?'), pick('skip')))
+      : choices(button('Accept', pick('accept')), careful('Throw it away', sure('Really throw it away?'), pick('reject'))),
     askFor(stuck ? 'Or say what to do differently' : 'Or say what is wrong', 'Send it back', (text) => tell('problem', { task: task.id, text })),
   ];
 }
@@ -346,8 +364,19 @@ function asFile() {
   return box;
 }
 
-const finished = () => [
-  el('p', project().page ? 'Your page is ready. You can open it here at any time. Its files are in this folder:' : 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
+/** Whether the plan has a part after the one whose steps are on the screen. */
+const laterPart = () => project().part && project().part.number < project().part.of;
+
+/** The next part of a big plan. It is planned only now, from what the page really is by now. */
+const nextPart = ({ features, number, of }) => [
+  el('p', `This part is finished. Try it before you go on, because the next part builds on it.`), ...tryIt(),
+  el('h4', `Next: part ${number} of ${of}`), list(features),
+  choices(button('Plan this part', () => tell('part')), careful('Leave this part out', 'Really leave it out?', () => tell('skip_part'))),
+  askFor('Or add or fix something else first', 'Ask the Manager', (text) => tell('steps', { text })),
+  ...(project().undo ? [row(careful(`Undo: ${project().undo}`, 'Really undo it?', () => tell('undo')))] : []),
+];
+
+const finished = () => [  el('p', project().page ? 'Your page is ready. You can open it here at any time. Its files are in this folder:' : 'Nothing is waiting. This is a normal folder with Git history, and it works without this app:'),
   el('pre', `${project().folder}${project().program && !project().page ? `\npython ${project().program}` : ''}`),
   ...tryIt(), ...(project().page ? [asFile()] : []),
   el('h4', 'What is next?'),
@@ -375,6 +404,7 @@ function view() {
   if (open.draft) return steps(open.draft);
   if (!open.plan) return first();
   if (!open.approved) return plan();
+  if (begun(open) && open.part) return nextPart(open.part);
   return begun(open) ? finished() : planned();
 }
 

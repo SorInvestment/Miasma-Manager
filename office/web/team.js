@@ -15,8 +15,8 @@ export const STATES = {
 const BUSY = ['working', 'fixing', 'in review'];
 
 export const send = (action, body = {}) => ask(`/api/team/${action}`, body);
-/** The first step that is not finished. It is the one in progress, or the one the player has to look at. */
-export const openTask = (project) => project.tasks.find((task) => ['waiting', 'needs you', 'stopped', ...BUSY].includes(task.state));
+/** The step in progress, or the one the player has to look at next. The engine knows which one that is. */
+export const openTask = (project) => project.tasks.find((task) => task.id === project.current);
 
 /** Whether any work was ever asked for. A page that a project starts from doesn't count. */
 export const begun = (project) => project.tasks.some((task) => task.state !== 'start');
@@ -41,6 +41,7 @@ export function now(team) {
   if (project.draft) return ask('manager', 'Read the steps');
   if (!project.plan) return ask('manager', 'Tell the Manager your idea');
   if (!project.approved) return ask('manager', 'Read the plan');
+  if (project.part && begun(project)) return ask('manager', 'Plan the next part');
   return begun(project) ? null : ask('manager', 'Ask the Manager for the steps');
 }
 
@@ -98,7 +99,7 @@ export function agentSays(id, team, open) {
   const show = ['Show me', () => open('build')], record = ['What have you done?', () => open('team', id)];
   if (word === 'idle') return { say: `${JOBS[id]} I have nothing to do right now.`, choices: [record] };
   // Someone else can be busy with an earlier step.
-  const mine = task.agent === id ? task : team.open.tasks.find((found) => found.agent === id && found.state === 'waiting');
+  const mine = task.agent === id ? task : team.open.tasks.find((found) => found.agent === id && STATES[found.state] === STATES[word]);
   const say = {
     waiting: `I'm waiting for my turn. My next step is: ${mine.title}.`,
     working: `I'm working on this step: ${mine.title}.`,

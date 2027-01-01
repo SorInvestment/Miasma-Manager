@@ -6,8 +6,9 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from engine import ollama
-from engine.core import PAGE_PERMISSION, PERMISSION, Engine
+from engine import ollama, shift
+from engine.awake import awake
+from engine.core import BUSY, PAGE_PERMISSION, PERMISSION, Engine
 from engine.features import DOES
 from engine.manager import SCREEN, open_ended, plan_problems
 from engine.project import Refused
@@ -16,9 +17,8 @@ from engine.runner import NOTHING_LEFT
 from engine.starts import STARTS, TERMINAL
 
 ANYTIME = ("look", "agent", "stop", "save_page")
-IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out", "switch", "pick", "open_page", "show_wrong", "export")
+IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out", "switch", "pick", "open_page", "show_wrong", "export", "part", "skip_part")
 CHOICES = ("accept", "reject", "again", "replace", "skip", "smaller")
-OPEN = ("waiting", "needs you", "stopped")
 START_LIST = {
     name: {"title": start.title, "already": start.already, "kinds": start.kinds, "asks": {kind: {part: list(ask) for part, ask in more.asks.items()} for kind, more in start.more.items()}} for name, start in STARTS.items()
 } | {TERMINAL: {"title": "a program in a terminal window", "already": [], "kinds": {}, "asks": {}}}
@@ -37,6 +37,10 @@ class Team:
         self.trouble = ""
         events = self.engine.events()
         self.opened = events[-1]["project"] if events else None
+        # A shift that was cut off goes on from the last finished step.
+        if working := next((project["name"] for project in self.engine.projects() if project["shift"]), None):
+            self.opened = working
+            self.start(self.alone, working, planning=False)
 
     # ---------- working in the background ----------
 
@@ -59,6 +63,8 @@ class Team:
             work()
         except Stopped:
             self.trouble = "You stopped it. Start again when you are ready."
+            if self.engine.project(self.opened)["shift"]:
+                self.engine.end_shift(self.opened, "You stopped the shift.")
         except (Refused, ollama.ModelError) as error:
             self.trouble = str(error)
         except Exception:
@@ -69,9 +75,14 @@ class Team:
 
     def carry_on(self, project: str) -> None:
         """Go straight on to the next task, unless the player has to decide something first."""
-        following = next((task for task in self.engine.tasks(project) if task["state"] in OPEN), None)
-        if following and following["state"] == "waiting" and self.engine.project(project)["allowed"]:
-            self.start(self.engine.work, project, planning=False)
+        following, known = self.engine.next_step(project), self.engine.project(project)
+        if following and following["state"] == "waiting" and known["allowed"]:
+            self.start(self.alone if known["shift"] else self.engine.go_on, project, planning=False)
+
+    def alone(self, project: str) -> None:
+        with awake():
+            ollama.check_ready(self.engine.model)
+            self.engine.go_on(project)
 
     # ---------- what the player can do ----------
 
@@ -125,9 +136,9 @@ class Team:
 
     def steps(self, project: str, text: str = "") -> None:
         """Ask for steps: for a new plan, for a change to a finished project, or again with more to go on."""
-        last = self.engine.project(project)["draft"]
-        request = "\n".join(filter(None, [last and last["request"], text and self.typed(text)]))
-        self.start(self.engine.draft, project, request)
+        last = self.engine.project(project)["draft"] or {}
+        request = "\n".join(filter(None, [last.get("request"), text and self.typed(text)]))
+        self.start(partial(self.engine.draft, part=bool(last.get("milestone"))), project, request)
 
     def change(self, project: str, step: int, text: str) -> None:
         self.start(self.engine.change_step, project, self.drafted(project), step, self.typed(text))
@@ -138,9 +149,20 @@ class Team:
     def drop(self, project: str, step: int) -> None:
         self.engine.drop_step(project, step)
 
-    def build(self, project: str) -> None:
+    def build(self, project: str, alone: bool = False, more: bool = False) -> None:
+        """Queue the steps. Then start, let the team work alone, or plan the next part first."""
         self.engine.approve_steps(project, self.drafted(project))
-        self.carry_on(project)
+        if more:
+            self.part(project)
+        else:
+            self.work(project, alone)
+
+    def part(self, project: str) -> None:
+        ollama.check_ready(self.engine.model)
+        self.start(partial(self.engine.draft, part=True), project)
+
+    def skip_part(self, project: str) -> None:
+        self.engine.skip_part(project)
 
     def drafted(self, project: str) -> list[dict]:
         draft = self.engine.project(project)["draft"]
@@ -148,11 +170,13 @@ class Team:
             raise Refused("There are no steps to read.")
         return draft["steps"]
 
-    def allow(self, project: str) -> None:
+    def allow(self, project: str, alone: bool = False) -> None:
         self.engine.allow(project)
-        self.carry_on(project)
+        self.work(project, alone)
 
-    def work(self, project: str) -> None:
+    def work(self, project: str, alone: bool = False) -> None:
+        if alone and self.engine.project(project)["allowed"]:
+            self.engine.start_shift(project)
         self.carry_on(project)
 
     def decide(self, project: str, task: int, choice: str) -> None:
@@ -235,14 +259,19 @@ class Team:
     def details(self, name: str, planning: bool) -> dict:
         project, tasks = self.engine.project(name), self.engine.tasks(name)
         draft, plan, page = project["draft"], project["plan"], project["kind"] == "page"
+        working = next((task for task in tasks if task["state"] in BUSY), None) or self.engine.next_step(name)
+        parts = self.engine.milestones(name)
+        following = self.engine.next_part(name)
         asks = (plan and not project["approved"]) or draft or any(task["draft"] for task in tasks)
         return {
             **{key: project[key] for key in ("name", "title", "plan")}, "allowed": bool(project["allowed"]), "approved": bool(project["approved"]),
             "page": page, "start": self.engine.start(name), "permission": PAGE_PERMISSION if page else PERMISSION, "form": known_form(tasks, draft) if page else [],
-            "problems": plan_problems(plan) if plan else [],
+            "problems": plan_problems(plan) if plan else [], "shift": bool(project["shift"]), "current": working and working["id"], "most_alone": shift.MOST_ALONE,
+            "part": following and {"features": following["features"], "number": parts.index(following) + 1, "of": len(parts)},
             "draft": {"problems": draft["problems"], "steps": [readable(step, plan) for step in draft["steps"]]} if draft else None,
             "tasks": [
                 {**{key: task[key] for key in ("id", "state", "note", "tries")}, **readable(task, plan), "report": task["report"] and read_report(task),
+                 "needing": [other["title"] for other in shift.needing(task["id"], tasks)],
                  "draft": task["draft"] and {"why": task["draft"]["why"], "checks": in_words(task["draft"]["checks"])}}
                 for task in tasks
             ],

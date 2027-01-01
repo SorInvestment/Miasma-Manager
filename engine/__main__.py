@@ -6,8 +6,9 @@ import sys
 from functools import partial
 from pathlib import Path
 
-from . import ollama
+from . import ollama, shift
 from .agent import NAMES
+from .awake import awake
 from .core import PAGE_PERMISSION, PERMISSION, Engine, claim
 from .features import DOES
 from .kinds import LINES, MORE
@@ -17,7 +18,6 @@ from .review import describe, shorten
 from .starts import STARTS, TERMINAL
 
 FOLDER = Path(__file__).parent.parent / "my_office"
-OPEN = ("waiting", "needs you", "stopped")
 
 
 class Progress:
@@ -174,9 +174,11 @@ def pick_kind(kinds: dict[str, str]) -> tuple[str, dict]:
     return kind, {}
 
 
-def steps(engine: Engine, name: str, request: str = "") -> None:
+def steps(engine: Engine, name: str, request: str = "", part: bool = False) -> bool:
+    """Returns whether the team should do them alone."""
     saved = engine.project(name)["draft"]
-    drafted, problems = (saved["steps"], saved["problems"]) if saved and not request else engine.draft(name, request)
+    drafted, problems = (saved["steps"], saved["problems"]) if saved and not request else engine.draft(name, request, part)
+    part = part or bool((engine.project(name)["draft"] or {}).get("milestone"))
     page = engine.project(name)["kind"] == "page"
     while True:
         show_steps(drafted)
@@ -187,10 +189,12 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
         if page:
             print("To pick another check for a step, type check and its number, such as: check 1")
         print("To change one step, type its number and what to change, such as: 2 ask for the name first" + ("\nTo leave one out, type drop and its number, such as: drop 2" if len(drafted) > 1 else ""))
+        if not problems and len(drafted) > 1:
+            print("To let the team do all steps while you are away, type alone. Nothing changes in your project until you have looked at each one. Plug the laptop in, and leave it open.")
         answer = input("Press Enter to try again, or say what to change: " if problems else "Type yes to start, or say what to change: ").strip()
-        if answer.lower() == "yes" and not problems:
+        if answer.lower() in ("yes", "alone") and not problems:
             engine.approve_steps(name, drafted)
-            return
+            return answer.lower() == "alone"
         one, drop = re.fullmatch(r"(\d+)\W* (.+)", answer), re.fullmatch(r"drop (\d+)", answer.lower())
         other = re.fullmatch(r"check (\d+)", answer.lower()) if page else None
         if other and 1 <= int(other[1]) <= len(drafted):
@@ -204,7 +208,7 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
             drafted, problems = engine.change_step(name, drafted, int(one[1]), one[2])
         else:
             request = f"{request}\n{answer}".strip()
-            drafted, problems = engine.draft(name, request)
+            drafted, problems = engine.draft(name, request, part)
 
 
 def send_back(engine: Engine, task: dict, why: str) -> None:
@@ -253,35 +257,49 @@ def decide(engine: Engine, task: dict) -> None:
         engine.reject(task["id"], answer)  # The checks that fail now will prove the fix.
 
 
-def build(engine: Engine, name: str) -> None:
+def build(engine: Engine, name: str, alone: bool = False) -> None:
     """Work through every open task, asking the player whenever something needs a decision."""
-    while waiting := [task for task in engine.tasks(name) if task["state"] in OPEN]:
+    while task := engine.next_step(name):
         try:
-            if waiting[0]["state"] != "waiting":
-                decide(engine, waiting[0])
+            if engine.project(name)["shift"]:
+                with awake():
+                    engine.go_on(name)
+                continue
+            if task["state"] != "waiting":
+                decide(engine, task)
                 continue
             if not engine.project(name)["allowed"]:
                 print(f"\n{PAGE_PERMISSION if engine.project(name)['kind'] == 'page' else PERMISSION}")
                 if input("Type yes to allow this project to run code: ").strip().lower() != "yes":
                     sys.exit("Nothing was run. Your plan is saved.")
                 engine.allow(name)
-            engine.work(name)
+            if alone:
+                alone = False
+                engine.start_shift(name)
+                continue
+            engine.go_on(name)
         except Refused as error:
             print(f"\n{error}")
 
 
 def play(engine: Engine) -> None:
-    name = choose(engine)
+    name, alone = choose(engine), False
     if not engine.project(name)["approved"]:
         plan(engine, name)
     if all(task["state"] == "start" for task in engine.tasks(name)) or engine.project(name)["draft"]:
-        steps(engine, name)
+        alone = steps(engine, name)
     while True:
-        build(engine, name)
+        build(engine, name, alone)
+        alone = False
         print(f"\nNothing is waiting. The project is in {engine.code(name).root}")
         page = engine.project(name)["kind"] == "page"
         if page:
             print("Open the page in the office to use it with what you entered. Type save to make one file of it that opens with a double-click.")
+        if part := engine.next_part(name):
+            print("The next part of your plan:\n" + "\n".join(f"  - {feature}" for feature in part["features"]))
+            if input("Type yes to plan it now, or press Enter to leave it for later: ").strip().lower() == "yes":
+                alone = steps(engine, name, part=True)
+                continue
         answer = input("Say what to add or fix next, type undo to take back the last change, or press Enter to stop: ").strip()
         if not answer:
             return
@@ -293,11 +311,11 @@ def play(engine: Engine) -> None:
             except Refused as error:
                 print(error)
         else:
-            steps(engine, name, answer)
+            alone = steps(engine, name, answer)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m engine", description="Build a small Python program or an expense tracker with its own page, with AI agents that run on this computer.")
+    parser = argparse.ArgumentParser(prog="python -m engine", description="Build a small Python program, or a project with its own page, with AI agents that run on this computer.")
     parser.add_argument("--model", default=ollama.DEFAULT_MODEL)
     parser.add_argument("--folder", type=Path, default=FOLDER, help="where projects are saved (default: my_office)")
     args = parser.parse_args()

@@ -435,9 +435,6 @@ class Engine:
             except BaseException:
                 self.move(task, "waiting", "Stopped before finishing. It will start again from the beginning.")
                 raise
-            task = self.task(task["id"])
-            if task["state"] == "stopped" and not task["report"]["asks"] and not task["split"] and (task["files"] == PAGE or self.project(name)["shift"]):
-                self.split(task)
             return self.task(task["id"])
 
     def next_step(self, name: str) -> dict | None:
@@ -446,7 +443,10 @@ class Engine:
     def go_on(self, name: str) -> None:
         """Work until the player has to decide something. During a shift, that is when nothing is left that the team can do alone."""
         while (task := self.next_step(name)) and task["state"] == "waiting":
-            self.work(name)
+            task = self.work(name)
+            if task["state"] == "stopped" and not task["report"]["asks"] and not task["split"] and (task["files"] == PAGE or self.project(name)["shift"]):
+                with self.one_at_a_time():
+                    self.split(task)
         if self.project(name)["shift"]:
             self.end_shift(name)
 
@@ -715,15 +715,19 @@ class Engine:
 
     def program(self, name: str) -> tuple[str | None, dict[str, str]]:
         """The file a person starts, and the project's files with any change that waits for a decision."""
-        tasks = [task for task in self.tasks(name) if task["state"] in ("done", "kept", "needs you", "stopped")]
-        files = self.code(name).files()
-        for task in tasks:
-            if task["state"] in ("needs you", "stopped"):
-                files |= task["result"] or {}
+        now, files = self.to_decide(name), self.code(name).files()
+        tasks = [task for task in self.tasks(name) if task["state"] in ("done", "kept") or now and task["id"] == now["id"]]
+        if now and now["result"]:
+            files = merge(files, now["base"], now["base"] | now["result"]) or now["base"] | now["result"]
         if files.keys() == set(PAGE):
             return PAGE[0], files
         used = [file for task in tasks for check in task["checks"] if "typed" in check for file in check["files"]]
         return next((file for file in [*reversed(used), *files] if "__main__" in files.get(file, "")), None), files
+
+    def to_decide(self, name: str) -> dict | None:
+        """The step that waits for the player's decision now. After a shift there can be more, and they come one at a time."""
+        task = self.next_step(name)
+        return task if task and task["state"] != "waiting" else None
 
     def try_out(self, name: str, typed: list[str], seed: int) -> dict:
         """Let the player use the program before deciding. It starts from the beginning each time, with nothing saved."""
@@ -746,7 +750,8 @@ class Engine:
 
     def deciding(self, name: str) -> bool:
         """Whether a change waits for a decision. What the player enters until then is only for trying it out."""
-        return any(task["state"] in ("needs you", "stopped") and task["result"] for task in self.tasks(name))
+        task = self.to_decide(name)
+        return bool(task and task["result"])
 
     def open_page(self, name: str) -> dict:
         return {"page": one_file(self.page_files(name)), "saved": self.code(name).saved(), "keeps": not self.deciding(name)}
@@ -860,7 +865,7 @@ class Engine:
         """Turn what the player just did on their page into a check, without any AI. Words are what the page should show then, or should not."""
         if not words.strip():
             raise Refused("Write down the words or the number first.")
-        task = next((task for task in self.tasks(name) if task["state"] in ("waiting", "needs you", "stopped")), None)
+        task = self.next_step(name)
         if task and task["state"] == "waiting":
             raise Refused("The team still has work to do. Show the mistake again when that is finished.")
         known = {"type": ("into", "text"), "click": ("on",), "reload": ()}
