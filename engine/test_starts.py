@@ -202,7 +202,7 @@ class Building(EngineCase):
         return engine
 
     def test_a_bank_file_from_idea_to_a_finished_step(self) -> None:
-        picked = json.dumps({"kind": "over"}), json.dumps({"words": "too much", "limit": "$900"})
+        picked = json.dumps({"kind": "over"}), json.dumps({"words": "too much", "limit": 0})  # A small model answers a limit of 0, or even only a bracket.
         engine = self.working("Show me what is in the CSV file from my bank.", "When more than $900 went out in a month, it says 'Too much'.", *picked, TOO_MUCH)
         self.assertEqual(engine.start("mine"), "bank")
         asked = [one["messages"] for one in self.model.asked]

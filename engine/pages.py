@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 
 from .features import KINDS, SAME, WORKS, make_check
-from .kinds import LINES
+from .kinds import LINES, NUMBER
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
 from .starts import Start
@@ -64,7 +64,7 @@ MEANS = {
     "words": "anything else. The page shows certain words, such as a message or a warning",
 }
 CLICKS = {  # What the Manager answers, and the word for it in a check.
-    "it sorts the list": "sort", "it shows only entries with one choice": "only", "it deletes all entries": "clear", "it copies an entry": "copy", "it brings back what was deleted": "undo", "something else": "change",
+    "it sorts the list": "sort", "it shows only entries with one choice": "only", "it deletes every entry, so that the list is empty": "clear", "it copies an entry": "copy", "it brings back what was deleted": "undo", "something else, such as hiding or changing entries": "change",
 }
 RESULTS = {text: works for works, text in WORKS.items()}
 ELSE = "something else"
@@ -77,6 +77,7 @@ EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]
 # A small model often answers "the sum", whatever the feature says. These words say it plainly.
 NO_SUM = {"average": r"\baverage\b", "high": r"\b(?:biggest|largest|highest)\b", "low": r"\b(?:smallest|lowest|cheapest)\b", "count": r"\b(?:how many|count|number of)\b"}
 MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
+NAMED = {"field": re.compile(r"\bfield (?:called|named)\b|\bnew field\b|\b(?:form|page) (?:also )?asks\b", re.IGNORECASE), "button": re.compile(r"\bbutton\b", re.IGNORECASE)}  # Features that say themselves what they are.
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
 LONG_IDEA = 60  # Words.
@@ -156,6 +157,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
     """Two short questions: what kind of feature is it, and what is it about? The answers can only be what the form really has."""
     fields = {name: [field["name"] for field in form if field["type"] in types] for name, types in (("number", ["number"]), ("choice", ["choice"]), ("plain", ["text", "number", "date", "time"]))}
     left = [kind for kind in KINDS if kind not in without and (kind != "total" or fields["number"]) and (kind != "choice" or fields["choice"])]
+    left = next(([kind] for kind, words in NAMED.items() if kind in left and words.search(feature)), left)
     system = PICK.format(kinds="\n".join(f"{kind}: {MEANS[kind]}." for kind in left))
     has = ", ".join(field["name"] + (f" ({', '.join(field['choices'])})" if field.get("choices") else "") for field in form)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"The form of the page: {has}.\nThe feature: {feature}"}]
@@ -168,7 +170,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
             return {}
 
     def then(question: str, **shape: dict) -> dict:
-        messages.extend([{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": question}])
+        messages.extend([{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": choose(shape) + question}])
         return answer(shape)
 
     kind = answer({"kind": one_of(left)}, 30).get("kind", "words")
@@ -207,7 +209,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         return kind, shown_words(plain(found.get("words", "")), WHEN[found.get("when", "there are entries in the list")], feature)
     if kind == "button":
         found = then("What is written on the button, and what does a click on it do?", button=TEXT, does=one_of([text for text, does in CLICKS.items() if does != "only" or fields["choice"]]))
-        about = {"button": plain(found.get("button", "")), "does": CLICKS[found.get("does", "something else")]}
+        about = {"button": plain(found.get("button", "")), "does": CLICKS.get(found.get("does"), "change")}
         if quoted := QUOTED.findall(feature):
             about["button"] = "".join(quoted[0]).strip()
         if about["does"] == "sort":
@@ -235,15 +237,21 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
     kind = answer({"kind": one_of(left)}, 30).get("kind", left[-1])
     if not (asks := start.more[kind].asks):
         return kind, {}
+    shapes = {name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else {"type": "number"} if shape == NUMBER else TEXT for name, (_, shape) in asks.items()}
     questions = "\n".join(f"{name}: {question}" for name, (question, _) in asks.items())
-    messages += [{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": f"Answer these about the feature, with its exact names, words, and numbers:\n{questions}"}]
-    found = answer({name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else TEXT for name, (_, shape) in asks.items()}, 200)
-    about = {name: value if isinstance(value, list) else plain(value) for name, value in found.items()}
-    if "limit" in about:
-        about["limit"] = re.sub(r"[$,\s]", "", about["limit"])
+    messages += [{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": f"{choose(shapes)}Answer these about the feature, with its exact names, words, and numbers:\n{questions}"}]
+    found = answer(shapes, 200)
+    about = {name: value if isinstance(value, list) else plain(str(value)) for name, value in found.items()}
+    if "limit" in asks and (limit := LIMIT.search(feature)):
+        about["limit"] = limit[1].replace(",", "")
     if "words" in about and (quoted := QUOTED.findall(feature)):
         about["words"] = "".join(quoted[0]).strip()
     return kind, about
+
+
+def choose(shape: dict) -> str:
+    """The answers to choose from. The shape alone only bends whatever the model wanted to say into one of them, without telling it that there are others."""
+    return "".join(f"The answers for {name}: {' | '.join(one['enum'])}.\n\n" for name, one in shape.items() if "enum" in one)
 
 
 def one_of(words: list[str]) -> dict:

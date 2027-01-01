@@ -74,6 +74,12 @@ For the bank file, the website, and the game, there are five typical requests ea
 python -m benchmark pages --set starts --runs 1
 ```
 
+The set `starts2` has five others for each. They were written before the engine was changed because of the first ones, so they show whether a change helps in general:
+
+```bash
+python -m benchmark pages --set starts2 --runs 1
+```
+
 One big project tests building in parts, with the team working alone. It starts from a long wish with twelve things:
 
 ```bash

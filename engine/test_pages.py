@@ -1,6 +1,7 @@
 """Projects for the browser, from the idea to the finished page. The AI's answers are scripted, and the browser is real."""
 import io
 import json
+import re
 import sqlite3
 import unittest
 from contextlib import closing, redirect_stdout
@@ -150,6 +151,16 @@ class Planning(PageCase):
     def picked(self, goal: str, *answers: dict) -> dict:
         kind, about = pages.pick(FakeModel(*map(json.dumps, answers)).ask, goal, read_form(STARTS["tracker"].files), 0, [])
         return {"kind": kind, **about}
+
+    def test_the_manager_reads_what_it_can_choose_from(self) -> None:
+        form = read_form(STARTS["tracker"].files)
+        for goal, kinds in (("A button called Undo brings back the last one.", ["button"]), ("The form asks for the shop too, in a field called Shop. A button is not needed.", ["field"]), ("The page greets me.", None)):
+            model = FakeModel('{"kind": "button"}', '{"button": "Undo", "does": "it brings back what was deleted"}')
+            self.assertEqual(pages.pick(model.ask, goal, form, 0, []), ("button", {"button": "Undo", "does": "undo"}))
+            self.assertEqual(re.findall(r"^(\w+): ", model.asked[0]["messages"][0]["content"], re.MULTILINE), kinds or list(pages.MEANS))
+            question = model.asked[1]["messages"][-1]["content"]
+            self.assertTrue(all(text in question for text in pages.CLICKS))
+            self.assertLess(question.index("something else"), question.index("What is written on the button"))  # After the question, a small model takes one of these for the name.
 
     def test_a_result_gets_a_check_that_works_it_out(self) -> None:
         found = {"words": "This month: $40.00", "works_out": "the sum", "counts": "only those from this month", "number": "Amount", "choice_of": "Category"}
