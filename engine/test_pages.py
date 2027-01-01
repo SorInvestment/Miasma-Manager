@@ -14,7 +14,7 @@ from .manager import plan_problems
 from .page import find_browsers
 from .project import PAGE, SAVED, Refused
 from .starts import STARTS, TERMINAL, suggest
-from .test_engine import PLAN, EngineCase
+from .test_engine import PLAN, EngineCase, FakeModel
 from .try_features import add_feature
 
 NOTE = """FILE: index.html
@@ -146,6 +146,22 @@ class Planning(PageCase):
         engine = self.started(STEP, json.dumps({"kind": "choice"}), json.dumps({"field": "Category", "choice": '"Games"'}))
         [step], problems = engine.draft("money")
         self.assertEqual((problems, step["checks"][0]["choice"]), ([], "Games"))
+
+    def picked(self, goal: str, *answers: dict) -> dict:
+        kind, about = pages.pick(FakeModel(*map(json.dumps, answers)).ask, goal, read_form(STARTS["tracker"].files), 0, [])
+        return {"kind": kind, **about}
+
+    def test_a_result_gets_a_check_that_works_it_out(self) -> None:
+        found = {"words": "This month: $40.00", "works_out": "the sum", "counts": "only those from this month", "number": "Amount", "choice_of": "Category"}
+        self.assertEqual(self.picked("The page shows how much was spent this month.", {"kind": "result"}, found), {"kind": "result", "label": "This month", "works": "sum", "field": "Amount", "counts": "month"})
+        found |= {"words": "the category", "works_out": "the choice with the highest sum", "counts": "all of them"}
+        self.assertEqual(self.picked("The page shows where most of the money goes, such as Most: Rent.", {"kind": "result"}, found), {"kind": "result", "label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"})
+        found |= {"words": "on food", "works_out": "how many there are", "counts": "only those with Food"}
+        self.assertEqual(self.picked('The page shows how many expenses are for food, such as "2 meals".', {"kind": "result"}, found), {"kind": "result", "label": "meals", "works": "count", "counts": "choice", "by": "Category", "choice": "Food"})
+        self.assertEqual(self.picked("The page greets me.", {"kind": "result"}, found | {"works_out": "something else"}, {"words": "Hello", "when": "there are entries in the list"})["words"], "Hello")
+
+    def test_nothing_is_added_twice(self) -> None:
+        self.assertEqual(self.picked("An expense that is already in the list is not added again.", {"kind": "refuse"}, {"field": "Amount", "wrong": "5"}), {"kind": "refuse", "field": "Amount", "wrong": "the same again"})
 
     def test_a_description_is_not_taken_for_words(self) -> None:
         long = json.dumps({"words": "The page shows the word expenses whenever there is at least one.", "when": "there are entries in the list"})

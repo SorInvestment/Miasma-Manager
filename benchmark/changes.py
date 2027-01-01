@@ -4,7 +4,8 @@ The agent sees the checks that the app would use. Whether a change is really rig
 
 The engine was improved by looking at what went wrong in the first set. The fresh one decided what stays in build 2, and its answers led to
 the check for buttons. The third one was written before that check, and its wrong pages led to the sharper checks of build 3. So those
-are scored on the fourth one, which was written before them. These four change two pages, ten times each.
+are scored on the fourth one, which was written before them. What passed there by mistake led to the checks for results, which are scored on
+the fifth one. These five change two pages, ten times each.
 
 "starts" is different: 15 typical requests for the bank file, the website, and the game, where the Manager makes the steps and picks the checks.
 """
@@ -312,6 +313,59 @@ FOURTH = [
     ),
 ]
 
+FIFTH = [
+    Change(
+        "tracker-cheapest", "one", "Show the cheapest expense", "The page shows the amount of the cheapest expense, such as Cheapest: $7.25",
+        [("result", {"label": "Cheapest", "works": "low", "field": "Amount", "counts": "all"})],
+        [[*gone("Infinity"), spend("40"), *see("Cheapest: $40.00"), spend("7.25", "Rent"), spend("300"), *see("Cheapest: $7.25"), RELOAD, *see("Cheapest: $7.25"), delete("7.25"), *see("Cheapest: $40.00", "Everything: $340.00"), *gone("7.25"), delete("40"), *see("Cheapest: $300.00"), delete("300"), *gone("Infinity", "300")]],
+    ),
+    Change(
+        "tracker-today", "one", "Show what was spent today", "The page shows how much was spent today, such as Spent today: $12.00",
+        [("result", {"label": "Spent today", "works": "sum", "field": "Amount", "counts": "today"})],
+        [[spend("40", date="2026-01-14"), *see("Spent today: $0.00"), spend("12", date="2026-01-15"), *see("Spent today: $12.00", "Everything: $52.00"), spend("5", "Rent", "2026-01-15"), *see("Spent today: $17.00"), RELOAD, *see("Spent today: $17.00"), delete("12"), *see("Spent today: $5.00"), delete("40"), *see("Spent today: $5.00", "Everything: $5.00")]],
+    ),
+    Change(
+        "tracker-part", "one", "Show how much of it is rent", "The page shows what part of all the money went to Rent, as a whole percentage, such as Rent is 40% of everything.",
+        [("words", {"words": "of everything", "when": "entries"})],
+        [[*gone("NaN"), spend("60"), spend("40", "Rent"), *see("Rent is 40% of everything", "Everything: $100.00"), RELOAD, *see("Rent is 40% of everything"), spend("20", "Rent"), *see("Rent is 50% of everything"), delete("60"), *see("Rent is 100% of everything"), delete("40"), delete("20"), *gone("NaN", "100%")]],
+    ),
+    Change(
+        "todo-overdue", "one", "Count what is late", "The page shows how many tasks are not done yet and were due before today, such as Late: 2",
+        [("words", {"words": "Late: 1", "when": "before"})],
+        [[plan("Milk", "2026-01-20"), plan("Eggs", "2026-01-15"), *see("Late: 0"), plan("Bread", "2026-01-10"), plan("Salt", "2026-01-14"), *see("Late: 2"), tick("Bread"), *see("Late: 1"), RELOAD, *see("Late: 1"), tick("Bread", "no"), *see("Late: 2"), delete("Salt"), *see("Late: 1", "Milk", "Eggs", "Bread")]],
+    ),
+    Change(
+        "todo-last", "one", "Show what comes last", "The page shows the task with the latest due date, such as Last: Eggs. Without any tasks, it doesn't show Last.",
+        [("result", {"label": "Last", "works": "late", "counts": "all"})],
+        [[*gone("Last"), plan("Milk", "2026-01-07"), *see("Last: Milk"), plan("Eggs", "2026-01-09"), plan("Bread", "2026-01-05"), *see("Last: Eggs"), RELOAD, *see("Last: Eggs"), delete("Eggs"), *see("Last: Milk"), *gone("Eggs"), delete("Milk"), *see("Last: Bread"), delete("Bread"), *gone("Last")]],
+    ),
+    Change(
+        "todo-again", "several", "Start the list again", "A button called Start again marks every task as not done.",
+        [("button", {"button": "Start again", "does": "change"})],
+        [[*THREE, tick("Milk"), tick("Eggs"), {"do": "click", "on": "Start again"}, *ticked("Milk", "Bread", "Eggs", done="no"), *see("Milk", "Bread", "Eggs"), RELOAD, *ticked("Milk", "Bread", "Eggs", done="no"), tick("Bread"), *ticked("Bread"), {"do": "click", "on": "Start again"}, *ticked("Bread", done="no")]],
+    ),
+    Change(
+        "tracker-who", "several", "Say who paid", "The form asks who paid, in a field called Paid by, with the choices Me and You. Each expense in the list shows it. The totals also show how much Me paid, and how much You paid.",
+        [("field", {"new": {"name": "Paid by", "type": "choice", "choices": ["Me", "You"]}}), ("total", {"field": "Amount", "each": "Paid by"})],
+        [[spend("40", Paid_by="Me"), spend("15", Paid_by="You"), spend("8", "Rent", Paid_by="Me"), *see("48", "15", "Food: $55.00", "Everything: $63.00"), spend("6", "Travel", Paid_by="You"), *see("48", "21"), RELOAD, *see("48", "21"), delete("40"), *see("21", "Everything: $29.00"), *gone("48")]],
+    ),
+    Change(
+        "tracker-double", "several", "Change an expense", "Each expense has a button called Double. It makes the amount of that expense twice as high.",
+        [("button", {"button": "Double", "does": "change"})],
+        [[spend("40", "Rent"), spend("12"), {"do": "click", "on": "Double", "near": "40"}, *see("Rent: $80.00", "Food: $12.00", "Everything: $92.00"), RELOAD, *see("Rent: $80.00", "Everything: $92.00"), {"do": "click", "on": "Double", "near": "12"}, *see("Food: $24.00", "Everything: $104.00"), delete("24"), *see("Everything: $80.00")]],
+    ),
+    Change(
+        "tracker-weekday", "older", "Show the day of the week", "Each expense in the list also shows the day of the week of its date, such as Monday.",
+        [("words", {"words": "day", "when": "entries"})],
+        [[spend("40"), *see("Monday", "2026-01-05", "40"), spend("12", date="2026-01-06"), *see("Tuesday"), spend("7.25", date="2026-01-11"), *see("Sunday"), {"do": "order", "texts": ["7.25", "12", "40"]}, RELOAD, *see("Monday", "Tuesday", "Sunday"), delete("40"), *gone("Monday"), *see("Everything: $19.25")]],
+    ),
+    Change(
+        "todo-once", "older", "Refuse the same task twice", "A task with the same name as one in the list is not added again. The page says why instead.",
+        [("refuse", {"field": "Task", "wrong": "the same again"})],
+        [[*THREE[:2], {"do": "refuse", "texts": ["Milk", "Bread"], "entry": plan("Milk", "2026-01-20")["entry"], "exact": True}, *gone("2026-01-20"), {"do": "refuse", "texts": ["Milk", "Bread"], "entry": plan("", "2026-01-20")["entry"], "exact": True}, THREE[2], RELOAD, *see("Milk", "Bread", "Eggs"), delete("Milk"), plan("Milk", "2026-01-20"), *see("2026-01-20")]],
+    ),
+]
+
 
 # ---------- five typical requests for each of the other starting points ----------
 
@@ -400,8 +454,8 @@ REQUESTS = [
         [[BEGIN, {"do": "wait", "seconds": 0.5}, {"do": "drawn", "part": "wall"}, {"do": "turned", "part": "ball", "at": "wall", "seconds": 60}, press("Restart"), *see("0 : 0")]],
     ),
 ]
-SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH, "starts": REQUESTS}
-NEWEST = "third"  # An engine that is tuned to the answers of a set gets scores there that are too good.
+SETS = {"first": CHANGES, "fresh": FRESH, "third": THIRD, "fourth": FOURTH, "fifth": FIFTH, "starts": REQUESTS}
+NEWEST = "fifth"  # An engine that is tuned to the answers of a set gets scores there that are too good.
 
 
 def changes_id(changes: list[Change] = CHANGES) -> str:

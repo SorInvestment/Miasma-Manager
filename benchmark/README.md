@@ -56,7 +56,7 @@ Run the benchmark and the retries one after the other, not at the same time, or 
 python -m benchmark pages
 ```
 
-The app's own engine makes ten changes to two small pages, the expense tracker and a to-do list, three times each. There are four sets: `--set first`, `fresh`, `third` (the default), and `fourth`. The engine and its checks were improved by looking at what went wrong in the first three, so only the fourth one gives a fair score. Without a graphics card, this takes one to three hours. It needs Edge, Chrome, or Chromium.
+The app's own engine makes ten changes to two small pages, the expense tracker and a to-do list, three times each. There are five sets: `--set first`, `fresh`, `third`, `fourth`, and `fifth` (the default). The engine and its checks were improved by looking at what went wrong in the first four, so only the fifth one gives a fair score. Without a graphics card, this takes one to three hours. It needs Edge, Chrome, or Chromium.
 
 - **The agent sees the checks that the app would use.** It gives up to 3 answers and then gets up to 3 fixes, as in the app.
 - **Other checks decide whether the change is right.** They were written by hand, and the agent never sees them. So the report also shows how often the app says "passed" when the page is wrong.
@@ -74,7 +74,7 @@ For the bank file, the website, and the game, there are five typical requests ea
 python -m benchmark pages --set starts --runs 1
 ```
 
-`python -m benchmark check` proves that all 55 changes can be done: a finished answer passes, and the unfinished page doesn't.
+`python -m benchmark check` proves that all 65 changes can be done: a finished answer passes, and the unfinished page doesn't.
 
 ### The graphics chip and newer models
 
