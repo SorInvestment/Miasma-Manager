@@ -93,7 +93,7 @@ const PARTS = {
     labeled('Sorted by what?', dropdown(names('number', 'date', 'time', 'text'))),
     labeled('What stands at the top?', dropdown([['high', 'The highest, the newest, or Z'], ['low', 'The lowest, the oldest, or A']])),
   ],
-  refuse: (names) => [labeled('Which field?', dropdown(names('number', 'date', 'time', 'text'))), labeled('A wrong value for it. Leave this empty if an empty field is wrong', typed())],
+  refuse: (names) => [labeled('Which field?', dropdown(names('number', 'date', 'time', 'text'))), labeled('A wrong value for it. Leave this empty if an empty field is wrong. If nothing can be added twice, type: the same again', typed())],
   field: () => [
     labeled('What is the new field called?', typed()), labeled('What goes in there?', dropdown([['text', 'Words'], ['number', 'A number'], ['date', 'A date'], ['choice', 'One of a few choices']])),
     labeled('Its choices, if it has any, such as: Cash, Card', typed()),
@@ -108,6 +108,12 @@ const PARTS = {
     labeled('To sort: by what?', dropdown(names('number', 'date', 'time', 'text'))), labeled('To sort: what stands at the top?', dropdown([['high', 'The highest, the newest, or Z'], ['low', 'The lowest, the oldest, or A']])),
     labeled('To show only some: by which field?', dropdown(names('choice'))), labeled('To show only some: which choice stays?', typed()),
   ],
+  result: (names) => [
+    labeled('Which words stand next to it on the page?', typed()), labeled('What does it work out?', dropdown(Object.entries(state.team.works))),
+    labeled('Of which number?', dropdown(names('number'))), labeled('For the choice with the highest sum: a choice of what?', dropdown(names('choice'))),
+    labeled('Which entries count?', dropdown(Object.entries(state.team.counts))),
+    labeled('For only one choice: of which field?', dropdown(names('choice'))), labeled('For only one choice: which one?', typed()),
+  ],
 };
 const ABOUT = {
   total: (field, each) => ({ field, ...(each && { each }) }),
@@ -116,5 +122,8 @@ const ABOUT = {
   field: (name, type, choices) => ({ new: { name: name.trim(), type, ...(type === 'choice' && { choices: choices.split(',').map((one) => one.trim()).filter(Boolean) }) } }),
   choice: (field, choice) => ({ field, choice: choice.trim() }),
   button: (name, does, field, first, by, choice) => ({ button: name.trim(), does, ...(does === 'sort' && { field, first }), ...(does === 'only' && { field: by, choice: choice.trim() }) }),
+  result: (label, works, field, each, counts, by, choice) => ({
+    label: label.trim(), works, counts, ...(!['count', 'early', 'late'].includes(works) && { field }), ...(works === 'top' && { each }), ...(counts === 'choice' && { by, choice: choice.trim() }),
+  }),
   words: (words, limit, when) => ({ words: words.trim(), when, ...(['total', 'entry'].includes(when) && { limit: limit.trim() }) }),
 };

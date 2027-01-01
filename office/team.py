@@ -8,7 +8,7 @@ from pathlib import Path
 
 from engine import ollama
 from engine.core import PAGE_PERMISSION, PERMISSION, Engine
-from engine.features import DOES
+from engine.features import COUNTS, DOES, WORKS
 from engine.manager import SCREEN, open_ended, plan_problems
 from engine.project import Refused
 from engine.review import describe, shorten
@@ -226,7 +226,7 @@ class Team:
     def status(self) -> dict:
         job = self.job
         return {
-            "model": self.engine.model, "trouble": self.trouble, "starts": START_LIST, "does": DOES,
+            "model": self.engine.model, "trouble": self.trouble, "starts": START_LIST, "does": DOES, "works": WORKS, "counts": COUNTS,
             "busy": {"text": job["text"], "seconds": int(time.monotonic() - job["since"]), "stopping": job["stopping"]} if job else None,
             "projects": [{**{key: project[key] for key in ("name", "title", "done")}, "folder": str(self.engine.code(project["name"]).root)} for project in self.engine.projects()],
             "open": self.details(self.opened, bool(job and job["planning"])) if self.opened else None,

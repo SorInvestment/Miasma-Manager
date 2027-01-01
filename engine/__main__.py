@@ -9,7 +9,7 @@ from pathlib import Path
 from . import ollama
 from .agent import NAMES
 from .core import PAGE_PERMISSION, PERMISSION, Engine, claim
-from .features import DOES
+from .features import COUNTS, DOES, SAME, WORKS
 from .kinds import LINES, MORE
 from .manager import open_ended
 from .project import Refused
@@ -155,7 +155,7 @@ def pick_kind(kinds: dict[str, str]) -> tuple[str, dict]:
     if kind == "order":
         return kind, {"field": ask("Sorted by what, such as Date?"), "first": "low" if ask("Type low if the lowest or oldest stands at the top, or press Enter for the highest or newest.").lower() == "low" else "high"}
     if kind == "refuse":
-        return kind, {"field": ask("Which field, such as Amount?"), "wrong": ask("Type a wrong value for it, or press Enter if an empty field is wrong.")}
+        return kind, {"field": ask("Which field, such as Amount?"), "wrong": ask(f"Type a wrong value for it, or press Enter if an empty field is wrong. If nothing can be added twice, type: {SAME}")}
     if kind == "field":
         new = {"name": ask("What is the new field called?"), "type": ask("What goes in there? Type text, number, date, or choice.").lower()}
         return kind, {"new": new | ({"choices": [one.strip() for one in ask("Its choices, such as Cash, Card:").split(",") if one.strip()]} if new["type"] == "choice" else {})}
@@ -171,6 +171,14 @@ def pick_kind(kinds: dict[str, str]) -> tuple[str, dict]:
         if about["does"] == "only":
             about |= {"field": ask("By which field, such as Category?"), "choice": ask("Which choice stays in the list, such as Food?")}
         return kind, about
+    if kind == "result":
+        about = {"label": ask("Which words stand next to it on the page?"), "works": ask(f"What does it work out? Type {', '.join(f'{name} ({what})' for name, what in WORKS.items())}.").lower()}
+        if about["works"] not in ("count", "early", "late"):
+            about["field"] = ask("Of which number, such as Amount?")
+        if about["works"] == "top":
+            about["each"] = ask("Which field has the choices, such as Category?")
+        about["counts"] = ask(f"Which entries count? Type {', '.join(f'{name} ({what})' for name, what in COUNTS.items())}.").lower()
+        return kind, about | ({"by": ask("By which field, such as Category?"), "choice": ask("Which choice, such as Food?")} if about["counts"] == "choice" else {})
     return kind, {}
 
 

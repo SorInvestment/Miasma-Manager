@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Callable
 
-from .features import KINDS, make_check
+from .features import KINDS, SAME, WORKS, make_check
 from .kinds import LINES
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
@@ -53,16 +53,21 @@ MEANS = {
     "field": "the form asks for something new, and the list shows it",
     "choice": "a field that has a list of choices already gets one more choice",
     "button": "a new button that does something when a person clicks it",
-    "words": "anything else. The page shows certain words, such as a message, a warning, or a count",
+    "result": "the page works out one number or name from the entries, such as how many there are, the biggest one, the average, the sum of this month, or what comes next",
+    "words": "anything else. The page shows certain words, such as a message or a warning",
 }
 CLICKS = {  # What the Manager answers, and the word for it in a check.
     "it sorts the list": "sort", "it shows only entries with one choice": "only", "it deletes all entries": "clear", "it copies an entry": "copy", "it brings back what was deleted": "undo", "something else": "change",
 }
+RESULTS = {text: works for works, text in WORKS.items()}
+ELSE = "something else"
 TOP, LOW = "highest, newest, or Z", "lowest, oldest, or A"
 TYPES = {"words": "text", "a number": "number", "a date": "date"}
 WHEN = {"the list is empty": "empty", "there are entries in the list": "entries", "a date is before today": "before", "a date is today": "today", "a date is after today": "after"}
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
+EXAMPLE = re.compile(r"\bsuch as:? [\"'\u201c]?([^\"'\u201c\u201d]+?)[\"'\u201d]?(?:\.(?!\d)|,(?!\d)|$)")
+TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
 MOST_WORDS = 8  # More than this describes the page. It is nothing that the page would show.
 
@@ -142,13 +147,24 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         return kind, {"field": found.get("field", fields["plain"][0]), "first": "low" if found.get("first") == LOW else "high"}
     if kind == "refuse":
         found = then("Which field is it about? Give one wrong value for it that a person could type in and that the page must not accept. An empty field is also a wrong value.", field=one_of(fields["plain"]), wrong=TEXT)
-        return kind, {"field": found.get("field", fields["plain"][0]), "wrong": plain(found.get("wrong", ""))}
+        return kind, {"field": found.get("field", fields["plain"][0]), "wrong": SAME if TWICE.search(feature) else plain(found.get("wrong", ""))}
     if kind == "field":
         found = then("What is the new field called on the page? If the feature says what a person can choose from, such as Small or Large, write those choices, or else none. And what does a person enter there?", name=TEXT, choices=_list(TEXT, maxItems=8), type=one_of(list(TYPES)))
         return kind, {"new": new_field(found.get("name", ""), TYPES[found.get("type", "words")], found.get("choices", []), feature)}
     if kind == "choice":
         found = then("Which field gets the new choice, and what is the new choice called?", field=one_of(fields["choice"]), choice=TEXT)
         return kind, {"field": found.get("field", fields["choice"][0]), "choice": plain(found.get("choice", ""))}
+    if kind == "result":
+        dated = any(field["type"] == "date" for field in form)
+        works = [text for text, works in RESULTS.items() if works == "count" or (dated if works in ("early", "late") else fields["number"] and (works != "top" or fields["choice"]))]
+        only = {"all of them": ("all",), **({"only those from this month": ("month",), "only those from today": ("today",)} if dated else {}), **{f"only those with {choice}": ("choice", field["name"], choice) for field in form if field["type"] == "choice" for choice in field["choices"]}}
+        shape = {"words": TEXT, "works_out": one_of([*works, ELSE]), "counts": one_of(list(only)), **({"number": one_of(fields["number"])} if fields["number"] else {}), **({"choice_of": one_of(fields["choice"])} if fields["choice"] else {})}
+        found = then("Which words stand right next to it on the page, without the number or name that changes? What does the page work out, of which number, and which entries count?", **shape)
+        if (works := found.get("works_out", ELSE)) != ELSE:
+            counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
+            about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
+            return kind, about | ({} if RESULTS[works] in ("count", "early", "late") else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})
+        kind = "words"
     if kind == "words":
         whens = [text for text, when in WHEN.items() if when in ("empty", "entries") or any(field["type"] == "date" for field in form)]
         found = then("Which exact words does the page show then, without any part that changes? And when does it show them?", words=TEXT, when=one_of(whens))
@@ -208,6 +224,15 @@ def new_field(name: str, kind: str, choices: list[str], feature: str) -> dict:
     """A new field for a check. Choices count only if the feature names at least two."""
     named = list(dict.fromkeys(choice.strip() for choice in choices if choice.strip() and choice.strip().lower() in feature.lower()))
     return {"name": name.strip().strip(":"), **({"type": "choice", "choices": named} if len(named) > 1 else {"type": kind})}
+
+
+def label_in(words: str, feature: str, form: list[dict]) -> str:
+    """The words next to a result. An example in the feature, such as This month: $40.00, counts more than the Manager's answer."""
+    if example := EXAMPLE.search(feature):
+        words = example[1]
+    for choice in (choice for field in form for choice in field.get("choices", [])):
+        words = re.sub(rf"\b{re.escape(choice)}\b", " ", words)
+    return " ".join(re.sub(r"[$€£]?\b\d[\d,.]*|[$€£:\"'()]", " ", words.partition(":")[0]).split())
 
 
 def shown_words(words: str, when: str, feature: str) -> dict:

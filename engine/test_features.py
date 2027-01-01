@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import features
-from .features import added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
+from .features import SAME, added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
 from .page import find_browsers, use_anywhere
 from .project import Refused
 
@@ -131,6 +131,7 @@ class InWords(unittest.TestCase):
             ({"kind": "delete"}, "Add 40, 800.5, and 7.25, and delete 800.5. It must be gone, and the others must stay."),
             ({"kind": "refuse", "field": "Amount", "wrong": "-5"}, "Try to add an entry with the Amount -5. The page must say something and not add it."),
             ({"kind": "refuse", "field": "Amount", "wrong": ""}, "Try to add an entry without Amount. The page must say something and not add it."),
+            ({"kind": "refuse", "field": "Amount", "wrong": SAME}, "Try to add an entry with the same Amount as one in the list. The page must say something and not add it."),
             ({"kind": "keep"}, "Add 40, 800.5, and 7.25, close the page, and open it again. The list must be the same."),
             ({"kind": "field", "new": new, "entries": noted}, "Add three entries. Their Note is Lemon, River, and Apple, and the page must show that."),
             ({"kind": "empty"}, "Add 40, 800.5, and 7.25, and delete all of them. None of them may be left, and neither may their total."),
@@ -140,11 +141,15 @@ class InWords(unittest.TestCase):
             ({"kind": "words", "words": "Over", "when": "total", "limit": "500"}, "Add 40, 800.5, and 7.25. Only the last one goes above 500, so the page must show 'Over' then, not before, and not after it is deleted."),
             ({"kind": "words", "words": "Late", "when": "before"}, "Add three entries. Only the last one has a Date before today, so the page must show 'Late' then, not before, and not after it is deleted."),
             ({"kind": "button", "button": "Sort", "does": "sort", "field": "Amount", "first": "low"}, "Add 40, 800.5, and 7.25, and click Sort. Then they must stand in this order: 7.25, 40, 800.5."),
-            ({"kind": "button", "button": "Only Food", "does": "only", "field": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food), and click Only Food. Then the list must show only those with Category Food."),
+            ({"kind": "button", "button": "Only Food", "does": "only", "field": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food), and click Only Food. Then the list must show only those with Category Food, also after another one is added."),
             ({"kind": "button", "button": "Start over", "does": "clear"}, "Add 40, 800.5, and 7.25, and click Start over. Then all of them must be gone."),
             ({"kind": "button", "button": "Copy", "does": "copy"}, "Add 40, 800.5, and 7.25, and click Copy. Then 40 must be in the list once more."),
             ({"kind": "button", "button": "Undo", "does": "undo"}, "Add 40, 800.5, and 7.25, delete 800.5, and click Undo. Then it must be back."),
             ({"kind": "button", "button": "Dark", "does": "change"}, "Add 40, 800.5, and 7.25, and click Dark. Then something on the page must change."),
+            ({"kind": "result", "label": "Biggest", "works": "high", "field": "Amount", "counts": "all"}, "Add 40, 800.5, and 7.25. Next to 'Biggest', the page must show the highest Amount: 800.5. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). Next to 'Most', the page must show the Category with the highest sum of Amount: Rent. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "", "works": "average", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The page must show the average of Amount of those with Category Food: 23.63. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "First", "works": "early", "counts": "month"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). Next to 'First', the page must show the one with the earliest date of those from this month: 800.5. It must be right again after one is deleted."),
             ({"kind": "own", "saved": {}, "now": 0, "steps": [{"do": "type", "into": "Amount", "text": "5"}, {"do": "click", "on": "Delete", "near": "40 Food"}, {"do": "reload"}], "words": "$5.00", "shown": False},
              "Enter 5 as Amount, click Delete at 40 Food, and open the page again. Then the page must not show '$5.00'."),
             ({"kind": "own", "saved": {"entries": "[]"}, "now": 0, "steps": [], "words": "Hi", "shown": True}, "With what was saved then, open the page. Then the page must show 'Hi'."),
@@ -320,7 +325,8 @@ class RealPages(unittest.TestCase):
         sort, only = {"field": "Amount", "first": "low"}, {"field": "Category", "choice": "Food"}
         for name, does, about, right, wrong, why in [
             ("Sort", "sort", sort, "find('list').replaceChildren(...[...entries].sort((a, b) => a.amount - b.amount).map(makeRow));", "entries.sort((a, b) => a.amount - b.amount); show();", "The order is"),
-            ("Only Food", "only", only, "find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow));", "find('list').replaceChildren(...entries.map(makeRow));", "still shows it"),
+            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.map(makeRow));", "It still shows"),
+            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow));", "also when something is added then"),
             ("Start over", "clear", {}, "entries.length = 0; save();", "entries.length = 0; show();", "but the page still shows"),  # It never saves that.
             ("Undo", "undo", {}, "entries.push(last); save();", "say('It is back.');", "the entry that was deleted"),
             ("Dark", "change", {}, "document.body.style.background = 'black';", "document.title = 'Dark';", 'Nothing on the page changes after a click on "Dark".'),
@@ -329,6 +335,35 @@ class RealPages(unittest.TestCase):
                 self.assertIsNone(self.button(name, right, does, **about))
                 self.assertIn(why, self.button(name, wrong, does, **about))
                 self.assertIn(f'There is no button "{name}"', self.caught(FILES, checks_for(FORM, [("button", {"button": name, "does": does, **about})]))["button"])
+
+    def test_what_a_page_works_out(self) -> None:
+        def page(line: str, before: str = "") -> dict:
+            return without("  showTotals();\n}", f"  showTotals();\n  {before}find('totals').append(makeLine({line}));\n}}")
+
+        month = "entries.filter((entry) => entry.date.startsWith(new Date().toLocaleDateString('en-CA').slice(0, 7)))"
+        top = "const sums = {}; for (const { category, amount } of entries) sums[category] = (sums[category] ?? 0) + amount; const [most] = Object.entries(sums).sort((a, b) => b[1] - a[1]); "
+        for about, right, wrong in [
+            ({"label": "expenses", "works": "count", "counts": "all"}, page("`${entries.length} expense${entries.length === 1 ? '' : 's'}`"), page("'3 expenses'")),
+            ({"label": "This month", "works": "sum", "field": "Amount", "counts": "month"}, page(f"`This month: ${{money(total({month}))}}`"), page("`This month: ${money(total(entries))}`")),
+            ({"label": "Food only", "works": "sum", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"}, page("`Food only ${money(total(entries.filter((entry) => entry.category === 'Food')))}`"), page("`Food only ${money(0)}`")),
+            ({"label": "Average", "works": "average", "field": "Amount", "counts": "all"}, page("`Average: ${entries.length ? Math.round(total(entries) / entries.length) : 0}`"), page("`Average: ${money(total(entries) / 3)}`")),
+            ({"label": "Biggest", "works": "high", "field": "Amount", "counts": "all"}, page("`Biggest: ${money(Math.max(0, ...entries.map((entry) => entry.amount)))}`"), page("`Biggest: ${money(entries[0]?.amount ?? 0)}`")),
+            ({"label": "Latest", "works": "late", "counts": "all"}, page("`Latest: ${[...entries].sort((a, b) => b.date.localeCompare(a.date))[0]?.amount ?? 'none'}`"), page("`Latest: ${entries.at(-1)?.amount ?? 'none'}`")),
+            ({"label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"}, page("`Most: ${most?.[0] ?? 'none'}`", top), page("`Most: ${[...entries].sort((a, b) => b.amount - a.amount)[0]?.category ?? 'none'}`")),
+        ]:
+            with self.subTest(about["label"]):
+                check = make_check("result", FORM, **about)
+                self.assertEqual(self.caught(right, [check, empty_check(FORM)]), {})
+                self.assertIn(about["label"].removesuffix("s"), self.caught(wrong, [check])["result"])
+
+    def test_the_same_again_is_refused(self) -> None:
+        check = make_check("refuse", FORM, field="Amount", wrong=SAME)
+        self.assertEqual(self.caught(without("  say('');", "  if (entries.some((entry) => entry.amount === amount)) return say('That one is there already.');\n  say('');"), [check]), {})
+        self.assertIn("refuse", self.caught(FILES, [check]))
+
+    def test_a_result_that_outlives_its_entries(self) -> None:
+        stays = without("  showTotals();\n}", "  showTotals();\n  if (entries.length) say(`Most: ${entries[0].category}`);\n}")
+        self.assertRegex(self.caught(stays, [empty_check(FORM)])["empty"], 'still shows "Most: Food"')
 
     def test_a_copy_is_in_the_list_once_more(self) -> None:
         row = "  row.append(button);"

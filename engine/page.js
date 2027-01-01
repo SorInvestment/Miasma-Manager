@@ -202,6 +202,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
     return [...named, `${+month}/${+day}`, `${month}/${day}`, `${day}/${month}`, `${+day}.${+month}.`, `${day}.${month}.`];
   }
   const has = (text, part) => where(text, part) < Infinity;
+  const lines = () => picture().split('\n').map((line) => line.trim()).filter(Boolean);
 
   /** The smallest part of the page that shows all of this. That is the list, without any totals or messages. */
   function together(texts) {
@@ -505,6 +506,12 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       fill(field, text);
     },
     see({ text, what, other = text }) { if (![text, other].some((one) => has([picture(), ...said].join('\n'), one))) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
+    /** A number or a name that the page works out. It has to be in the same line as the words for it, or in the next one if they stand alone. */
+    beside({ label: name, texts, after }) {
+      const all = [...lines(), ...said], near = name ? all.filter((line, n) => has(line, name) || (n && plain(all[n - 1]) === plain(name))) : all;
+      if (!near.length) throw new Error(`The page doesn't show "${name}"${after ? ` ${after}` : ''}.`);
+      if (!near.some((line) => texts.some((text) => has(line, text)))) throw new Error(name ? `Next to "${name}", the page has to show "${texts[0]}"${after ? ` ${after}` : ''}. It shows "${near[0]}".` : `The page doesn't show "${texts[0]}"${after ? ` ${after}` : ''}.`);
+    },
     gone({ text, what }) { if (has(picture(), text)) throw new Error(`The page still shows ${what ? `${what}, ` : ''}"${text}".`); },
     /** What a field says now, such as the box for done in the row of a task. */
     value({ of, near, text }) {
@@ -515,12 +522,15 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       const list = together(texts), now = [...texts].sort((a, b) => where(list, a) - where(list, b));
       if (now.join() !== texts.join()) throw new Error(`The order is ${now.join(', ')}. It has to be ${texts.join(', ')}.`);
     },
-    only({ texts, gone }) { if (has(together(texts), gone)) throw new Error(`"${gone}" was deleted, but the list still shows it.`); },
+    only({ texts, gone, why }) { if (has(together(texts), gone)) throw new Error(why ? `${why}. It still shows "${gone}".` : `"${gone}" was deleted, but the list still shows it.`); },
     list({ texts, text }) { if (!has(together(texts), text)) throw new Error(`The list doesn't show "${text}".`); },
-    /** After every entry was deleted. A message may still say what was. */
-    empty({ texts }) {
+    blank() { memo.blank = lines(); },
+    /** After every entry was deleted. A message may still say what was. Anything else that is new says something about entries that are gone. */
+    empty({ texts, names = [] }) {
       const shown = picture().split('\n').filter((line) => !/\b(deleted|removed)\b/i.test(line)).join('\n'), left = texts.find((text) => has(shown, text));
       if (left) throw new Error(`Every entry was deleted, but the page still shows "${left}". It has to show the list and the totals again, also when nothing is left.`);
+      const stale = memo.blank && lines().find((line) => !memo.blank.includes(line) && !/\b(deleted|removed)\b/i.test(line) && (/[1-9]/.test(line) || names.some((name) => has(line, name))));
+      if (stale) throw new Error(`Every entry was deleted, but the page still shows "${stale}". Before the first entry, it didn't. Show everything again after every change, also when nothing is left.`);
     },
     /** How some words look. Anything around them counts too, because a line through a whole row goes through its words. */
     look({ text, style, has: want, no }) {
@@ -541,6 +551,11 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (!said.length && picture().split('\n').every((line) => line.length < 5 || lines.includes(line))) throw new Error("The page did not add the wrong entry, but it doesn't say why.");
     },
     /** Remember how the page looks now, how often it shows an entry, and whether it shows some words. The steps after this one compare that. */
+    /** A button can be for what is ticked, or for what is not. So one entry is, if the list has boxes for that. */
+    tick({ near }) {
+      const boxes = all('input[type=checkbox]').map((box) => [away(box, near), box]), least = Math.min(...boxes.map(([up]) => up));
+      if (boxes.length > 1 && least < Infinity) boxes.find(([up]) => up === least)[1].click();
+    },
     notice({ texts = [], text }) { Object.assign(memo, { look: look(), words: picture(), rows: rows(texts), shown: Boolean(text) && has(picture(), text) }); },
     changed({ on }) { if (look() === memo.look) throw new Error(`Nothing on the page changes after a click on "${on}".`); },
     more({ texts, on }) {
