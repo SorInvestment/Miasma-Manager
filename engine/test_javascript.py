@@ -78,13 +78,6 @@ class Merging(unittest.TestCase):
         for new in (f"document.addEventListener('DOMContentLoaded', () => {{\n{SCRIPT}}});\n", f"(() => {{\n{SCRIPT}}})();\n"):
             self.assertEqual(keep_rest(SCRIPT, new), (new, []))
 
-    def test_a_loop_with_a_known_name_is_not_the_whole_script(self) -> None:
-        # A real answer. Everything else on the page was gone after it.
-        merged, left_out = keep_rest(SCRIPT + "const button = find('add');\n", "for (const button of find('list').children) {\n  button.disabled = true;\n}\n")
-        self.assertIn("function showTotals", merged)
-        self.assertIn("button.disabled = true;", merged)
-        self.assertIn("button", left_out)
-
     def test_rules_of_a_style(self) -> None:
         merged, left_out = keep_rest("a { color: red }\n\nb { color: blue }\n\na { margin: 0 }\n", "a { color: green }\n\n.big { color: gold }\n", True)
         self.assertEqual(["".join(rule.split()) for rule in rules(merged)], ["a{color:green}", ".big{color:gold}", "b{color:blue}"])

@@ -539,11 +539,20 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 3. Only then do the fixes start, from the best answer.
 4. It costs time: up to 3 answers before the first fix. So it stays only if it gains on the fresh page changes.
 
+**Measured on the fresh set** (`qwen3.5:4b` on the development computer, 30 tries each)
+
+| Engine | Right | Wrongly marked done | Stuck | Median time |
+|---|---|---|---|---|
+| Before the fixes from the first set | 17 | 5 | 8 | 128 s |
+| With all five of them | 18 | 5 | 7 | 123 s |
+
+One more right answer out of 30 is too little to call a gain. So only the three fixes that catch a wrong page stay: a constant that gets a new value, a total that is missing for a second choice, and "null" on the page. The first one also explains the extra right answer. Two others changed no result and were taken out again: a longer explanation when a value hides a function of the same name, and another rule for when a reply replaces the whole script.
+
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
 
-- [ ] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
+- [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
 - [ ] The report card shows a rating for browser projects from those results
 - [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once

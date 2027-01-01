@@ -225,9 +225,8 @@ def keep_rest(old: str, new: str, style: bool = False) -> tuple[str, list[str]]:
     old_names, parts = [name(part) for part in before], {}
     for part in after:  # If a reply has the same function twice, the last one counts.
         parts[", ".join(name(part))] = part
-    sent = {one for key in map(name, after) for one in key}
-    functions = set() if style else {one for key, part in zip(old_names, before) if is_function(part) for one in key}
-    if any(runs_at_once(part) and 2 * len(functions & set(DEFINES.findall(blank(part)))) > len(functions) for part in after if functions):
+    sent, mine = {one for key in map(name, after) for one in key}, {one for key in old_names for one in key}
+    if not style and any(runs_at_once(part) and mine & set(DEFINES.findall(blank(part))) for part in after):
         return new, []  # The reply has all of it inside one big block, so putting parts back would run them twice.
     left_out = [key for key in old_names if not sent & set(key)]
     if not left_out:
