@@ -368,7 +368,7 @@ class Terminal(PageCase):
 
     def test_a_page_without_the_office(self) -> None:
         engine = self.open(PLAN, PLAN, PLAN, STEP, *PICKED, ADDS_NOTE)
-        answers = ["Money", IDEA, "switch terminal", "switch tracker", "yes", "check 1", "10", "5", "check 1", "9", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
+        answers = ["Money", IDEA, "switch terminal", "switch tracker", "yes", "check 1", "11", "5", "check 1", "10", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
         with self.typed(*answers), redirect_stdout(io.StringIO()) as screen:
             terminal.play(engine)
         for line in ("It runs in a terminal window, in Python.", "It runs as a page in your browser.", "does this already", "must show 'Nothing here yet'", "They are locked in", "my-money.html"):
@@ -377,7 +377,7 @@ class Terminal(PageCase):
 
     def test_every_kind_of_check_can_be_typed(self) -> None:
         form = read_form(START)
-        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Category", "Games"], ["8", "Undo", "undo"], ["8", "Sort", "sort", "Date", "low"], ["8", "Only Food", "only", "Category", "Food"], ["9", "Over", "total", "500"]):
+        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Category", "Games"], ["8", "Undo", "undo"], ["8", "Sort", "sort", "Date", "low"], ["8", "Only Food", "only", "Category", "Food"], ["9", "This month", "sum", "Amount", "month"], ["9", "Most", "top", "Amount", "Category", "all"], ["9", "Food", "count", "choice", "Category", "Food"], ["10", "Over", "total", "500"]):
             with self.typed(*answers), redirect_stdout(io.StringIO()):
                 kind, about = terminal.pick_kind(KINDS)
             self.assertEqual(make_check(kind, form, **about)["kind"], list(KINDS)[int(answers[0]) - 1])
