@@ -152,6 +152,25 @@ class Planning(PageCase):
         kind, about = pages.pick(FakeModel(*map(json.dumps, answers)).ask, goal, read_form(STARTS["tracker"].files), 0, [])
         return {"kind": kind, **about}
 
+    def test_a_step_says_what_the_player_approved(self) -> None:
+        wish = 'The page shows how many expenses there are, such as "3 expenses".'
+        written = lambda *goals: json.dumps({"steps": [{"title": "Count", "kind": "change", "goal": goal} for goal in goals]})
+        reworded = "A count is next to the total amount."  # With this, the check would look for the amount.
+        picked = (json.dumps({"kind": "result"}), json.dumps({"words": "expenses", "works_out": "the sum", "counts": "all of them", "number": "Amount", "choice_of": "Category"}))
+        engine = self.open(f"## Goal\nA page.\n\n## Features\n- {wish}\n\n## Done when\n- It works.", written(reworded), *picked, written(reworded), *picked, written("It counts.", "It greets."), *picked * 2)
+        engine.start_project("Money")
+        engine.brainstorm("money", "I want to track my expenses.")
+        engine.approve_plan("money")
+        [step], _ = engine.draft("money")
+        self.assertIn("Use 1 step.", self.model.asked[1]["messages"][0]["content"])
+        self.assertEqual((step["goal"], step["checks"][0]["works"]), (wish, "count"))
+        [number] = engine.approve_steps("money", [step])
+        engine.update("tasks", number, state="done")
+        [step], _ = engine.draft("money", wish + " Nothing else.")
+        self.assertEqual(step["goal"], wish + " Nothing else.")
+        steps, _ = engine.draft("money", "Count them, and greet me.")  # Two steps for one wish are two parts of it.
+        self.assertEqual([step["goal"] for step in steps], ["It counts.", "It greets."])
+
     def test_the_manager_reads_what_it_can_choose_from(self) -> None:
         form = read_form(STARTS["tracker"].files)
         for goal, kinds in (("A button called Undo brings back the last one.", ["button"]), ("The form asks for the shop too, in a field called Shop. A button brings the last one back.", ["field"]), ("The page brings the last one back.", None)):

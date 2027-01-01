@@ -96,7 +96,7 @@ python -m benchmark coding
 
 The main test asks the model directly. This one gives the 16 coding tasks to the app's own engine, as steps with checks, five times each. As in the app, the agent sees the checks before its first answer. So the two results can't be compared one to one.
 
-`python -m benchmark check` proves that all 65 changes can be done: a finished answer passes, and the unfinished page doesn't.
+`python -m benchmark check` proves that all 80 changes can be done: a finished answer passes, and the unfinished page doesn't.
 
 ### The graphics chip and newer models
 

@@ -243,6 +243,7 @@ SITE = {
 # ---------- a game ----------
 
 BEGIN = {"do": "begin"}
+GOES_ON, STOPS, BOUNCES = "it goes on", "it stops", "it bounces off"
 
 
 def moves(part: str, way: str, why: str) -> dict:
@@ -275,7 +276,13 @@ def check_alone(about: dict, luck: random.Random) -> list[dict]:
 
 def check_later(about: dict, luck: random.Random) -> list[dict]:
     words = {"text": about["words"]}
-    return [{"do": "gone", **words}, BEGIN, {"do": "gone", **words}, {"do": "until", **words, "seconds": 120}, {"do": "press", "on": "Restart"}, {"do": "gone", **words, "what": "these words after Restart"}]
+    stops = [{"do": "mark"}, {"do": "wait", "seconds": 0.5}, moves("ball", "still", f"When the page shows {about['words']!r}")] if about.get("then") == STOPS else []
+    return [{"do": "gone", **words}, BEGIN, {"do": "gone", **words}, {"do": "until", **words, "seconds": 120}, *stops, {"do": "press", "on": "Restart"}, {"do": "gone", **words, "what": "these words after Restart"}]
+
+
+def check_part(about: dict, luck: random.Random) -> list[dict]:
+    bounces = [{"do": "turned", "part": "ball", "at": about["part"], "seconds": 60}] if about.get("ball") == BOUNCES else []
+    return [BEGIN, {"do": "wait", "seconds": 0.5}, {"do": "drawn", "part": about["part"]}, *bounces]
 
 
 GAME = {
@@ -295,11 +302,12 @@ GAME = {
         lambda check: "Play for 20 seconds and hit every ball. The ball must be faster than at the start."),
     "sound": Kind("It makes a sound", "the game makes a sound when the ball hits a paddle", lambda check, luck: [BEGIN, {"do": "play", "seconds": 5, "sides": PLAYERS}, {"do": "heard", "why": "When the ball hits a paddle"}],
         lambda check: "Play for 5 seconds and hit the ball. There must be a sound."),
-    "part": Kind("It has one more part", "the game draws something new, such as a wall", lambda check, luck: [BEGIN, {"do": "wait", "seconds": 0.5}, {"do": "drawn", "part": check["part"]}],
-        lambda check: f"Start the game. It must draw a part called {check['part']!r}.", {"part": ("What is the new part called, such as wall?", WORDS)}),
+    "part": Kind("It has one more part", "the game draws something new, such as a wall", check_part,
+        lambda check: f"Start the game. It must draw a part called {check['part']!r}{', and the ball must bounce off it' if check.get('ball') == BOUNCES else ''}.",
+        {"part": ("What is the new part called, such as wall?", WORDS), "ball": ("What does the ball do when it gets there?", [GOES_ON, BOUNCES])}, ("ball",)),
     "later": Kind("It shows certain words during the game", "the game says who won, or shows a level", check_later,
-        lambda check: f"Play until the page shows {check['words']!r}. It must not show that at the start or after Restart.",
-        {"words": ("Which words?", WORDS)}),
+        lambda check: f"Play until the page shows {check['words']!r}. {'The ball must stand still then. ' if check.get('then') == STOPS else ''}It must not show that at the start or after Restart.",
+        {"words": ("Which words?", WORDS), "then": ("What does the game do then?", [GOES_ON, STOPS])}, ("then",)),
 }
 MORE = BANK | SITE | GAME
 
@@ -317,13 +325,15 @@ def make_more(kind: str, luck: random.Random, about: dict) -> dict:
             text = text.strip()
         if not text and name not in more.optional:
             raise Refused(f"Answer this first: {question}")
-        if isinstance(answer, list) and text not in answer:
+        if text and isinstance(answer, list) and text not in answer:
             raise Refused(f"Choose one of these: {', '.join(answer)}.")
         if answer == NUMBER and not (re.fullmatch(r"\d{1,9}(\.\d{1,2})?", text) and float(text) > 0):
             raise Refused("Write down the limit as a number above zero.")
         given |= {name: text} if text else {}
     if kind == "pairs" and not all(all(split_pair(line)) for line in given["pairs"]):
         raise Refused("Write each pair with a colon, such as Haircut: $30.")
+    if kind == "opens" and given["words"].lower().strip(".?!") in given["button"].lower():
+        raise Refused("Write down what the page shows after the click, and not what is on the button.")
     return {"kind": kind, **given, "luck": luck.randrange(10 ** 6)}
 
 

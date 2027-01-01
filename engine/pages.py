@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 
 from .features import KINDS, SAME, WORKS, make_check
-from .kinds import LINES, NUMBER
+from .kinds import BOUNCES, LINES, NUMBER, STOPS
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
 from .starts import Start
@@ -78,6 +78,8 @@ EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]
 NO_SUM = {"average": r"\baverage\b", "high": r"\b(?:biggest|largest|highest)\b", "low": r"\b(?:smallest|lowest|cheapest)\b", "count": r"\b(?:how many|count|number of)\b"}
 MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
 NAMED = {"field": re.compile(r"\bfield (?:called|named)\b|\bnew field\b|\b(?:form|page) (?:also )?asks\b", re.IGNORECASE), "button": re.compile(r"\bbutton\b", re.IGNORECASE)}  # Features that say themselves what they are.
+# What a wish says about a game. The Manager isn't asked for it.
+TELLS = {"then": (re.compile(r"\b(?:stops?|ends?|(?:is|be) over)\b", re.IGNORECASE), STOPS), "ball": (re.compile(r"\bbounces?\b", re.IGNORECASE), BOUNCES)}
 # A click counts as one of these only if the wish says so. Otherwise, its check would refuse a right page.
 SAYS = {does: re.compile(words, re.IGNORECASE) for does, words in {
     "sort": r"\b(?:sorts?|sorted|order|top|first|last|from a to z)\b", "only": r"\b(?:only|hides?|filters?)\b", "copy": r"\b(?:cop(?:y|ies)|duplicates?|same|once more|repeats?)\b", "undo": r"\b(?:undo|undoes|brings? (?:\w+ ){0,5}back|restores?)\b",
@@ -247,9 +249,10 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
             return {}
 
     kind = answer({"kind": one_of(left)}, 30).get("kind", left[-1])
-    asks = {name: (question.partition(" Leave this empty")[0], shape) for name, (question, shape) in start.more[kind].asks.items() if name not in start.more[kind].optional or NAMED[name].search(feature)}
+    asks = {name: (question.partition(" Leave this empty")[0], shape) for name, (question, shape) in start.more[kind].asks.items() if name not in start.more[kind].optional or name in NAMED and NAMED[name].search(feature)}
+    told = {name: says for name, (words, says) in TELLS.items() if name in start.more[kind].asks and words.search(feature)}
     if not asks:
-        return kind, {}
+        return kind, told
     shapes = {name: one_of(shape) if isinstance(shape, list) else _list(TEXT, maxItems=8) if shape == LINES else {"type": "number"} if shape == NUMBER else TEXT for name, (_, shape) in asks.items()}
     questions = "\n".join(f"{name}: {question}" for name, (question, _) in asks.items())
     messages += [{"role": "assistant", "content": json.dumps({"kind": kind})}, {"role": "user", "content": f"{choose(shapes)}Answer these about the feature, with its exact names, words, and numbers:\n{questions}"}]
@@ -257,9 +260,10 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
     about = {name: value if isinstance(value, list) else plain(str(value)) for name, value in found.items()}
     if "limit" in asks and (limit := LIMIT.search(feature)):
         about["limit"] = limit[1].replace(",", "")
-    if "words" in about and (quoted := QUOTED.findall(feature)):
-        about["words"] = "".join(quoted[0]).strip()
-    return kind, about
+    quoted = ["".join(words).strip() for words in QUOTED.findall(feature)]
+    if "words" in about and (quoted := [words for words in quoted if words != about.get("button")]):
+        about["words"] = quoted[0]
+    return kind, about | told
 
 
 def choose(shape: dict) -> str:
