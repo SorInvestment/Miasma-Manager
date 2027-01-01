@@ -13,12 +13,12 @@ from datetime import datetime, timezone
 from functools import partial
 from pathlib import Path
 
-from . import ollama, pages
+from . import ollama, pages, shift
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
 from .features import can_repeat, describe_feature, make_check, one_file, page_problem, read_form, remake
 from .javascript import never_used, never_works
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
-from .project import PAGE, Project, Refused, safe_name
+from .project import PAGE, Project, Refused, merge, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
 from .starts import STARTS, TERMINAL, Start, suggest
 
@@ -29,7 +29,7 @@ MOST_DONE = 200  # Steps that the player took on a page before they saw a mistak
 BUSY = ("working", "fixing", "in review")
 PERMISSION = "This runs AI-written code on your computer with your own permissions. It is not in a sandbox. It is stopped if it takes too long."
 PAGE_PERMISSION = "This opens AI-written pages in a browser that is already on your computer. They are locked in: they can't reach your files, the internet, or this app. A page is stopped if it takes too long."
-JSON_COLUMNS = ("talk", "files", "checks", "base", "result", "report", "draft")
+JSON_COLUMNS = ("talk", "files", "checks", "base", "result", "report", "draft", "needs", "features")
 
 
 def claim(folder: Path) -> sqlite3.Connection:
@@ -67,11 +67,15 @@ class Engine:
                 CREATE TABLE IF NOT EXISTS answers (
                     id INTEGER PRIMARY KEY, task INTEGER NOT NULL, model TEXT NOT NULL, seconds REAL NOT NULL, text TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS milestones (
+                    id INTEGER PRIMARY KEY, project TEXT NOT NULL, features TEXT NOT NULL, state TEXT DEFAULT 'open'
+                );
                 CREATE TABLE IF NOT EXISTS events (
                     id INTEGER PRIMARY KEY, time TEXT NOT NULL, project TEXT, task INTEGER, who TEXT NOT NULL, state TEXT, text TEXT NOT NULL
                 );""")
             # Records saved by an earlier version have no drafts. Their projects run in the terminal, or started from the expense tracker.
-            for table, column, what in (("projects", "draft", "TEXT"), ("tasks", "draft", "TEXT"), ("projects", "kind", "TEXT DEFAULT 'terminal'"), ("projects", "start", "TEXT DEFAULT 'tracker'")):
+            for table, column, what in (("projects", "draft", "TEXT"), ("tasks", "draft", "TEXT"), ("projects", "kind", "TEXT DEFAULT 'terminal'"), ("projects", "start", "TEXT DEFAULT 'tracker'"),
+                                        ("projects", "shift", "INTEGER DEFAULT 0"), ("tasks", "needs", "TEXT"), ("tasks", "milestone", "INTEGER"), ("tasks", "split", "INTEGER DEFAULT 0")):
                 if column not in {known["name"] for known in db.execute(f"PRAGMA table_info({table})")}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {what}")
             # Work that was cut off when the engine last closed starts again from the beginning.
@@ -95,7 +99,7 @@ class Engine:
         names = ", ".join(f"{name} = ?" for name in values)
         packed = [json.dumps(value) if name in JSON_COLUMNS else value for name, value in values.items()]
         with self.database() as db:
-            db.execute(f"UPDATE {table} SET {names} WHERE {'id' if table == 'tasks' else 'name'} = ?", (*packed, key))
+            db.execute(f"UPDATE {table} SET {names} WHERE {'name' if table == 'projects' else 'id'} = ?", (*packed, key))
 
     def tell(self, who: str, text: str, project: str | None = None, task: int | None = None, state: str | None = None) -> int:
         event = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "project": project, "task": task, "who": who, "state": state, "text": text}
@@ -215,7 +219,7 @@ class Engine:
     def write_plan(self, name: str, talk: list[dict], start: str) -> tuple[str, list[str]]:
         with self.planning(name, "Writing a plan.") as seed:
             # The first message is the idea, and the last plan already holds everything decided since.
-            rules = pages.plan_rules(STARTS[start]) if start in STARTS else PLAN_RULES
+            rules = pages.plan_rules(STARTS[start], talk[0]["content"]) if start in STARTS else PLAN_RULES
             reply = self.chat([{"role": "system", "content": rules}, *talk[:1], *talk[1:][-2:]], seed=seed).text.strip()
         self.update("projects", name, talk=[*talk, {"role": "assistant", "content": reply}], plan=reply, approved=0, kind="page" if start in STARTS else TERMINAL, start=start if start in STARTS else "tracker")
         self.tell("Manager", "The plan is ready for you to read.", name, state="needs you")
@@ -229,6 +233,8 @@ class Engine:
             raise Refused(f"This plan can't be used yet. {problems[0]} Say what to change, or ask for the plan again.")
         if self.project(name)["kind"] == "page" and not self.tasks(name):
             self.start_page(name, STARTS[self.start(name)])
+            with self.database() as db:
+                db.executemany("INSERT INTO milestones (project, features) VALUES (?, ?)", [(name, json.dumps(part)) for part in shift.parts(plan)])
         self.update("projects", name, approved=1)
         self.tell("Manager", "You approved the plan.", name, state="idle")
 
@@ -244,14 +250,28 @@ class Engine:
                 (name, pages.START_TITLE, "\n".join(start.already), json.dumps(PAGE), json.dumps(checks)),
             )
 
-    def draft(self, name: str, request: str = "") -> tuple[list[dict], list[str]]:
-        """Turn the approved plan, or a change to a project that exists, into steps for the player to read. They are saved, but not queued yet."""
+    def milestones(self, name: str) -> list[dict]:
+        """The parts of a big plan. A small one has none."""
+        return self.rows("SELECT * FROM milestones WHERE project = ? ORDER BY id", name)
+
+    def next_part(self, name: str) -> dict | None:
+        return next((part for part in self.milestones(name) if part["state"] == "open"), None)
+
+    def skip_part(self, name: str) -> None:
+        """Leave out the next part of the plan."""
+        if not (part := self.next_part(name)):
+            raise Refused("There is no other part.")
+        self.update("milestones", part["id"], state="skipped")
+        self.tell("You", f"Left out a part of the plan: {'; '.join(part['features'])}", name)
+
+    def draft(self, name: str, request: str = "", part: bool = False) -> tuple[list[dict], list[str]]:
+        """Turn the approved plan, its next part, or a change to a project that exists, into steps for the player to read. They are saved, but not queued yet."""
         project = self.project(name)
         if not project["approved"]:
             raise Refused("Approve the plan first.")
         files = self.code(name).files()
         if project["kind"] == "page":
-            return self.draft_page(project, files, request)
+            return self.draft_page(project, files, request, part)
         about = f"The approved plan:\n\n{project['plan']}"
         if request:
             about = f"This project already exists. Make only this change, and check only what changes: {request}" if files else f"{about}\n\nThe person also asked: {request}"
@@ -265,13 +285,18 @@ class Engine:
                 self.tell("Manager", f"I used the name {file}, because {plain} would hide a part of Python.", name)
         return self.offer(name, request, steps, problems)
 
-    def draft_page(self, project: dict, files: dict[str, str], request: str) -> tuple[list[dict], list[str]]:
-        name, done = project["name"], [task["title"] for task in self.tasks(project["name"]) if task["state"] in ("done", "kept")]
-        about = f"Make only this change: {request}" if done else f"The approved plan:\n\n{project['plan']}" + (f"\n\nThe person also asked: {request}" if request else "")
+    def draft_page(self, project: dict, files: dict[str, str], request: str, part: bool) -> tuple[list[dict], list[str]]:
+        """Steps that wait can be planned on, so a shift can hold more than one part."""
+        name, tasks = project["name"], self.tasks(project["name"])
+        coming, done = [task for task in tasks if task["state"] in shift.OPEN], [task["title"] for task in tasks if task["state"] in ("done", "kept", *shift.OPEN)]
+        now = self.next_part(name) if part or not done else None
+        about = f"Make only this change: {request}" if done and not now else f"The approved plan:\n\n{project['plan']}" + (f"\n\nThe person also asked: {request}" if request else "")
+        if now:
+            about = "Build only these parts of the plan now:\n" + "\n".join(f"- {feature}" for feature in now["features"]) + (f"\n\nThe person also asked: {request}" if request else "")
         self.may_open(project, files)
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, read_form(files), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"))
-        return self.offer(name, request, steps, step_problems(steps, page=True))
+            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, pages.with_new(read_form(files), coming), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"))
+        return self.offer(name, request, steps, step_problems(steps, page=True), now and now["id"])
 
     def may_open(self, project: dict, files: dict[str, str]) -> None:
         """The pages that projects start from are part of this app. Any other page needs the player's permission."""
@@ -282,9 +307,10 @@ class Engine:
     def fails_on(files: dict[str, str]) -> Callable[[list[dict]], bool]:
         return lambda checks: any(result["problem"] for result in run_checks(files, checks))
 
-    def offer(self, name: str, request: str, steps: list[dict], problems: list[str]) -> tuple[list[dict], list[str]]:
+    def offer(self, name: str, request: str, steps: list[dict], problems: list[str], milestone: int | None = None) -> tuple[list[dict], list[str]]:
         """Save drafted steps until the player decides, so closing the program loses nothing."""
-        self.update("projects", name, draft={"request": request, "steps": steps, "problems": problems})
+        milestone = milestone or (self.project(name)["draft"] or {}).get("milestone")
+        self.update("projects", name, draft={"request": request, "steps": steps, "problems": problems} | ({"milestone": milestone} if milestone else {}))
         self.tell("Manager", "The steps are ready for you to read." if not problems else "Could not make steps that can be checked.", name, state="needs you")
         return steps, problems
 
@@ -365,18 +391,25 @@ class Engine:
         steps = assign(steps, existing)
         if problems := step_problems(steps, page=self.project(name)["kind"] == "page"):
             raise Refused(problems[0])
+        milestone, page = (self.project(name)["draft"] or {}).get("milestone"), self.project(name)["kind"] == "page"
+        if milestone:
+            self.update("milestones", milestone, state="planned")
         self.update("projects", name, draft=None)
         self.tell("Manager", "You approved the steps.", name, state="idle")
-        return [self.queue(name, **step) for step in steps]
+        before, numbers = [task for task in self.tasks(name) if task["state"] in shift.OPEN], []
+        for step in steps:
+            numbers.append(self.queue(name, **step, needs=shift.needs(step, before) if page else None, milestone=milestone))
+            before.append(step | {"id": numbers[-1]})
+        return numbers
 
-    def queue(self, project: str, agent: str, title: str, goal: str, files: list[str], checks: list[dict], place: float | None = None) -> int:
+    def queue(self, project: str, agent: str, title: str, goal: str, files: list[str], checks: list[dict], place: float | None = None, needs: list[int] | None = None, milestone: int | None = None, split: bool = False) -> int:
         """Add one task. Without checks it can still be done, but it will say "not tested"."""
         with self.database() as db:
             last = db.execute("SELECT COALESCE(MAX(place), 0) FROM tasks").fetchone()[0]
             checks = [{**check, "files": files} for check in checks]
             number = db.execute(
-                "INSERT INTO tasks (project, place, agent, title, goal, files, checks, state) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting')",
-                (project, place or last + 1, agent, title, goal, json.dumps(files), json.dumps(checks)),
+                "INSERT INTO tasks (project, place, agent, title, goal, files, checks, state, needs, milestone, split) VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?, ?)",
+                (project, place or last + 1, agent, title, goal, json.dumps(files), json.dumps(checks), None if needs is None else json.dumps(needs), milestone, split),
             ).lastrowid
         self.tell(NAMES[agent], f"Waiting to start: {title}", project, number, "waiting")
         return number
@@ -390,10 +423,9 @@ class Engine:
     def work(self, name: str) -> dict | None:
         """Do a project's next task until the player has to decide something. Returns that task, or None if nothing is left."""
         with self.one_at_a_time():
-            waiting = [task for task in self.tasks(name) if task["state"] in ("waiting", "needs you", "stopped")]
-            if not waiting:
+            task = self.next_step(name)
+            if not task:
                 return None
-            task = waiting[0]
             if task["state"] != "waiting":
                 raise Refused(f"Decide what to do with \"{task['title']}\" first.")
             if task["checks"] and not self.project(name)["allowed"]:
@@ -403,17 +435,121 @@ class Engine:
             except BaseException:
                 self.move(task, "waiting", "Stopped before finishing. It will start again from the beginning.")
                 raise
+            task = self.task(task["id"])
+            if task["state"] == "stopped" and not task["report"]["asks"] and not task["split"] and (task["files"] == PAGE or self.project(name)["shift"]):
+                self.split(task)
             return self.task(task["id"])
+
+    def next_step(self, name: str) -> dict | None:
+        return shift.next_step(self.tasks(name), bool(self.project(name)["shift"]))
+
+    def go_on(self, name: str) -> None:
+        """Work until the player has to decide something. During a shift, that is when nothing is left that the team can do alone."""
+        while (task := self.next_step(name)) and task["state"] == "waiting":
+            self.work(name)
+        if self.project(name)["shift"]:
+            self.end_shift(name)
+
+    def start_shift(self, name: str) -> None:
+        """Let the team do all steps that wait, one after the other, while the player is away. The project itself doesn't change before they accept something."""
+        steps = [task for task in self.tasks(name) if task["state"] == "waiting"]
+        if not self.project(name)["allowed"]:
+            raise Refused("Allow this project to run code first.")
+        if not steps or any(task["state"] == "needs you" for task in self.tasks(name)):
+            raise Refused("Decide about the finished steps first." if steps else "No step is waiting.")
+        if len(steps) > shift.MOST_ALONE:
+            raise Refused(f"The team does up to {shift.MOST_ALONE} steps alone. More would build on things that you haven't seen.")
+        if any(not task["checks"] for task in steps):
+            raise Refused("Every step needs a check, because nobody is there to look.")
+        self.update("projects", name, shift=1)
+        self.tell("You", f"Started a shift with {len(steps)} {'step' if len(steps) == 1 else 'steps'}.", name)
+
+    def end_shift(self, name: str, why: str = "The shift is over.") -> None:
+        states = [task["state"] for task in self.tasks(name)]
+        self.update("projects", name, shift=0)
+        self.tell("Manager", f"{why} {states.count('needs you')} finished, {states.count('stopped')} stuck, and {states.count('waiting')} not started.", name, state="idle")
+
+    def split(self, task: dict) -> None:
+        """A step that got stuck is split in two once, without asking. The second half has to pass the checks of the whole step."""
+        if task["files"] != PAGE:
+            with contextlib.suppress(Refused):  # It has only one check.
+                self.smaller(task["id"])
+                self.update("tasks", task["id"], split=1)
+            return
+        before = self.latest(task)
+        self.tell("Manager", f"Splitting a step that got stuck: {task['title']}", task["project"], state="working")
+        start, seed = STARTS[self.project(task["project"])["start"]], task["id"] * 100 + 99
+        half = pages.half(self.chat, start, [row["title"] for row in self.built_on(task) if row["state"] != "start"], task, read_form(before), seed, self.fails_on(before))
+        self.update("tasks", task["id"], split=1)
+        if not half:
+            self.tell("Manager", "I found no smaller step that can be tested.", task["project"], state="idle")
+            return
+        number = self.queue(task["project"], task["agent"], task["title"], task["goal"], PAGE, task["checks"], self.place_after(task), [*(task["needs"] or []), task["id"]], task["milestone"], True)
+        self.follow(task, number)
+        self.move(task, "waiting", "Split into two smaller steps.", "Manager", **half, tries=0, result=None, note="")
+
+    def place_after(self, task: dict) -> float:
+        following = self.rows("SELECT MIN(place) AS place FROM tasks WHERE place > ?", task["place"])[0]["place"] or task["place"] + 2
+        return (task["place"] + following) / 2
+
+    def follow(self, task: dict, number: int) -> None:
+        """Steps that need the first half of a split step need the second one too."""
+        for other in self.tasks(task["project"]):
+            if other["id"] != number and task["id"] in (other["needs"] or ()):
+                self.update("tasks", other["id"], needs=[*other["needs"], number])
+
+    def pending(self, task: dict) -> list[dict]:
+        """Finished steps before this one that the player hasn't decided about. There are some only after a shift."""
+        return [other for other in self.tasks(task["project"]) if other["place"] < task["place"] and shift.proven(other)]
+
+    def latest(self, task: dict) -> dict[str, str]:
+        """The files that a step builds on: the project, with every finished step before it that waits for the player."""
+        files = self.code(task["project"]).files()
+        for other in self.pending(task):
+            files |= other["result"]
+        return files
+
+    def built_on(self, task: dict) -> list[dict]:
+        """The steps whose checks this one has to keep passing."""
+        pending = {other["id"] for other in self.pending(task)}
+        return [other for other in self.tasks(task["project"]) if other["id"] != task["id"] and (other["state"] in ("start", "done") or other["id"] in pending)]
+
+    def settle(self, name: str) -> None:
+        """After a decision, put the other finished steps on top of what the project is now. One that no longer works is done again."""
+        for task in self.tasks(name):
+            if task["state"] != "needs you" or not task["result"]:
+                continue
+            files = self.latest(task)
+            if files == task["base"]:
+                continue
+            merged, report = merge(files, task["base"], task["base"] | task["result"]), None
+            if merged and not [other for other in shift.unfinished(task, self.tasks(name)) if not shift.proven(other)]:
+                report = self.review(task, files, merged, task["report"]["claim"])
+            if not report or report["verdict"] == "failed":
+                self.move(task, "waiting", "A step before this one changed, so I will do it again.", result=None, note="")
+            else:
+                self.update("tasks", task["id"], base=files, result={file: merged[file] for file in merged if merged[file] != files.get(file)}, report=task["report"] | report)
+
+    def leave_out(self, task: dict) -> None:
+        """A step is gone for good, so the ones that need it can't be done either."""
+        for other in shift.needing(task["id"], self.tasks(task["project"])):
+            self.move(other, "skipped", f"Left out, because it needs \"{task['title']}\": {other['title']}", "Manager")
+        self.settle(task["project"])
 
     def finished(self, project: str) -> list[dict]:
         """Work whose checks have to keep passing. The page that a project starts from counts too."""
         return [task for task in self.tasks(project) if task["state"] in ("start", "done")]
 
     def attempt(self, task: dict) -> None:
-        before = self.code(task["project"]).files()
+        before = self.latest(task)
+        if task["files"] == PAGE:
+            self.fit_checks(task, before)
+        older, task["base"] = task["base"], before
         self.move(task, "working", f"Started: {task['title']}", base=before, model=self.model, report=None)
         # On another try, carry on from the last version instead of starting over.
         start, settled = before | (task["result"] or {}), []
+        if task["result"] and older != before:
+            start = merge(before, older, older | task["result"]) or before
         now = self.review(task, before, start, "")
         if now["asks"]:
             # The player has seen these changes and wants the old way back. Leaving code alone is easier than restoring it, so start over.
@@ -510,6 +646,16 @@ class Engine:
         report["suspects"] = [number for number, (row, check) in enumerate(own, start=1) if row["name"] in (always or ()) and check.get("prints") != ""]
         self.move(task, "stopped", f"{words} {self.briefly(report)}", "Reviewer", result=changed, report=report, model=model)
 
+    def fit_checks(self, task: dict, files: dict[str, str]) -> None:
+        """A check can expect a new field from a step that got stuck or was left out. Make it again for the form as it is."""
+        form = read_form(files)
+        known = {field["name"] for field in form}
+        for place, check in enumerate(task["checks"]):
+            if {field["name"] for field in check.get("form", [])} - known:
+                with contextlib.suppress(Refused):
+                    task["checks"][place] = remake(check, form) | {"files": PAGE}
+        self.update("tasks", task["id"], checks=task["checks"])
+
     @staticmethod
     def briefly(report: dict) -> str:
         """The first problem, without the picture of the screen."""
@@ -519,12 +665,13 @@ class Engine:
         """Compare what the agent said with what it did. Every line comes from the real difference and real test runs."""
         own = [{**check, "step": task["id"]} for check in task["checks"]]
         # Checks from finished work must keep passing.
-        earlier = [{**check, "step": row["id"]} for row in self.finished(task["project"]) for check in row["checks"]]
+        built_on = self.built_on(task)
+        earlier = [{**check, "step": row["id"]} for row in built_on for check in row["checks"]]
         # These checks are always the last ones, and nobody can remove them.
         always = STARTS[self.project(task["project"])["start"]].always(before, earlier) if task["files"] == PAGE else []
         results = run_checks(after, own + earlier + always)
         # What a step replaced doesn't count, unless that step was thrown away or undone. It still runs, because the next checks can build on what it saves.
-        replacing = {task["id"], *(row["id"] for row in self.tasks(task["project"]) if row["state"] in ("done", "kept"))}
+        replacing = {task["id"], *(row["id"] for row in built_on), *(row["id"] for row in self.tasks(task["project"]) if row["state"] == "kept")}
         for number, result in enumerate(results):
             replaced = result.get("replaced_by") if result.get("replaced_by") in replacing else None
             result |= {"earlier": number >= len(own), "always": number >= len(own + earlier), "outdated": False, "replaced": replaced, "was": None}
@@ -561,7 +708,7 @@ class Engine:
 
     def review_again(self, task: dict) -> dict:
         """Check the agent's last version once more, after its checks have changed."""
-        files = self.code(task["project"]).files()
+        files = self.latest(task)
         return task["report"] | self.review(task, files, files | (task["result"] or {}), task["report"]["claim"]) | {"suspects": []}
 
     # ---------- the player's decisions ----------
@@ -625,19 +772,24 @@ class Engine:
     def accept(self, number: int) -> None:
         """Put a finished change into the project. Only tested work counts as done."""
         task = self.task(number, "needs you")
+        if before := self.pending(task):
+            raise Refused(f"Decide about \"{before[0]['title']}\" first. This step was built on it.")
         project, tested = self.code(task["project"]), task["report"]["verdict"] == "passed"
         now, base = project.files(), task["base"]
         if any(now.get(name) != base.get(name) for name in task["files"]):
             self.move(task, "waiting", "You edited these files after I started, so I will do this again with your version.", result=None)
+            self.settle(task["project"])
             return
         if now != base and self.review(task, now, now | task["result"], "")["verdict"] == "failed":
             self.move(task, "waiting", "You edited other files after I started, and this no longer works with them. I will do it again.", result=None)
+            self.settle(task["project"])
             return
         saved = None
         if task["result"]:
             agent = (f"{NAMES[task['agent']]} (AI, {task['model']})", f"{task['agent']}@localhost")
             saved = project.apply(task["result"], task["title"], agent)
         self.move(task, "done" if tested else "kept", f"You accepted: {task['title']}" + ("" if tested else " (not tested)"), "You", saved=saved)
+        self.settle(task["project"])
 
     def checks_for(self, number: int, why: str, wrong: str = "") -> list[dict]:
         """Turn a problem the player noticed into checks for them to read. Only checks that really fail now are returned.
@@ -732,8 +884,10 @@ class Engine:
         task = self.task(number, "needs you", "stopped")
         if why.strip():
             self.move(task, "waiting", f"You sent it back: {why.strip()}", "You", note=why.strip(), checks=task["checks"] + checks)
+            self.settle(task["project"])
         else:
             self.move(task, "rejected", f"You rejected: {task['title']}", "You")
+            self.leave_out(task)
 
     def again(self, number: int) -> None:
         """Another try. After a question, this means that the old way is right."""
@@ -747,7 +901,7 @@ class Engine:
             raise Refused("There is no question to answer.")
         rows = task["report"]["checks"]
         failed = [which for which, row in enumerate(rows) if row["problem"]]
-        old = [check for row in self.finished(task["project"]) for check in row["checks"]]
+        old = [check for row in self.built_on(task) for check in row["checks"]]
         self.retire(task, failed, "You said the new way is right. This step replaces")
         if task["files"] == PAGE:
             self.carry_over(number, [old[which - sum(not row["earlier"] for row in rows)] for which in failed if rows[which]["earlier"]])
@@ -767,6 +921,7 @@ class Engine:
     def skip(self, number: int) -> None:
         task = self.task(number, "waiting", "needs you", "stopped")
         self.move(task, "skipped", f"You skipped: {task['title']}", "You")
+        self.leave_out(task)
 
     def smaller(self, number: int) -> None:
         """Split a task that got stuck. Working parts are kept, and what still fails becomes its own task."""
@@ -775,16 +930,15 @@ class Engine:
         own = list(zip(task["checks"], [row["problem"] for row in rows if not row["earlier"]]))
         works, fails = [check for check, problem in own if not problem], [check for check, problem in own if problem]
         broken = any(row["problem"] for row in rows if row["earlier"])
-        following = self.rows("SELECT MIN(place) AS place FROM tasks WHERE place > ?", task["place"])[0]["place"] or task["place"] + 2
-        middle = (task["place"] + following) / 2
+        middle, after = self.place_after(task), {"needs": None if task["needs"] is None else [*task["needs"], number], "milestone": task["milestone"], "split": True}
         if works and fails and not broken:
             report = self.review_again(task | {"checks": works})
             goal = f"{task['goal']}\n\nMost of this works already. Only this is still wrong: {'; '.join(shorten(list(map(describe, fails))))}"
-            self.queue(task["project"], "fixer", f"Finish: {task['title']}", goal, task["files"], fails, middle)
+            self.follow(task, self.queue(task["project"], "fixer", f"Finish: {task['title']}", goal, task["files"], fails, middle, **after))
             self.move(task, "needs you", f"{len(works)} of {len(own)} checks pass. You can keep that part, and the rest is now its own task.", "Reviewer", checks=works, report=report)
         elif len(own) > 1:
             first, *rest = [check for check, _ in own]
-            self.queue(task["project"], "upgrader" if task["agent"] == "builder" else task["agent"], f"Finish: {task['title']}", task["goal"], task["files"], rest, middle)
+            self.follow(task, self.queue(task["project"], "upgrader" if task["agent"] == "builder" else task["agent"], f"Finish: {task['title']}", task["goal"], task["files"], rest, middle, **after))
             goal = f"{task['goal']}\n\nFor now, do only enough for this to work: {describe(first)}"
             self.move(task, "waiting", "Split into two smaller tasks.", "Manager", checks=[first], goal=goal, tries=0, result=None)
         else:
@@ -797,7 +951,7 @@ class Engine:
     def retire(self, task: dict, which: list[int], why: str) -> None:
         """Stop counting some checks of the last report. One from an earlier step counts again if this step is thrown away or undone."""
         rows = task["report"]["checks"]
-        owners = [(owner, place) for owner in [task, *self.finished(task["project"])] for place in range(len(owner["checks"]))]
+        owners = [(owner, place) for owner in [task, *self.built_on(task)] for place in range(len(owner["checks"]))]
         if not all(0 <= number < min(len(rows), len(owners)) for number in which):
             raise Refused("There is no check with that number.")
         names = [describe(owners[number][0]["checks"][owners[number][1]]) for number in which]
@@ -822,4 +976,5 @@ class Engine:
         last = changes[-1]
         self.code(name).undo(last["saved"], f"Undo: {last['title']}")
         self.move(last, "undone", f"You undid: {last['title']}", "You")
+        self.settle(name)
         return last["title"]

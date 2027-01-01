@@ -25,7 +25,7 @@ Reply with a short plan in under 200 words, using exactly these three headings:
 One or two sentences about the page that the person wants.
 
 ## Features
-A bullet list of 1 to 4 things that the person asks for and the page doesn't do yet. Each one is a single thing that a person can see on the page. If it does everything already, write only: - Nothing new
+A bullet list of 1 to {most} things that the person asks for and the page doesn't do yet. Each one is a single thing that a person can see on the page. If it does everything already, write only: - Nothing new
 
 ## Done when
 A bullet list. Each line says what someone does on the page, and what it shows then.
@@ -38,6 +38,13 @@ Rules:
 - Leave out everything that the page does already.
 - "kind" is "change" for something new or different, or "fix" to repair something that is wrong now.
 - "goal" says in one to three sentences what the page has to do, with the exact names, words, and numbers from the person. Never say how to write the code, and never add a wish of your own.
+
+Example: {example}"""
+HALF = """A step of the work on a web page was too hard for a coding assistant. Write a smaller first step toward it. Reply with JSON only.
+
+Rules:
+- It does only a part of what the hard step asks for, and a person can already see that part on the page. The rest comes after it.
+- "goal" says in one or two sentences what the page has to do, with the exact names, words, and numbers from the hard step. Never say how to write the code, and never add a wish of your own.
 
 Example: {example}"""
 STEP_SHAPE = _object(steps=_list(_object(title=TEXT, kind={"type": "string", "enum": ["change", "fix"]}, goal=TEXT), minItems=1, maxItems=MOST_STEPS))
@@ -64,11 +71,13 @@ WHEN = {"the list is empty": "empty", "there are entries in the list": "entries"
 LIMIT = re.compile(r"\b(?:above|over|more than|higher than|greater than|goes past|exceeds?)\s+\$?(\d[\d,]*(?:\.\d+)?)", re.IGNORECASE)
 TOGETHER = re.compile(r"\btotal|\bbudget|\btogether\b|\bsum\b|\ball\b|\beverything\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
+LONG_IDEA = 60  # Words.
 MOST_WORDS = 8  # More than this describes the page. It is nothing that the page would show.
 
 
-def plan_rules(start: Start) -> str:
-    return PLAN.format(already="\n".join(f"- {line}" for line in start.already))
+def plan_rules(start: Start, idea: str) -> str:
+    """Only a long idea may become a big plan. With room for more, a small model adds things that nobody asked for."""
+    return PLAN.format(already="\n".join(f"- {line}" for line in start.already), most=12 if len(idea.split()) > LONG_IDEA else 4)
 
 
 def finished(start: Start, titles: list[str]) -> str:
@@ -89,6 +98,25 @@ def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form
         say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
         steps[place] = step | {"checks": find_check(ask, start, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
     return steps
+
+
+def half(ask: Callable, start: Start, titles: list[str], task: dict, form: list[dict], seed: int, fails: Callable) -> dict | None:
+    """A smaller first half of a step that got stuck, with a check of its own. None if the Manager finds none that can be tested."""
+    example = {"title": start.example["title"], "goal": start.example["goal"]}
+    messages = [
+        {"role": "system", "content": HALF.format(example=json.dumps(example))},
+        {"role": "user", "content": f"{finished(start, titles)}\n\nThe step that was too hard: {task['title']}. {task['goal']}"},
+    ]
+    try:
+        step = json.loads(ask(messages, seed=seed, schema=_object(title=TEXT, goal=TEXT), longest=300).text)
+    except json.JSONDecodeError:
+        return None
+    if not step["title"].strip() or not step["goal"].strip() or step["goal"].strip() == task["goal"].strip():
+        return None
+    checks = find_check(ask, start, f"{step['title']}. {step['goal']}", form, seed, fails)
+    if not checks or checks[0] in [{key: value for key, value in check.items() if key != "files"} for check in task["checks"]]:
+        return None
+    return {"title": step["title"].strip(), "goal": step["goal"].strip(), "checks": [check | {"files": PAGE} for check in checks]}
 
 
 def with_new(form: list[dict], before: list[dict]) -> list[dict]:

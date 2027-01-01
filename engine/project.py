@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 APP = ("Homegrown", "office@localhost")
@@ -42,6 +43,27 @@ def texts(saved: object) -> dict[str, str]:
     if not isinstance(saved, dict) or not all(isinstance(value, str) for value in saved.values()):
         raise ValueError("A page saves only texts.")
     return saved
+
+
+def merge(now: dict[str, str], base: dict[str, str], after: dict[str, str]) -> dict[str, str] | None:
+    """Make the change from base to after in files that look different by now. None if both changed the same lines."""
+    merged = dict(now)
+    for name in after:
+        old, new = base.get(name, ""), after[name]
+        if new == old or now.get(name) == new:
+            continue
+        if now.get(name, "") == old:
+            merged[name] = new
+            continue
+        with tempfile.TemporaryDirectory(prefix="homegrown-") as folder:
+            paths = [Path(folder) / part for part in ("now", "base", "after")]
+            for path, code in zip(paths, (now.get(name, ""), old, new)):
+                path.write_text(code, encoding="utf-8", newline="\n")
+            result = subprocess.run(["git", "merge-file", "-p", *map(str, paths)], stdin=subprocess.DEVNULL, capture_output=True)
+        if result.returncode:
+            return None
+        merged[name] = result.stdout.decode("utf-8")
+    return merged
 
 
 class Project:
