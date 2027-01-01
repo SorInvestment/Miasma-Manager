@@ -70,7 +70,7 @@ export function usePage() {
 /** What can be checked, and what each kind needs to know. The answers can only be what the form has. */
 export function picker(title, target) {
   const names = (...types) => project().form.filter((field) => types.includes(field.type)).map(({ name }) => [name, name]);
-  const kinds = dropdown([['', 'Pick one'], ...Object.entries(state.team.kinds).filter(([kind]) => kind !== 'total' || names('number').length)]);
+  const kinds = dropdown([['', 'Pick one'], ...Object.entries(state.team.kinds).filter(([kind]) => (kind !== 'total' || names('number').length) && (kind !== 'choice' || names('choice').length))]);
   const more = el('div', '', { className: 'pick' });
   kinds.onchange = () => {
     const values = () => [...more.querySelectorAll('select, input')].map((field) => field.value);
@@ -91,6 +91,7 @@ const PARTS = {
     labeled('What is the new field called?', typed()), labeled('What goes in there?', dropdown([['text', 'Words'], ['number', 'A number'], ['date', 'A date'], ['choice', 'One of a few choices']])),
     labeled('Its choices, if it has any, such as: Cash, Card', typed()),
   ],
+  choice: (names) => [labeled('Which field?', dropdown(names('choice'))), labeled('What is the new choice called?', typed())],
   words: () => [
     labeled('Which words?', typed()), labeled('The limit, if there is one', typed()),
     labeled('When does it show them?', dropdown([['', 'Pick one'], ['empty', 'Only when the list is empty'], ['entries', 'When there are three entries'], ['total', 'When the total is above the limit'], ['entry', 'When one entry is above the limit']])),
@@ -101,5 +102,6 @@ const ABOUT = {
   order: (field, first) => ({ field, first }),
   refuse: (field, wrong) => ({ field, wrong: wrong.trim() }),
   field: (name, type, choices) => ({ new: { name: name.trim(), type, ...(type === 'choice' && { choices: choices.split(',').map((one) => one.trim()).filter(Boolean) }) } }),
+  choice: (field, choice) => ({ field, choice: choice.trim() }),
   words: (words, limit, when) => ({ words: words.trim(), when, ...(['total', 'entry'].includes(when) && { limit: limit.trim() }) }),
 };

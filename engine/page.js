@@ -338,6 +338,12 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, other,
       if (now.join() !== texts.join()) throw new Error(`The order is ${now.join(', ')}. It has to be ${texts.join(', ')}.`);
     },
     only({ texts, gone }) { if (has(together(texts), gone)) throw new Error(`"${gone}" was deleted, but the list still shows it.`); },
+    list({ texts, text }) { if (!has(together(texts), text)) throw new Error(`The list doesn't show "${text}".`); },
+    /** After every entry was deleted. A message may still say what was. */
+    empty({ texts }) {
+      const shown = picture().split('\n').filter((line) => !/\b(deleted|removed)\b/i.test(line)).join('\n'), left = texts.find((text) => has(shown, text));
+      if (left) throw new Error(`Every entry was deleted, but the page still shows "${left}". It has to show the list and the totals again, also when nothing is left.`);
+    },
     /** Try to add a wrong entry. The list has to stay the same, and the page has to say something. */
     async refuse({ texts, ...one }) {
       const list = together(texts), lines = picture().split('\n');

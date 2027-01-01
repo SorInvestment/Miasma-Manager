@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import features
-from .features import added_up, describe_feature, in_order, key, make_check, make_entries, one_file, page_problem, read_form, run_features, three
+from .features import added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
 from .page import find_browsers, use_anywhere
 from .project import Refused
 
@@ -96,6 +96,7 @@ class Entries(unittest.TestCase):
         for kind, about, why in [
             ("total", {"field": "Price"}, "no field 'Price'. It has: Amount, Category, Date"), ("total", {"field": "Category"}, "can't be added up"), ("total", {"field": "Amount", "each": "Date"}, "no list of choices"),
             ("order", {"field": "Category", "first": "high"}, "list of choices. Take"), ("refuse", {"field": "Category", "wrong": ""}, "list of choices. Take"), ("words", {"words": " ", "when": "entries"}, "Write down the words"),
+            ("choice", {"field": "Date", "choice": "Games"}, "no list of choices"), ("choice", {"field": "Category", "choice": "food"}, "one new choice"), ("choice", {"field": "Category", "choice": " "}, "one new choice"),
             ("field", {"new": {"name": "Date", "type": "text"}}, "a name that the form doesn't have yet"), ("field", {"new": {"name": "Paid with", "type": "choice", "choices": []}}, "a name that the form doesn't have yet"),
         ]:
             with self.subTest(kind=kind, about=about), self.assertRaisesRegex(Refused, why):
@@ -120,6 +121,8 @@ class InWords(unittest.TestCase):
             ({"kind": "refuse", "field": "Amount", "wrong": ""}, "Try to add an entry without Amount. The page must say something and not add it."),
             ({"kind": "keep"}, "Add 40, 800.5, and 7.25, close the page, and open it again. The list must be the same."),
             ({"kind": "field", "new": new, "entries": noted}, "Add three entries. Their Note is Lemon, River, and Apple, and the page must show that."),
+            ({"kind": "empty"}, "Add 40, 800.5, and 7.25, and delete all of them. None of them may be left, and neither may their total."),
+            ({"kind": "choice", "field": "Category", "choice": "Rent"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The form must offer Rent, and the list must show it."),
             ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', and no longer after the first entry."),
             ({"kind": "words", "words": "3 expenses", "when": "entries"}, "Add 40, 800.5, and 7.25. The page must show '3 expenses'."),
             ({"kind": "own", "saved": {}, "now": 0, "steps": [{"do": "type", "into": "Amount", "text": "5"}, {"do": "click", "on": "Delete", "near": "40 Food"}, {"do": "reload"}], "words": "$5.00", "shown": False},
@@ -239,6 +242,29 @@ class RealPages(unittest.TestCase):
         self.assertIn("the Note of an entry", self.caught(added, [check])["field"])
         shown = without("${money(entry.amount)}`", "${money(entry.amount)} ${entry.note}`", added)
         self.assertEqual(self.caught(shown, [check, *checks_for(FORM)]), {})  # Checks from before still know how to add an entry.
+
+    def test_a_page_without_entries_has_to_be_empty(self) -> None:
+        show = "function show() {\n  showList();\n  showTotals();\n}"
+        # A real answer on a 16 GB laptop. It passed every other check, because none of them deletes the last entry.
+        broken = without(show, "function show() {\n  if (entries.length === 0) {\n    say('Nothing here yet');\n  } else {\n    showList();\n    showTotals();\n  }\n}")
+        self.assertEqual(self.caught(broken, checks_for(FORM, [*TRACKER, ("words", {"words": "Nothing here yet", "when": "empty"})])), {})
+        check = empty_check(FORM)
+        self.assertIn("Every entry was deleted, but the page still shows", self.caught(broken, [check])["empty"])
+        self.assertEqual(self.caught(FILES, [check]), {})
+        self.assertEqual(self.caught(SHOP, [empty_check(read_form(SHOP))]), {})
+        totals = without(show, "function show() {\n  showList();\n  if (entries.length) showTotals();\n}")
+        self.assertEqual(list(self.caught(totals, [check])), ["empty"])
+        told = without("  entries.splice(entries.indexOf(entry), 1);", "  entries.splice(entries.indexOf(entry), 1);\n  say(`Deleted ${money(entry.amount)}.`);")
+        self.assertEqual(self.caught(told, [check]), {})
+
+    def test_it_adds_a_choice(self) -> None:
+        [check] = checks_for(FORM, [("choice", {"field": "Category", "choice": "Games"})])
+        self.assertIn('has no choice "Games"', self.caught(FILES, [check])["choice"])
+        added = FILES | {"index.html": FILES["index.html"].replace("<option>Other</option>", "<option>Games</option>\n        <option>Other</option>")}
+        self.assertEqual(self.caught(added, [check, *checks_for(FORM)]), {})
+        # Its total shows the word too, but that is not the list.
+        hidden = without("${entry.category} ", "${entry.category === 'Games' ? '' : entry.category} ", added)
+        self.assertEqual(self.caught(hidden, [check]), {"choice": 'The list doesn\'t show "Games".'})
 
     def test_words_on_an_empty_page_and_on_a_full_one(self) -> None:
         empty, full = checks_for(FORM, [("words", {"words": "Nothing here yet", "when": "empty"}), ("words", {"words": "3 expenses", "when": "entries"})])

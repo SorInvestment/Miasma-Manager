@@ -16,7 +16,7 @@ from pathlib import Path
 from . import ollama
 from . import pages
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
-from .features import can_repeat, describe_feature, make_check, one_file, page_problem, read_form, remake, update_check
+from .features import can_repeat, describe_feature, empty_check, make_check, one_file, page_problem, read_form, remake, update_check
 from .javascript import never_used
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, safe_name
@@ -479,8 +479,11 @@ class Engine:
         own = [{**check, "step": task["id"]} for check in task["checks"]]
         # Checks from finished work must keep passing.
         earlier = [{**check, "step": row["id"]} for row in self.finished(task["project"]) for check in row["checks"]]
-        # What the player has entered has to survive a change too. This check is always the last one, and nobody can remove it.
-        always = [update_check(before, next(check["form"] for check in reversed(earlier) if "form" in check))] if task["files"] == PAGE and not page_problem(before) else []
+        # What the player has entered has to survive a change too, and a page without entries has to be empty. These checks are always the last ones, and nobody can remove them.
+        always = []
+        if task["files"] == PAGE and not page_problem(before):
+            form = next(check["form"] for check in reversed(earlier) if "form" in check)
+            always = [update_check(before, form), empty_check(form)]
         results = run_checks(after, own + earlier + always)
         # What a step replaced doesn't count, unless that step was thrown away or undone. It still runs, because the next checks can build on what it saves.
         replacing = {task["id"], *(row["id"] for row in self.tasks(task["project"]) if row["state"] in ("done", "kept"))}

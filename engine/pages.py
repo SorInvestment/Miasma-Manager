@@ -65,6 +65,7 @@ MEANS = {
     "refuse": "the page does not accept a wrong or empty value",
     "keep": "everything is still there after the page is closed and opened again",
     "field": "the form asks for something new, and the list shows it",
+    "choice": "a field that has a list of choices already gets one more choice",
     "words": "anything else. The page shows certain words, such as a message, a warning, or a count",
 }
 TOP, LOW = "highest, newest, or Z", "lowest, oldest, or A"
@@ -125,7 +126,7 @@ def find_check(ask: Callable, feature: str, form: list[dict], seed: int, fails: 
 def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list[str]) -> tuple[str, dict]:
     """Two short questions: what kind of feature is it, and what is it about? The answers can only be what the form really has."""
     fields = {name: [field["name"] for field in form if field["type"] in types] for name, types in (("number", ["number"]), ("choice", ["choice"]), ("plain", ["text", "number", "date", "time"]))}
-    left = [kind for kind in KINDS if kind not in without and (kind != "total" or fields["number"])]
+    left = [kind for kind in KINDS if kind not in without and (kind != "total" or fields["number"]) and (kind != "choice" or fields["choice"])]
     system = PICK.format(kinds="\n".join(f"{kind}: {MEANS[kind]}." for kind in left))
     has = ", ".join(field["name"] + (f" ({', '.join(field['choices'])})" if field.get("choices") else "") for field in form)
     messages = [{"role": "system", "content": system}, {"role": "user", "content": f"The form of the page: {has}.\nThe feature: {feature}"}]
@@ -155,6 +156,9 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
     if kind == "field":
         found = then("What is the new field called on the page? If the feature says what a person can choose from, such as Small or Large, write those choices, or else none. And what does a person enter there?", name=TEXT, choices=_list(TEXT, maxItems=8), type=one_of(list(TYPES)))
         return kind, {"new": new_field(found.get("name", ""), TYPES[found.get("type", "words")], found.get("choices", []), feature)}
+    if kind == "choice":
+        found = then("Which field gets the new choice, and what is the new choice called?", field=one_of(fields["choice"]), choice=TEXT)
+        return kind, {"field": found.get("field", fields["choice"][0]), "choice": plain(found.get("choice", ""))}
     if kind == "words":
         found = then("Which exact words does the page show then, without any part that changes? And when does it show them?", words=TEXT, when=one_of(list(WHEN)))
         return kind, shown_words(plain(found.get("words", "")), WHEN[found.get("when", "there are entries in the list")], feature)

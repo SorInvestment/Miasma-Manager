@@ -342,7 +342,7 @@ Five people with little or no coding experience each install the app on their ow
 
 | What went wrong | What happens now |
 |---|---|
-| No kind of check fits "one more choice in a list", so the steps for "Games" came back without a check 3 times out of 3. "Try again" only repeated that | **Open.** The screen now says what is missing and opens the list of checks. A kind that fits is still missing |
+| No kind of check fits "one more choice in a list", so the steps for "Games" came back without a check 3 times out of 3. "Try again" only repeated that | Fixed. There is a kind for it now, "It adds a choice to a list". If no kind fits, the screen says so and opens the list of checks |
 | The form for picking a check was preset to "When the list is empty". That gave the check "must show 'Games', and no longer after the first entry", which no right page can pass | Fixed: nothing is preset |
 | The agent then spent its 3 fixes on a page that was already right, and the advice was too hard to understand | The advice is clearer. The red button still says "Let the agent try again" |
 | The plan listed what the page lacks as if those were its features, and so seemed to refuse the note | Open |
@@ -383,7 +383,7 @@ Section 14 names the three biggest risks of the next builds.
 
 ## 14. The next four builds
 
-Planned in January 2027. Build 1 is written and waits for its test on the target laptop. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is written and tested on the target laptop. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -448,10 +448,11 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
    | Keep | The page is closed and opened again. It must look the same |
    | Words | The page must show words that the player chose. They can also depend on a limit, such as "Over budget" above 500 |
    | New field | The form must ask for something new, and the page must show what was entered |
+   | New choice | The form must offer the new choice, and the list must show it |
 
-   New field was added while building, because most requests for a tracker need it.
+   New field was added while building, because most requests for a tracker need it. New choice came after the simulated beginner test, which got stuck without it.
 
-4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, those of all earlier steps, and one that enters things before the change and looks for them after it.
+4. **Some checks always run:** no errors anywhere, the checks that came with the starting page, those of all earlier steps, one that enters things before the change and looks for them after it, and one that deletes every entry. None of them and no old total may be left then.
 5. **Saving works in the locked frame.** The page uses the browser's normal `localStorage`, which a locked frame doesn't have. So the office stands in for it and keeps the data in a file in the project folder, outside of Git.
 6. **R5 and R8 stay.** The player still has to allow a project before its code runs, although a locked page can do far less than a terminal program. The warning about changes that were claimed but never made learns to read JavaScript.
 
@@ -468,6 +469,20 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 - Told only once to send just its changes, the model often sent whole files. With a reminder at the end, a small feature took 26 seconds instead of 208.
 - The first feature that a real model added showed "undefined" for everything entered before it, and all checks passed. So that is checked now.
 - On the development computer, `engine/try_features.py` got 4 of 5 features right in 8 minutes, in both runs. Counting the expenses failed each time: the model used the line that already showed "Over budget". The checks noticed it every time.
+- **On the target laptop, 3 of the 5 features were really right.** The team's own checks said 4. All five took 15 minutes, on battery:
+
+  | Request | The checks said | Really | Fixes | Time |
+  |---|---|---|---|---|
+  | A note for each expense | Passed | Right | 0 | 4 min |
+  | The most expensive one first | Passed | Right | 0 | 2 min |
+  | "Nothing here yet" for an empty list | Passed | **Wrong** | 0 | 2 min |
+  | "Over budget" above 500 | Did not pass | Wrong | 3 | 5 min |
+  | A count, such as "3 expenses" | Passed | Right | 0 | 2 min |
+
+  The empty list was a false pass. After the last expense was deleted, its row and the old totals stayed next to "Nothing here yet", and no check ever deleted the last entry. Now one always does. It catches that answer, and the starting page passes it. The five features were not run on the laptop again.
+
+  "Over budget" failed because all 4 answers hid the list above 500. The checks noticed it each time, but the fixes never left that first idea.
+- On the development computer, the features accepted in the two earlier runs pass the new check too. A third run, with the new check, got all five right, and "Games" as a new category after them, with 1 fix. The finished page was also used by hand, and nothing was wrong. That is one run, and the laptop's 3 of 5 is the number that counts.
 - It takes three locks to keep a page in. From a frame that is only marked as locked, 13 of 16 ways to send something out still worked. With rules inside the frame for what the page may load, 3 were left, all by opening another address. A rule on the page around the frame stops those too. The office's own page needs that rule before it can show a project.
 - A browser contacts its maker by itself, even when it only shows a page on this computer. The one for the checks treats every other computer as not found.
 - A frame has no size until the browser has drawn it once. Checks have to wait for that.
@@ -480,15 +495,17 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 **Done when**
 
 - [x] One command on the target laptop says whether its browser can run checks, and if not, why. Nothing else is built before that. Result in January 2027: everything works in Edge 159
-- [ ] The tracker has a starting page, and its checks catch all 5 planted mistakes: it never saves, deletes nothing, sorts the wrong way, adds up wrong, or accepts -5
-- [ ] A page that only shows the expected words fails, and so does a page that reports success by itself
+- [x] The tracker has a starting page, and its checks catch all 5 planted mistakes: it never saves, deletes nothing, sorts the wrong way, adds up wrong, or accepts -5
+- [x] A page that only shows the expected words fails, and so does a page that reports success by itself
 - [x] A page stuck in an endless loop is stopped within 10 seconds, and the next check still runs. On the target laptop, it took 8 seconds
-- [ ] A page can't reach the office, the player's files, or the internet
-- [ ] "That's wrong" makes a check that fails before the fix, without any AI
-- [ ] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures
+- [x] A page can't reach the office, the player's files, or the internet
+- [x] "That's wrong" makes a check that fails before the fix, without any AI
+- [x] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures. 3 of 5 were right, and one of the other two was a false pass
 - [x] The report card says "Not measured yet" for browser projects
-- [ ] All existing tests pass unchanged
+- [x] All existing tests pass unchanged
 - [x] Every wrong answer is kept in a file in the project's folder, outside of Git, with its task, its checks, and the model. Phase 10 learns from it, and it shows which real requests fail
+
+On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 and Edge. That was before the last two checks were added. The 35 JavaScript tests ran only on the development computer, because the laptop has no Node.js.
 
 **Left out:** games and drawings (build 3), more than one page, libraries, and data from the internet.
 

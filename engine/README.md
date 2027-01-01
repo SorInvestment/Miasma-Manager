@@ -64,9 +64,10 @@ If your idea is about keeping track of things, such as expenses, the Manager sug
   | Refuses | A wrong value isn't added, and the page says something |
   | Keeps | Everything looks the same after closing and opening the page |
   | Asks for something new | The form has the new field, and the page shows what was entered |
+  | Adds a choice | The form offers the new choice, and the list shows it |
   | Shows words | The page shows them for an empty list, for three entries, or only above a limit |
 
-- **Some checks always run.** The page can't have errors, the checks of earlier steps still have to pass, and what you entered before a change has to survive it.
+- **Some checks always run.** The page can't have errors, the checks of earlier steps still have to pass, what you entered before a change has to survive it, and after deleting every entry, none of them and no old total may be left.
 - **Pages are locked in.** They open in a browser that is already on your computer, in a frame that can't reach your files, the internet, or the office. What a page saves is kept in `saved.json` in the project's folder, outside of Git.
 - **You can take it with you.** Saved as one file, the page opens with a double-click and needs nothing else. It starts empty, and it is no longer locked in.
 

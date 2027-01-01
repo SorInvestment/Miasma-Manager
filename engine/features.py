@@ -17,9 +17,10 @@ KINDS = {
     "refuse": "It doesn't accept a wrong entry",
     "keep": "Everything is still there after closing the page and opening it again",
     "field": "It asks for something new and shows it in the list",
+    "choice": "It adds a choice to a list",
     "words": "It shows certain words",
 }
-MIXED = ("total", "field")  # For these, one entry has another choice than the others.
+MIXED = ("total", "field", "choice")  # For these, one entry has another choice than the others.
 # How three values from low to high are dealt out to three entries. Neither is the order of adding, and neither looks like the other one, not even backwards.
 RANKS = ([1, 2, 0], [2, 0, 1])
 TEXTS = "Apple Birch Cedar Daisy Ember Ginger Honey Ivory Jasmine Koala Lemon Mango Nutmeg Olive Pearl Quartz River Saffron Tulip Umbra Velvet Willow Zebra".split()
@@ -91,7 +92,7 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
     """Turn the choice of a kind into a check.
 
     total needs a field and can have another one in each. order needs a field and whether the high or the low end comes first. refuse needs a field
-    and a wrong value for it, and field needs the new field. words needs the words and when the page shows them: when it is empty, with three entries,
+    and a wrong value for it, field needs the new field, and choice needs a field and its new choice. words needs the words and when the page shows them: when it is empty, with three entries,
     or when the total or one entry is above a limit.
     """
     form = [field for field in form if field["type"] != "tick" and field.get("choices") != []]
@@ -100,7 +101,7 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
     fields = {field["name"]: field["type"] for field in form}
     if not key(form):
         raise Refused("This page has no form with words or numbers in it, so nothing can be entered to check it.")
-    if kind in ("total", "order", "refuse") and about["field"] not in fields:
+    if kind in ("total", "order", "refuse", "choice") and about["field"] not in fields:
         raise Refused(f"The form has no field {about['field']!r}. It has: {', '.join(fields)}.")
     if kind == "total" and fields[about["field"]] != "number":
         raise Refused(f"{about['field']} is not a number, so it can't be added up.")
@@ -110,6 +111,13 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
         raise Refused(f"{about['each']} has no list of choices, so there is nothing to add up separately.")
     if kind == "field" and (not about["new"]["name"] or about["new"]["name"] in fields or about["new"]["type"] == "choice" and not about["new"].get("choices")):
         raise Refused("Give the new field a name that the form doesn't have yet, and write down its choices if it has any.")
+    if kind == "choice" and fields[about["field"]] != "choice":
+        raise Refused(f"{about['field']} has no list of choices, so nothing can be added to it.")
+    if kind == "choice":
+        known = next(field["choices"] for field in form if field["name"] == about["field"])
+        if not about["choice"].strip() or about["choice"].strip().lower() in [choice.lower() for choice in known]:
+            raise Refused(f"Write down one new choice that {about['field']} doesn't have yet.")
+        form = [field | {"choices": [known[0], about["choice"].strip(), *known[1:]]} if field["name"] == about["field"] else field for field in form]
     if kind == "field" and about["new"]["type"] not in ("text", "number", "date", "choice"):
         raise Refused("A new field is for text, a number, a date, or a choice.")
     if kind == "words" and about["when"] not in ("empty", "entries", "total", "entry"):
@@ -132,7 +140,7 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
 def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
     """What to do on the page, and what it has to show then."""
     kind, form, field = check["kind"], check["form"], check.get("field")
-    adds = [{"do": "add", "entry": entry, "form": form, "exact": "each" in check} for entry in entries]
+    adds = [{"do": "add", "entry": entry, "form": form, "exact": "each" in check or kind == "choice"} for entry in entries]
     name, number = key(form), next((field["name"] for field in form if field["type"] == "number"), None)
     keys = [entry[name] for entry in entries]
     if kind == "total":
@@ -147,6 +155,11 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
         gone = keys.pop(1 - turn)  # Never the one that is the lowest or the highest in both turns.
         steps = [*adds, {"do": "remove", "text": gone}, {"do": "only", "texts": keys, "gone": gone}]
         return [*steps, {"do": "gone", "text": added_up(entries, number), "what": "the total from before"}] if number else steps
+    if kind == "empty":
+        old = [*keys, added_up(entries, number)] if number else keys
+        return [*adds, *({"do": "remove", "text": text} for text in keys), {"do": "empty", "texts": old}]
+    if kind == "choice":
+        return [*adds, {"do": "list", "texts": keys, "text": check["choice"]}]
     if kind == "refuse":
         return [*adds[:2], {"do": "refuse", "texts": keys[:2], "entry": entries[2] | {field: check["wrong"]}, "form": form}]
     if kind == "keep":
@@ -204,6 +217,10 @@ def describe_feature(check: dict) -> str:
         return f"{add}. They must stand in this order: {', '.join(in_order(check, entries))}."
     if kind == "delete":
         return f"{add}, and delete {entries[1][name]}. It must be gone, and the others must stay."
+    if kind == "empty":
+        return f"{add}, and delete all of them. None of them may be left, and neither may their total."
+    if kind == "choice":
+        return f"{add}. The form must offer {check['choice']}, and the list must show it."
     if kind == "refuse":
         what = f"with the {field} {check['wrong']}" if check["wrong"] else f"without {field}"
         return f"Try to add an entry {what}. The page must say something and not add it."
@@ -269,6 +286,11 @@ def update_check(before: dict[str, str], form: list[dict]) -> dict:
     return {"kind": "update", "before": one_file(before), "form": form}
 
 
+def empty_check(form: list[dict]) -> dict:
+    """A page can work until its last entry is deleted, and then still show it."""
+    return make_check("empty", form)
+
+
 def missing(result: dict, check: dict) -> dict:
     """Code that uses something that isn't there often causes no error. It only shows words that no person would write."""
     found = NOTHING_THERE.search(result["screen"])
@@ -288,7 +310,7 @@ def can_repeat(files: dict[str, str], check: dict) -> bool:
 
 def remake(check: dict, form: list[dict]) -> dict:
     """The same kind of check for a page whose form is different now."""
-    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "words", "when", "limit")})
+    return make_check(check["kind"], form, **{name: value for name, value in check.items() if name in ("field", "each", "first", "wrong", "new", "choice", "words", "when", "limit")})
 
 
 def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
@@ -313,5 +335,5 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
         **check, "name": describe_feature(check), "used": [], "screen": result["screen"],
         "problem": "\n".join([place(error) for error in result["errors"]] + [result["problem"]] * bool(result["problem"])) or None,
         # A page that works but shows something else can be meant that way. An error never is.
-        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] != "update" else None,
+        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty") else None,
     } for check, result in zip(checks, results)]

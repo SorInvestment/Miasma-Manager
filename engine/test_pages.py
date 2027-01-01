@@ -140,6 +140,11 @@ class Planning(PageCase):
         self.assertEqual((problems, step["checks"][0]["field"]), ([], "Amount"))
         self.assertTrue(engine.approve_steps("money", [step]))
 
+    def test_a_new_choice_gets_its_own_check(self) -> None:
+        engine = self.started(STEP, json.dumps({"kind": "choice"}), json.dumps({"field": "Category", "choice": '"Games"'}))
+        [step], problems = engine.draft("money")
+        self.assertEqual((problems, step["checks"][0]["choice"]), ([], "Games"))
+
     def test_a_description_is_not_taken_for_words(self) -> None:
         long = json.dumps({"words": "The page shows the word expenses whenever there is at least one.", "when": "there are entries in the list"})
         engine = self.started(STEP, json.dumps({"kind": "words"}), long, json.dumps({"kind": "words"}), json.dumps({"words": "Welcome back", "when": "there are entries in the list"}))
@@ -183,7 +188,7 @@ class Building(PageCase):
         self.assertIn("showTotals", task["result"]["script.js"])
         self.assertEqual(task["report"]["changes"]["changed"], ["script.js: say", "script.js: add", "script.js: makeRow"])
         self.assertEqual((task["report"]["untested"], {row["screen"] for row in task["report"]["checks"]}), ([], {""}))
-        self.assertEqual(len(task["report"]["checks"]), 1 + len(START_CHECKS) + 1)
+        self.assertEqual(len(task["report"]["checks"]), 1 + len(START_CHECKS) + 2)
         engine.accept(task["id"])
         self.assertIn('id="note"', engine.code("money").files()["index.html"])
         self.assertEqual(engine.projects()[0]["done"], 1)
@@ -200,6 +205,13 @@ class Building(PageCase):
         task = engine.work("money")
         self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
         self.assertIn('The page shows "undefined"', self.model.asked[-1]["messages"][1]["content"])
+
+    def test_the_last_entry_must_not_stay(self) -> None:
+        stays = ADDS_NOTE.replace("function makeRow", "function show() {\n  if (!entries.length) return say('Nothing here yet');\n  showList();\n  showTotals();\n}\n\nfunction makeRow")
+        engine = self.working(stays, "FILE: script.js\n```javascript\nfunction show() {\n  showList();\n  showTotals();\n}\n```\nIt always shows the list.")
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
+        self.assertIn("Every entry was deleted, but the page still shows", self.model.asked[-1]["messages"][1]["content"])
 
     def test_an_agent_is_told_what_it_never_calls(self) -> None:
         engine = self.working("FILE: script.js\n```javascript\nfunction showNote() {\n  say('Koala');\n}\n```\nI called it in `show`.", ADDS_NOTE)
@@ -322,7 +334,7 @@ class Terminal(PageCase):
 
     def test_a_page_without_the_office(self) -> None:
         engine = self.open(PLAN, PLAN, PLAN, STEP, *PICKED, ADDS_NOTE)
-        answers = ["Money", IDEA, "switch", "switch", "yes", "check 1", "9", "5", "check 1", "7", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
+        answers = ["Money", IDEA, "switch", "switch", "yes", "check 1", "9", "5", "check 1", "8", "Nothing here yet", "empty", "check 1", "6", "Note", "text", "yes", "yes", "yes", "save", ""]
         with self.typed(*answers), redirect_stdout(io.StringIO()) as screen:
             terminal.play(engine)
         for line in ("It runs in a terminal window, in Python.", "It runs as a page in your browser.", "does this already", "must show 'Nothing here yet'", "They are locked in", "my-money.html"):
@@ -331,7 +343,7 @@ class Terminal(PageCase):
 
     def test_every_kind_of_check_can_be_typed(self) -> None:
         form = read_form(START)
-        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Over", "total", "500"]):
+        for answers in (["1", "Amount", "Category"], ["2", "Date", "low"], ["3"], ["4", "Amount", "-5"], ["5"], ["6", "Paid", "choice", "Cash, Card"], ["7", "Category", "Games"], ["8", "Over", "total", "500"]):
             with self.typed(*answers), redirect_stdout(io.StringIO()):
                 kind, about = terminal.pick_kind()
             self.assertEqual(make_check(kind, form, **about)["kind"], list(KINDS)[int(answers[0]) - 1])

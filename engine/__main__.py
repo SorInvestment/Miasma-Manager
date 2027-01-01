@@ -150,6 +150,8 @@ def pick_kind() -> tuple[str, dict]:
     if kind == "field":
         new = {"name": ask("What is the new field called?"), "type": ask("What goes in there? Type text, number, date, or choice.").lower()}
         return kind, {"new": new | ({"choices": [one.strip() for one in ask("Its choices, such as Cash, Card:").split(",") if one.strip()]} if new["type"] == "choice" else {})}
+    if kind == "choice":
+        return kind, {"field": ask("Which field, such as Category?"), "choice": ask("What is the new choice called?")}
     if kind == "words":
         about = {"words": ask("Which words?"), "when": ask("When does it show them? Type empty (an empty list), entries (three entries), total (the total is above a limit), or entry (one entry is above a limit).").lower()}
         return kind, about | ({"limit": ask("What is the limit?")} if about["when"] in ("total", "entry") else {})
