@@ -15,6 +15,7 @@ from engine.page import find_browsers
 from .changes import NEWEST, SETS, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .grade import grade, grade_code
+from .memory import Peak
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import practice, retry, retry_id
 from .tasks import Task, load_tasks, suite_id
@@ -184,6 +185,7 @@ def way(drafts: int = 3, second: str | None = None) -> str:
 
 def run_pages(name: str, models: list[str], runs: int, drafts: int, second: str | None) -> None:
     """Let the app's own engine make a set of ten changes to two small pages, several times each."""
+    print(f"\nThe {name} set, {way(drafts, second)}", flush=True)
     connect([*models, second] if second else models)
     changes, suite = SETS[name], changes_id(SETS[name])
     RESULTS.mkdir(exist_ok=True)
@@ -194,13 +196,14 @@ def run_pages(name: str, models: list[str], runs: int, drafts: int, second: str 
             if todo:
                 print(f"\nPass {number} of {runs}: {model}", flush=True)
             for change in todo:
-                row = try_change(change, model, ollama.chat, number, drafts, second)
-                save_row("pages.jsonl", {"suite": suite, "way": way(drafts, second), **row})
+                with Peak() as peak:
+                    row = try_change(change, model, ollama.chat, number, drafts, second)
+                save_row("pages.jsonl", {"suite": suite, "way": way(drafts, second), "memory_gb": peak.gb, **row})
                 word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "FAIL"
                 print(f"  {word}: {change.id}, {row['fixes']} fixes ({row['seconds']:.0f}s)" + ("" if row["passed"] else f": {row['detail']}"), flush=True)
-    print(build_page_report(read_results(suite, "pages.jsonl"), name))
     if read_results(suite_id(load_tasks())):
         write_report(suite_id(load_tasks()))
+    print(build_page_report(read_results(suite, "pages.jsonl"), name))
 
 
 def models_folder(model: str) -> str:
@@ -273,7 +276,7 @@ def main() -> None:
     pages.add_argument("--set", default=NEWEST, choices=SETS, help="which ten changes (default: the newest ones, because the engine was improved with the others)")
     pages.add_argument("--models", nargs="+", default=[DEFAULT])
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
-    pages.add_argument("--drafts", type=int, default=3, choices=(1, 3), help="how many answers the agent may give before the first fix (default 3, as in the app)")
+    pages.add_argument("--drafts", type=int, nargs="+", default=[3], choices=(1, 3), help="how many answers the agent may give before the first fix (default 3, as in the app). Use 1 3 to compare both")
     pages.add_argument("--second", help="a second model that starts over when the first one is stuck")
     laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
     laptop.add_argument("--models", nargs="+", default=NEWER)
@@ -289,7 +292,8 @@ def main() -> None:
             if args.command == "retry":
                 run_retries(args.models, args.timeout)
             elif args.command == "pages":
-                run_pages(args.set, args.models, args.runs, args.drafts, args.second)
+                for drafts in args.drafts:
+                    run_pages(args.set, args.models, args.runs, drafts, args.second)
             elif args.command == "laptop":
                 test_laptop(args.models, args.runs, args.timeout)
             else:

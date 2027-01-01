@@ -139,12 +139,13 @@ def build_page_report(rows: list[dict], name: str) -> str:
     lines = [
         "", f"## Web pages, the {name} set", "",
         "Ten changes to two small pages, made by the app's own engine. A change only counts as right if it also passes checks that the agent never sees.", "",
-        "| Model | Way | Right | Right at once | Wrongly marked done | Got stuck | Median time |", "|---|---|---|---|---|---|---|",
+        "| Model | Way | Right | Right at once | Wrongly marked done | Got stuck | Median time | Most memory |", "|---|---|---|---|---|---|---|---|",
     ]
     for (model, way), found in ways.items():
         right = [row for row in found if row["passed"]]
+        memory = f"{most:.1f} GB" if (most := max(row.get("memory_gb", 0) for row in found)) else "not measured"
         wrong, stuck = sum(row["accepted"] and not row["passed"] for row in found), sum(not row["accepted"] for row in found)
-        lines.append(f"| {model} | {way} | {len(right)} of {len(found)} | {sum(not row['fixes'] for row in right)} | {wrong} | {stuck} | {median(row['seconds'] for row in found):.0f}s |")
+        lines.append(f"| {model} | {way} | {len(right)} of {len(found)} | {sum(not row['fixes'] for row in right)} | {wrong} | {stuck} | {median(row['seconds'] for row in found):.0f}s | {memory} |")
     if name != NEWEST:
         lines += ["", f"The engine was improved by looking at these answers, so its later scores here are too good. The {NEWEST} set is the fair one."]
     lines += ["", "| Change | " + " | ".join(f"{model}, {way}" for model, way in ways) + " |", "|---" * (len(ways) + 1) + "|"]

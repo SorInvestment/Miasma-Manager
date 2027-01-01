@@ -1,6 +1,7 @@
 import contextlib
 import io
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -12,11 +13,26 @@ from . import __main__ as command
 from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
 from .grade import extract_files, grade
+from .memory import Peak, read_tasklist
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
 
 TASKS = {task.id: task for task in load_tasks()}
+
+
+class Memory(unittest.TestCase):
+    def test_windows_list_of_programs(self):
+        listed = '"ollama.exe","101","Console","1","52,000 K"\n"llama-server.exe","102","Console","1","4,500,000 K"\n"chrome.exe","103","Console","1","900,000 K"\n'
+        self.assertEqual(read_tasklist(listed), 4_552_000 * 1024)
+        self.assertEqual(read_tasklist(listed.replace(",000 K", ".000 K").replace("4,500", "4.500")), 4_552_000 * 1024)
+        self.assertEqual(read_tasklist("INFO: No tasks are running.\n"), 0)
+
+    def test_the_most_is_kept(self):
+        sizes = iter([1e9, 5.64e9, 2e9])
+        with mock.patch("benchmark.memory.taken", lambda: next(sizes, 2e9)), mock.patch("benchmark.memory.SECONDS", 0.01), Peak() as peak:
+            time.sleep(0.2)
+        self.assertEqual(peak.gb, 5.6)
 
 
 class ExtractFiles(unittest.TestCase):
