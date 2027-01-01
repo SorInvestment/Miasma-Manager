@@ -550,7 +550,9 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 
 One more right answer out of 30 is too little to call a gain. So only the three fixes that catch a wrong page stay: a constant that gets a new value, a total that is missing for a second choice, and "null" on the page. The first one also explains the extra right answer. Two others changed no result and were taken out again: a longer explanation when a value hides a function of the same name, and another rule for when a reply replaces the whole script.
 
-Best of 3 stays, but only for web pages. It got more right and fewer wrong ones marked as done. Nobody has measured it for the terminal, so nothing changes there. The gain is two tries, and a step takes about 40% longer.
+Best of 3 stays, but only for web pages. It got more right and fewer wrong ones marked as done. Nobody has measured it for the terminal, so nothing changes there. Two more right answers out of 30 are a small gain, within the noise of running the same thing again, and not a proven one. A step takes about 40% longer.
+
+The fresh set has now decided which fixes stay, whether best of 3 stays, and whether a second model does. So it isn't untouched anymore, and a later build needs a new one.
 
 Tries that a change can't affect were not run again: with best of 3, a step whose first answer passes goes exactly the same way.
 
@@ -567,6 +569,7 @@ Tries that a change can't affect were not run again: with best of 3, a step whos
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
 - [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
 - [ ] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
+- [ ] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off
 - [ ] Without the second model, everything works as before
 
 **Known limit:** the app has no check for how something looks, such as crossing out tasks that are done. Such a step is marked "Not tested".
