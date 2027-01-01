@@ -649,13 +649,30 @@ A starting point is a small working project with its own checks and its own kind
 
 **What changes:** a new folder `engine/starts/` with one folder for each starting point, the checker in `engine/page.js`, and the Manager, which suggests one.
 
+**First of all: fewer wrong pages marked as done**
+
+Build 2 left 5 of 10 changes wrong but marked as done on the target laptop. The cause was the same in most of them: for a line such as "This month: $40.00", "Most: Rent", or "Next: Bread", the app only looked for the words, never for the value beside them. Three things changed:
+
+- **A new kind of check: "It works out something from the entries".** The app adds its own entries and works out the right value: a count, a sum, an average, the highest or lowest, the largest group, or the earliest or latest date, for all entries, this month, today, or one choice. Then it looks for that value beside the words, and looks again after one entry is deleted.
+- **A button has to keep doing its work.** A filter still has to filter after another entry is added. A button that changes ticked entries gets one ticked entry first, and one that must not add anything twice is checked for that.
+- **An empty list has to look like the first day.** After everything is deleted, no number or name that came from an entry may be left.
+
+To see whether the checks refuse right pages, they ran on all 78 pages that the app had ever marked as done in the benchmark. Each change got the kind of check that fits it best today:
+
+| Pages marked as done | How many | Refused now |
+|---|---|---|
+| Wrong | 19 | 18 |
+| Right | 59 | 0 |
+
+The one that is still accepted says "Added" when it shouldn't. This is the best case, for two reasons: these pages led to the checks, and in the app the Manager has to pick the kind. The fourth set led to some of them too. So the fifth set, written before anything was measured with it, is the fair one.
+
 **Done when**
 
-- [ ] Each starting point passes its own checks, and they catch 5 planted mistakes
+- [x] Each starting point passes its own checks, and they catch 5 planted mistakes
 - [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work
-- [ ] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one
-- [ ] All three work without an internet connection
-- [ ] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch
+- [x] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one. The layouts follow common exports of banks in the United States, with made-up payments only
+- [x] All three work without an internet connection. They are single pages without any outside address, and the locked frame would block one
+- [x] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch. It gets 9 right, and the ideas were written before its rules were tried on them
 
 **Left out:** live prices, bank connections, publishing a website, and 3D games.
 
