@@ -12,3 +12,6 @@ class Practice(unittest.TestCase):
 
     def test_y_is_not_a_vowel(self):
         self.assertEqual(count_vowels("yes"), 1)
+
+    def test_empty_text(self):
+        self.assertEqual([count_vowels(text) for text in ("", "sky")], [0, 0])

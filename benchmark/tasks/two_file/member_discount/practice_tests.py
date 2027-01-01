@@ -19,3 +19,6 @@ class Practice(unittest.TestCase):
 
     def test_old_name_is_gone(self):
         self.assertFalse(hasattr(pricing, "final_price"))
+
+    def test_empty_cart(self):
+        self.assertEqual(cart.cart_total([]), 0)

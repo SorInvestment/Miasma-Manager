@@ -17,3 +17,9 @@ class Practice(unittest.TestCase):
         scores = [("Pat", 1), ("Kim", 6)]
         top_scores(scores, 2)
         self.assertEqual(scores, [("Pat", 1), ("Kim", 6)])
+
+    def test_scores_below_zero(self):
+        self.assertEqual(top_scores([("Kim", -9), ("Kim", -4), ("Lee", -6)], 2), [("Kim", -4), ("Lee", -6)])
+
+    def test_no_scores(self):
+        self.assertEqual(top_scores([], 2), [])

@@ -25,3 +25,7 @@ class Practice(unittest.TestCase):
 
     def test_add_still_works(self):
         self.assertEqual(handle("add wash car", []), "Added: wash car")
+
+    def test_remove_task_with_number_below_zero(self):
+        with self.assertRaises(ValueError):
+            remove_task(["wash car", "read book"], -2)

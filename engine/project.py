@@ -10,6 +10,7 @@ APP = ("Homegrown", "office@localhost")
 PLAYER = ("Player", "player@localhost")
 PAGE = ["index.html", "style.css", "script.js"]  # A project for the browser has exactly these files.
 SAVED = "saved.json"  # What the player has entered on their page. It never goes into Git.
+FAILURES = "failures.jsonl"  # Every wrong answer of an agent, one on each line. It never goes into Git either.
 MOST_SAVED = 5_000_000  # A browser stops a page at about the same size.
 
 
@@ -92,6 +93,19 @@ class Project:
         new = path.with_name(f"{SAVED}.new")
         new.write_text(text, encoding="utf-8")
         new.replace(path)
+
+    def note_failure(self, failure: dict) -> None:
+        """Keep a wrong answer with everything that is needed to try the same task again."""
+        path, hidden = self.root / FAILURES, self.root / ".git" / "info" / "exclude"
+        if path.is_symlink():
+            return
+        # Projects from before this file existed don't have it in their .gitignore, and that one belongs to the player.
+        known = hidden.read_text(encoding="utf-8") if hidden.is_file() else ""
+        if FAILURES not in known.splitlines():
+            hidden.parent.mkdir(exist_ok=True)
+            hidden.write_text(f"{known.rstrip()}\n{FAILURES}\n".lstrip(), encoding="utf-8", newline="\n")
+        with path.open("a", encoding="utf-8", newline="\n") as file:
+            file.write(json.dumps(failure, ensure_ascii=False) + "\n")
 
     def path(self, name: str) -> Path:
         """Turn a file name into a path that is certain to be inside this project."""

@@ -15,3 +15,6 @@ class Practice(unittest.TestCase):
 
     def test_missing_item(self):
         self.assertEqual(find([1, 5, 9], 6), -1)
+
+    def test_empty_list(self):
+        self.assertEqual(find([], 5), -1)

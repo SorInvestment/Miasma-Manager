@@ -112,3 +112,28 @@ def build_retry_report(results: list[dict], retries: list[dict]) -> str:
     if len(retries) < coding:
         lines += ["", f"Not finished: {len(retries)} of {coding} saved answers checked."]
     return "\n".join(lines) + "\n"
+
+
+def is_chip_better(rows: list[dict]) -> bool:
+    """Faster on the same tasks, and still right. Some graphics chips give wrong answers."""
+    chip = {row["task"]: row for row in rows if row["place"] == "chip"}
+    both = [(row["seconds"], chip[row["task"]]["seconds"]) for row in rows if row["place"] == "processor" and row["task"] in chip]
+    right = sum(row["passed"] for row in chip.values())
+    return bool(both) and right >= 0.7 * len(chip) and sum(fast for _, fast in both) < 0.9 * sum(slow for slow, _ in both)
+
+
+def build_chip_report(rows: list[dict]) -> str:
+    if not rows:
+        return ""
+    lines = ["", "## Graphics chip", "", "| Where | Passed | Time for the same tasks | Tokens/sec | Layers on the chip |", "|---|---|---|---|---|"]
+    places = {place: [row for row in rows if row["place"] == place] for place in ("processor", "chip")}
+    same = set.intersection(*({row["task"] for row in found} for found in places.values()))
+    for place, found in places.items():
+        if found:
+            seconds = f"{sum(row['seconds'] for row in found if row['task'] in same):.0f}s for {len(same)}" if same else "n/a"
+            speeds = [row["tokens_per_second"] for row in found if row["tokens_per_second"]]
+            speed = f"{median(speeds):.1f}" if speeds else "n/a"
+            where = found[0]["chip"] or "Processor"
+            lines.append(f"| {where} | {sum(row['passed'] for row in found)} of {len(found)} | {seconds} | {speed} | {found[0]['layers'] or 'none'} |")
+    lines += ["", f"Better choice on this computer: **{'the chip' if is_chip_better(rows) else 'the processor'}**."]
+    return "\n".join(lines) + "\n"

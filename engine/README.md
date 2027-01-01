@@ -106,6 +106,8 @@ To use the page with your own data, open it in the office. Without Edge, Chrome,
 
 Agents' answers are saved word for word next to the events, so you can always see what an agent really wrote.
 
+Every wrong answer also goes into `failures.jsonl` in the project's folder, with its task, its checks, the files the agent got, what was wrong, and the model. `asks` marks an answer that changed an earlier step, where you decided which way is right. The file is outside of Git and never leaves your computer. If you showed a mistake on a page, the check in it has what you had entered there.
+
 Everything that happens becomes an event, such as "Builder started task 4", saved in `my_office/engine.db`. A screen can listen to events, but it can't change what they say. The states in them (waiting, working, in review, fixing, needs you) are the only source for what a character does in the office.
 
 ## Test it

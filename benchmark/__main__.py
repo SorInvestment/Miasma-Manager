@@ -2,37 +2,23 @@ import argparse
 import json
 import os
 import platform
+import re
+import subprocess
 import sys
 import time
 import urllib.error
-import urllib.request
 from pathlib import Path
 
+from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .grade import grade, grade_code
-from .report import build_report, build_retry_report
+from .report import build_chip_report, build_report, build_retry_report, is_chip_better
 from .retry import practice, retry, retry_id
-from .tasks import load_tasks, suite_id
+from .tasks import Task, load_tasks, suite_id
 
-OLLAMA = "http://127.0.0.1:11434"
 RESULTS = Path(__file__).parent / "results"
 MODELS = ["qwen2.5-coder:7b", "qwen3.5:4b", "granite4:tiny-h"]
-OPTIONS = {"temperature": 0.2, "num_ctx": 4096, "num_predict": 2048}
-
-
-def call(path: str, body: dict | None = None, timeout: float = 30) -> dict:
-    data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(OLLAMA + path, data=data, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.load(response)
-
-
-def ask(model: str, messages: list[dict], seed: int, timeout: float, temperature: float = OPTIONS["temperature"]) -> dict | None:
-    """Return Ollama's response, or None if the model ran out of time."""
-    body = {"model": model, "messages": messages, "stream": False, "think": False, "options": {**OPTIONS, "seed": seed, "temperature": temperature}}
-    try:
-        return call("/api/chat", body, timeout)
-    except TimeoutError:
-        return None
+DEFAULT = "qwen3.5:4b"
+NEWER = ["nemotron-3.5-bolt:e2b"]
 
 
 def read_results(suite: str, name: str = "results.jsonl") -> list[dict]:
@@ -58,7 +44,7 @@ def write_report(suite: str) -> None:
     if not results:
         sys.exit("No results for the current tasks yet.")
     path = RESULTS / "REPORT.md"
-    path.write_text(build_report(results) + build_retry_report(results, read_retries(suite)), encoding="utf-8")
+    path.write_text(build_report(results) + build_retry_report(results, read_retries(suite)) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
 
@@ -96,10 +82,44 @@ def connect(models: list[str]) -> tuple[str, dict[str, dict]]:
     return version, installed
 
 
+def load(model: str) -> dict:
+    """Get a model ready, and return where and how big it is."""
+    call("/api/chat", {"model": model, "messages": [], "options": OPTIONS}, 600)
+    return next((item for item in call("/api/ps")["models"] if item["name"] == model), {})
+
+
+def attempt(task: Task, model: str, number: int, timeout: float, suite: str, version: str, loaded: dict) -> dict:
+    started = time.monotonic()
+    response = ask(model, task.messages(), number, timeout)
+    seconds = time.monotonic() - started
+    if response is None:
+        reply, passed, detail = "", False, f"no answer within {timeout:.0f}s"
+        response = {}
+    else:
+        reply = response["message"]["content"]
+        passed, detail = grade(task, reply)
+        if not passed and response.get("done_reason") == "length":
+            detail = "reply was cut off at the length limit"
+    duration = response.get("eval_duration", 0)
+    print(f"  {'pass' if passed else 'FAIL'} {task.id} ({seconds:.0f}s)" + ("" if passed else f": {detail}"), flush=True)
+    return {
+        "suite": suite, "model": model, "task": task.id, "run": number, "passed": passed, "detail": detail,
+        "seconds": round(seconds, 1),
+        "tokens": response.get("eval_count", 0),
+        "tokens_per_second": round(response["eval_count"] / duration * 1e9, 1) if duration else None,
+        "memory_gb": round(loaded.get("size", 0) / 1e9, 1),
+        "quantization": loaded.get("details", {}).get("quantization_level"),
+        "digest": loaded.get("digest", "")[:12],
+        "ollama": version,
+        "system": f"{platform.system()} {platform.machine()}, {os.cpu_count()} threads",
+        "reply": reply,
+    }
+
+
 def run(models: list[str], runs: int, timeout: float) -> None:
     tasks = load_tasks()
     suite = suite_id(tasks)
-    version, installed = connect(models)
+    version, _ = connect(models)
     RESULTS.mkdir(exist_ok=True)
     done = {(row["model"], row["task"], row["run"]) for row in read_results(suite)}
     # Finish a full pass of every model before starting the next one, so stopping early still gives a fair comparison.
@@ -109,35 +129,9 @@ def run(models: list[str], runs: int, timeout: float) -> None:
             if not todo:
                 continue
             print(f"\nPass {number} of {runs}: {model} (loading)", flush=True)
-            call("/api/chat", {"model": model, "messages": [], "options": OPTIONS}, 600)
-            loaded = next((item for item in call("/api/ps")["models"] if item["name"] == model), {})
+            loaded = load(model)
             for task in todo:
-                started = time.monotonic()
-                response = ask(model, task.messages(), number, timeout)
-                seconds = time.monotonic() - started
-                if response is None:
-                    reply, passed, detail = "", False, f"no answer within {timeout:.0f}s"
-                    response = {}
-                else:
-                    reply = response["message"]["content"]
-                    passed, detail = grade(task, reply)
-                    if not passed and response.get("done_reason") == "length":
-                        detail = "reply was cut off at the length limit"
-                duration = response.get("eval_duration", 0)
-                row = {
-                    "suite": suite, "model": model, "task": task.id, "run": number, "passed": passed, "detail": detail,
-                    "seconds": round(seconds, 1),
-                    "tokens": response.get("eval_count", 0),
-                    "tokens_per_second": round(response["eval_count"] / duration * 1e9, 1) if duration else None,
-                    "memory_gb": round(loaded.get("size", 0) / 1e9, 1),
-                    "quantization": installed[model]["details"]["quantization_level"],
-                    "digest": installed[model]["digest"][:12],
-                    "ollama": version,
-                    "system": f"{platform.system()} {platform.machine()}, {os.cpu_count()} threads",
-                    "reply": reply,
-                }
-                save_row("results.jsonl", row)
-                print(f"  {'pass' if passed else 'FAIL'} {task.id} ({seconds:.0f}s)" + ("" if passed else f": {detail}"), flush=True)
+                save_row("results.jsonl", attempt(task, model, number, timeout, suite, version, loaded))
             call("/api/generate", {"model": model, "keep_alive": 0}, 60)
     write_report(suite)
 
@@ -171,6 +165,56 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
     write_report(suite)
 
 
+def models_folder(model: str) -> str:
+    """Where the player's Ollama keeps its models. It can be moved in the app's settings, and a second Ollama doesn't know about that."""
+    source = re.search(r"^FROM (.+)$", call("/api/show", {"model": model})["modelfile"], re.MULTILINE)
+    return str(Path(source[1].strip().strip('"')).parent.parent)
+
+
+def test_chip(folder: str, timeout: float) -> bool:
+    """Give the default model the same tasks on the processor and on the built-in graphics chip. Say whether the chip is better."""
+    tasks = load_tasks()
+    suite = suite_id(tasks)
+    # One task of each kind is enough for the processor, because its full results exist already. The chip also has to get them right.
+    some = [task for task in tasks if task.id == next(other.id for other in tasks if other.group == task.group)]
+    for place, chosen in (("processor", some), ("chip", tasks)):
+        done = {row["task"] for row in read_results(suite, "chip.jsonl") if row["place"] == place}
+        todo = [task for task in chosen if task.id not in done]
+        if not todo:
+            continue
+        print(f"\n{DEFAULT} on the {'built-in graphics chip' if place == 'chip' else 'processor'} (loading)", flush=True)
+        log = RESULTS / f"ollama-{place}.log"
+        with own_ollama(log, OLLAMA_MODELS=folder, OLLAMA_IGPU_ENABLE="1" if place == "chip" else "0"):
+            version, loaded = call("/api/version")["version"], load(DEFAULT)
+            chip, layers = read_chip(log.read_text(encoding="utf-8", errors="replace"))
+            if place == "chip" and not chip:
+                print("  Ollama found no graphics chip that it can use, so everything stays on the processor.")
+                return False
+            for task in todo:
+                save_row("chip.jsonl", {**attempt(task, DEFAULT, 1, timeout, suite, version, loaded), "place": place, "chip": chip, "layers": layers})
+    return is_chip_better(read_results(suite, "chip.jsonl"))
+
+
+def test_laptop(models: list[str], runs: int, timeout: float) -> None:
+    """Everything that the next build needs to know about this laptop. Nothing in the player's own Ollama is changed."""
+    _, installed = connect([DEFAULT])
+    for model in models:
+        if model not in installed:
+            print(f"Downloading {model}", flush=True)
+            subprocess.run([find_ollama(), "pull", model], check=True)
+    folder = models_folder(DEFAULT)
+    for loaded in call("/api/ps")["models"]:  # Only one model fits into memory.
+        call("/api/generate", {"model": loaded["name"], "keep_alive": 0}, 60)
+    RESULTS.mkdir(exist_ok=True)
+    better = test_chip(folder, timeout)
+    print(f"\nThe newer models run on the {'built-in graphics chip' if better else 'processor'}.", flush=True)
+    with own_ollama(RESULTS / "ollama-newer.log", OLLAMA_MODELS=folder, OLLAMA_IGPU_ENABLE="1" if better else "0"):
+        run(models, runs, timeout)
+        run_retries([*models, DEFAULT], timeout)  # The practice tests have changed, so the default model's old retries don't count anymore.
+    print("\n" + (RESULTS / "REPORT.md").read_text(encoding="utf-8").partition("\n## Failures")[0])
+    print(build_chip_report(read_results(suite_id(load_tasks()), "chip.jsonl")))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m benchmark", description="Test local AI models on beginner Python tasks.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -183,6 +227,10 @@ def main() -> None:
     retrier = commands.add_parser("retry", help="let models fix failed answers from a finished run, using practice tests")
     retrier.add_argument("--models", nargs="+", help="default: every model with saved answers")
     retrier.add_argument("--timeout", type=float, default=600, help="seconds allowed per answer (default 600)")
+    laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
+    laptop.add_argument("--models", nargs="+", default=NEWER)
+    laptop.add_argument("--runs", type=int, default=5, help="passes over all 20 tasks for each newer model (default 5)")
+    laptop.add_argument("--timeout", type=float, default=600, help="seconds allowed per answer (default 600)")
     args = parser.parse_args()
     if args.command == "check":
         check()
@@ -192,6 +240,8 @@ def main() -> None:
         try:
             if args.command == "retry":
                 run_retries(args.models, args.timeout)
+            elif args.command == "laptop":
+                test_laptop(args.models, args.runs, args.timeout)
             else:
                 run(args.models, args.runs, args.timeout)
         except KeyboardInterrupt:

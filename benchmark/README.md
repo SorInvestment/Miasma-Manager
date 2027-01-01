@@ -50,6 +50,20 @@ Results are saved in `benchmark/results/`: `REPORT.md` is the summary, `results.
 
 Run the benchmark and the retries one after the other, not at the same time, or they will slow each other down.
 
+### The graphics chip and newer models
+
+```bash
+python -m benchmark laptop
+```
+
+Most laptops have a graphics chip built into the processor. Ollama can use it, but leaves it alone unless it is told to. This command:
+
+1. Gives `qwen3.5:4b` one pass on that chip, and a few of the same tasks on the processor. The chip is better only if it is clearly faster and still right, because some chips give wrong answers.
+2. Downloads the newer model that did best on the development computer, and gives it 5 passes and the retries wherever it is faster. `qwen3.5:4b` repeats its retries too, because the practice tests now have more cases.
+3. Shows a report next to the results you already have.
+
+It starts its own Ollama for this and stops it at the end, so your settings stay as they are. Keep the Ollama app open, and don't use the office meanwhile. Ctrl+C and the same command work here too.
+
 **Safety:** this runs AI-written code on your computer with your permissions. It runs in a temporary folder with a time limit, but it is not sandboxed. The tasks are harmless, so the risk is low.
 
 ## Models
@@ -90,4 +104,4 @@ The report shows both scores, plus how many answers retries fixed, how many they
 - **Memory** is the loaded size Ollama reports, not the true peak for the whole computer.
 - **Thinking mode is off** because it is too slow on a CPU. Models that can think may do better with it on.
 - **Retries need good tests.** The practice tests cover the rules in each prompt. A free-form project without tests like these will gain less.
-- **Practice and hidden tests check the same rules** with different values, except where only one case exists, such as an empty list.
+- **Practice and hidden tests check the same rules** with different values, except where only one case exists, such as an empty list. In January 2027, practice tests for empty lists and numbers below zero were added. They show the model mistakes that only the hidden tests caught before, so scores with retries from before and after can't be compared.

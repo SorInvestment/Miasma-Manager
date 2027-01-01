@@ -425,7 +425,7 @@ class Engine:
             with self.database() as db:
                 db.execute("INSERT INTO answers (task, model, seconds, text) VALUES (?, ?, ?, ?)", (task["id"], self.model, round(time.monotonic() - started, 1), reply.text))
             files, explanation = read_reply(reply.text, task["files"])
-            kept = []
+            given, kept = dict(work), []
             for name in files:
                 files[name], left_out = keep_rest(work.get(name, ""), files[name], name)
                 kept += [f"{name}: {part}" for part in left_out]
@@ -450,6 +450,11 @@ class Engine:
                 words = "All checks passed." if report["verdict"] == "passed" else "Not tested, because this task has no checks."
                 self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
                 return
+            self.code(task["project"]).note_failure({
+                "when": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": self.model, "step": task["id"], "try": tries,
+                **{key: task[key] for key in ("agent", "title", "goal", "note", "checks")},
+                "files": given, "answer": reply.text, "problems": report["problems"], "asks": report["asks"],
+            })
             if report["asks"]:
                 report["again"] = {row["name"] for row in report["checks"] if row["problem"]}.issubset(settled)
                 self.move(task, "stopped", "Something from an earlier step is different now. Which way is right?", "Reviewer", result=changed, report=report)

@@ -1,7 +1,7 @@
 # Product Spec: Homegrown
 
 **Name:** Homegrown software is software you build yourself instead of buying it. Here, the AI runs at home too.
-**Status:** Draft v0.3, adds the plan for the next four builds (section 14)
+**Status:** Draft v0.4, adds the plan for the next four builds (section 14) and the phases after them (section 15)
 **Scope:** Version 1, beginner edition
 
 ## 1. Problem
@@ -267,6 +267,7 @@ These thresholds are starting assumptions, not industry standards.
 | 3. Office computer | R1, R2, R6, R7, R11 | One quest finished using only the computer screens |
 | 4. The office | R9, R10, R12 | Beginner test in section 11 passes |
 | 5. Expand | The four builds in section 14. After them, developer mode, more agents and quests, then terminal | Testers return in week two |
+| 6 to 11. Bigger projects | Section 15 | Section 15 has one for each phase |
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
@@ -457,6 +458,7 @@ Throwaway tests from January 2027, with `qwen3.5:4b` unless it says otherwise, o
 - [ ] The team adds 5 different features to the tracker on the target laptop, and every result is written down, including the failures
 - [x] The report card says "Not measured yet" for browser projects
 - [ ] All existing tests pass unchanged
+- [x] Every wrong answer is kept in a file in the project's folder, outside of Git, with its task, its checks, and the model. Phase 10 learns from it, and it shows which real requests fail
 
 **Left out:** games and drawings (build 3), more than one page, libraries, and data from the internet.
 
@@ -481,6 +483,13 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 4. It is optional. Without it, a stuck step waits for the player, as it does today.
 5. The desk shows which model is working, and the Secretary can say which one solved a step.
 
+**Best of 3**
+
+1. The agent gives up to 3 answers to the same step, with more randomness than today. It stops at the first one that passes.
+2. The checks pick the answer, not the AI.
+3. Only then do the fixes start, from the best answer.
+4. It costs time: up to 3 answers before the first fix. So it stays only if it gains at least 2 points in the benchmark.
+
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
@@ -488,7 +497,10 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 - [ ] The benchmark has 10 changes to two small pages, with checks written by a person, each tried 3 times
 - [ ] The report card shows a rating for browser projects from those results
 - [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
-- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, up from 73, and no right answer gets broken. First, its practice tests get the cases they were missing, such as an empty list
+- [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
+- [ ] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained
+- [ ] In the existing benchmark, at least 76 of 80 coding answers pass, and no right answer gets broken
+- [ ] Best of 3 gains at least 2 points there. Otherwise, it is not used
 - [ ] Without the second model, everything works as before
 
 **Left out:** a bigger model and thinking mode. `qwen3.5:9b` needed 7.5 GB of memory and wrote 3.6 instead of 6 tokens per second. Thinking mode had no answer after 9 minutes.
@@ -564,3 +576,91 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 - [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
 
 **Left out:** several agents at the same time, and work that starts by itself.
+
+## 15. After the four builds: phases 6 to 11
+
+Planned in January 2027. The goal is a free, local app in which AI agents reliably build small, working projects for beginners. From there, it grows toward spreadsheets, data tools, data science, and strategy games. It gets there by extending starting points that already work, not by writing big apps from scratch.
+
+The rules of section 14 apply here too: one pull request for each phase, every box checked before the next one starts, and a phase that misses its numbers gets smaller. Everything stays free, works offline, and runs on a 16 GB laptop. The details of a phase are planned when it is next, with what the ones before it have shown.
+
+| Target | Today | Goal |
+|---|---|---|
+| Coding answers in the benchmark that pass, with fixes | 91% | 95 to 97% |
+| Projects with 5 steps and no stuck one | 63%, calculated | 75 to 85% |
+| Longest finished project | 5 steps | 30 or more, in modules |
+
+### Phase 6: Libraries stored locally
+
+**Goal:** charts, tables, and games that would be too much code for the AI to write.
+
+Four or five libraries come with the app: one for charts, a spreadsheet grid, SQLite in the browser, and one for 2D games. Each has a license that allows it, and brings its own kinds of checks. There are never more than 5, because each one is more code to trust and more for the AI to get wrong.
+
+**Done when**
+
+- [ ] Each library works without an internet connection
+- [ ] Each one has its own kinds of checks, and they catch planted mistakes
+- [ ] The test that forbids internet addresses still passes
+
+### Phase 7: Starting points for data
+
+**Goal:** three starting points, made like the ones in build 3.
+
+- **Data cleaner:** finds duplicates, missing values, and wrong types in a CSV file.
+- **Spreadsheet:** cells with formulas.
+- **Chart tool:** opens a CSV file and shows it as one of 5 or 6 kinds of charts, with filters.
+
+**Done when**
+
+- [ ] For each one, at least 4 of 5 typical requests work on the target laptop
+
+### Phase 8: Data science with Python
+
+**Goal:** projects with pandas and matplotlib, installed for free on the player's computer, with their own kinds of checks. In a "teach me" mode, an agent explains an idea, and the team then builds a small example of it.
+
+**Done when**
+
+- [ ] The report card has a rating from 10 data science tasks, each tried 3 times
+
+### Phase 9: Starting points for games
+
+**Goal:** three more starting points.
+
+- **Board game:** a board, resources, building, and one simple computer opponent.
+- **Strategy on a grid:** turns, cities, units, and one resource.
+- **Racing game:** 2D, seen from above.
+
+**Done when**
+
+- [ ] For each one, at least 4 of 5 typical requests work on the target laptop
+- [ ] A computer opponent plays a full game
+
+### Phase 10: A model trained on our own results
+
+**Goal:** a model that no longer makes the mistakes this app has seen most.
+
+- It starts from `qwen3.5:4b`, or from whichever model is the default by then, and learns small additions to it (a LoRA). That is free on Kaggle's graphics cards, with Unsloth.
+- It learns from the wrong answers that projects have kept since build 1, each with the version that passed.
+- Training data comes only from sources whose license allows it. Answers from Claude or OpenAI models are never used.
+- The log can hold what a player typed into their project, and training happens on someone else's computer. So nothing is sent unless the player has looked at it and agreed.
+
+**Done when**
+
+- [ ] At least 20 tasks were set aside before training and never trained on
+- [ ] The new model passes more of them than the one it started from
+- [ ] Nothing that passed before fails now
+
+### Phase 11: Modules for bigger projects
+
+**Goal:** projects that are too big for the AI to see at once. A project becomes modules with fixed connections between them, and the AI changes one module at a time.
+
+**Done when**
+
+- [ ] A project with 30 or more steps is finished on the target laptop
+
+### Three ways this can fail
+
+1. **It grows while nobody uses it.** Each phase does what its boxes say and nothing more.
+2. **A library causes more trouble than it saves.** That is why there are at most 5.
+3. **The trained model only looks better.** Only the tasks it has never seen count.
+
+**Left out:** strategy games the size of Civilization or Hearts of Iron, 3D games, websites with servers and logins, and training real neural networks. When a request is too big, the report card says so.
