@@ -1,6 +1,9 @@
-"""Ten changes to two small web pages. The app's own engine makes them, the same way it does for a player.
+"""Two sets of ten changes to two small web pages. The app's own engine makes them, the same way it does for a player.
 
 The agent sees the checks that the app would use. Whether a change is really right is decided by other ones, which it never sees.
+
+The engine was improved by looking at what went wrong in the first set. The fresh one is only for scoring: it was written before anything was
+measured with it, and an engine that is tuned to its answers would make it worthless.
 """
 import hashlib
 import json
@@ -143,9 +146,64 @@ CHANGES = [
 ]
 
 
-def changes_id() -> str:
+FRESH = [
+    Change(
+        "tracker-biggest", "one", "Show the biggest expense", "The page shows the amount of the biggest expense, such as Biggest: $300.00",
+        [("words", {"words": "Biggest", "when": "entries"})],
+        [[*gone("Infinity"), spend("40"), spend("300", "Rent"), spend("7.25"), *see("Biggest: $300.00", "40", "7.25"), RELOAD, *see("Biggest: $300.00"), delete("300"), *see("Biggest: $40.00"), *gone("300"), spend("100"), *see("Biggest: $100.00"), delete("100"), delete("40"), delete("7.25"), *gone("Infinity")]],
+    ),
+    Change(
+        "tracker-share", "one", "Share the costs", "Two people share all expenses equally. The page shows what each of them pays, such as Each pays: $30.00",
+        [("words", {"words": "Each pays", "when": "entries"})],
+        [[spend("40"), spend("21", "Rent"), *see("Each pays: $30.50", "Everything: $61.00"), RELOAD, *see("Each pays: $30.50"), delete("21"), *see("Each pays: $20.00", "40"), spend("300"), *see("Each pays: $170.00")]],
+    ),
+    Change(
+        "tracker-limit", "one", "Refuse very large amounts", "An amount above 1000 is not added. The page says why instead. Exactly 1000 is fine.",
+        [("refuse", {"field": "Amount", "wrong": "1500"})],
+        [[spend("40"), spend("12"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("1000.50")["entry"], "exact": True}, *see("Everything: $52.00"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("-5")["entry"], "exact": True}, spend("1000"), *see("Everything: $1052.00"), RELOAD, *see("Everything: $1052.00")]],
+    ),
+    Change(
+        "todo-next", "one", "Show what comes next", "The page shows the task that is due first and not done yet, such as Next: Bread. When everything is done, it doesn't show Next.",
+        [("words", {"words": "Next", "when": "entries"})],
+        [[*THREE, *see("Next: Bread"), tick("Bread"), *see("Next: Milk"), *gone("Next: Bread"), RELOAD, *see("Next: Milk"), delete("Milk"), *see("Next: Eggs", "Bread"), tick("Eggs"), *gone("Next"), *see("Eggs")]],
+    ),
+    Change(
+        "tracker-shop", "several", "Ask for the shop", "The form asks for the shop too, in a field called Shop. Without a shop, the expense is not added, and the page says why. Each expense in the list shows its shop.",
+        [("field", {"new": {"name": "Shop", "type": "text"}}), ("refuse", {"field": "Shop", "wrong": ""})],
+        [[spend("40", Shop="Corner"), spend("12", Shop="Market"), *see("Corner", "Market"), {"do": "refuse", "texts": ["40", "12"], "entry": spend("5", Shop="")["entry"], "exact": True}, *see("Everything: $52.00"), RELOAD, *see("Corner", "Market"), delete("40"), *gone("Corner"), *see("Market")]],
+    ),
+    Change(
+        "tracker-reset", "several", "Start over", "A button called Start over deletes all expenses.",
+        [("words", {"words": "Start over", "when": "entries"})],
+        [[spend("40"), spend("12", "Rent"), {"do": "click", "on": "Start over"}, *gone("40", "12", "52"), *see("Everything: $0.00"), RELOAD, *gone("40", "12", "52"), spend("7.25"), *see("Everything: $7.25")]],
+    ),
+    Change(
+        "todo-minutes", "several", "Plan the time", "The form asks how many minutes a task takes, in a field called Minutes. Each task in the list shows its minutes. The page also shows the minutes of all tasks together, such as Together: 75",
+        [("field", {"new": {"name": "Minutes", "type": "number"}}), ("total", {"field": "Minutes"})],
+        [[plan("Milk", "2026-01-07", Minutes="40"), plan("Bread", "2026-01-05", Minutes="35"), plan("Eggs", "2026-01-09", Minutes="100"), *see("40", "35", "100", "Together: 175"), RELOAD, *see("40", "Together: 175"), delete("Milk"), *see("Together: 135"), *gone("175")]],
+    ),
+    Change(
+        "todo-hide", "several", "Hide what is done", "A button called Hide done hides all tasks that are done. Then the button is called Show done, and a click on it shows them again.",
+        [("words", {"words": "Hide done", "when": "entries"})],
+        [[*THREE, tick("Milk"), *see("Milk"), {"do": "click", "on": "Hide done"}, *gone("Milk"), *see("Bread", "Eggs"), {"do": "click", "on": "Show done"}, *see("Milk", "Bread", "Eggs", "Hide done"), delete("Milk"), *gone("Milk"), RELOAD, *gone("Milk"), *see("Bread", "Eggs")]],
+    ),
+    Change(
+        "tracker-added", "older", "Say that it worked", "After an expense was added, the message under the form says Added. After a wrong one, it says what is wrong, as before.",
+        [("words", {"words": "Added", "when": "entries"})],
+        [[spend("40"), *see("Added", "40"), {"do": "refuse", "texts": ["40"], "entry": spend("-5")["entry"], "exact": True}, *gone("Added"), spend("12"), *see("Added", "Everything: $52.00"), *gone("above zero")]],
+    ),
+    Change(
+        "todo-busy", "older", "Warn when there is a lot to do", "The page shows the word Busy while at least 3 tasks are not done yet.",
+        [("words", {"words": "Busy", "when": "entries"})],
+        [[*THREE[:2], *gone("Busy"), {"do": "refuse", "texts": ["Milk", "Bread"], "entry": plan("", "2026-01-05")["entry"], "exact": True}, THREE[2], *see("Busy"), tick("Milk"), *gone("Busy"), RELOAD, *gone("Busy"), tick("Milk", "no"), *see("Busy"), delete("Eggs"), *gone("Busy"), *see("Milk")]],
+    ),
+]
+SETS = {"first": CHANGES, "fresh": FRESH}
+
+
+def changes_id(changes: list[Change] = CHANGES) -> str:
     """Changes whenever a page, a request, or a check does, so old results are never mixed in."""
-    parts = [*STARTS.values(), *[(change.id, change.title, change.goal, change.checks, change.hidden) for change in CHANGES]]
+    parts = [*STARTS.values(), *[(change.id, change.title, change.goal, change.checks, change.hidden) for change in changes]]
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:10]
 
 
