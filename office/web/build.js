@@ -218,7 +218,7 @@ const runs = () => {
   const other = group('select', '', ...Object.entries(others).map(([value, { title }]) => el('option', title, { value })));
   return [
     ...(project().page ? [el('p', `It runs as a page in your browser. It starts from ${now.title}, which works already:`), list(now.already)] : [el('p', 'It runs in a terminal window, in Python.')]),
-    group('label', '', 'Start from something else', other), row(button('Switch to this', () => tell('switch', { start: other.value }), 'plain')),
+    group('div', 'ask', group('label', '', 'Start from something else', other)), row(button('Switch to this', () => tell('switch', { start: other.value }), 'plain')),
   ];
 };
 

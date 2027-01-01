@@ -136,9 +136,12 @@ def build_page_report(rows: list[dict], name: str) -> str:
     ways = defaultdict(list)
     for row in rows:
         ways[row["model"], row["way"]].append(row)
+    about = "Ten changes to two small pages, made by the app's own engine."
+    if name == "starts":
+        about = "Five typical requests for each of three pages. The Manager makes the steps and picks the checks, as in the app."
     lines = [
         "", f"## Web pages, the {name} set", "",
-        f"{'Five typical requests for each of three pages. The Manager makes the steps and picks the checks, as in the app' if name == 'starts' else 'Ten changes to two small pages, made by the app's own engine'}. A change only counts as right if it also passes checks that the agent never sees.", "",
+        f"{about} A change only counts as right if it also passes checks that the agent never sees.", "",
         "| Model | Way | Right | Right at once | Wrongly marked done | Got stuck | Median time | Most memory |", "|---|---|---|---|---|---|---|---|",
     ]
     for (model, way), found in ways.items():
