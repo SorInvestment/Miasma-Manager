@@ -10,8 +10,11 @@ ADDRESS = "http://127.0.0.1:11434"
 DEFAULT_MODEL = "qwen3.5:4b"
 CONTEXT = 8192
 LONGEST_REPLY = 2048
+# While a model is loaded, Ollama keeps about 250 MB for each earlier question, up to 8 GB. A laptop with 16 GB doesn't have that much to spare.
+MOST_QUESTIONS = 10
 # A proxy set for the whole computer would send prompts through another machine, so never use one.
 LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+loaded = [None, 0]  # The model that answered last, and how many questions it got since it was loaded.
 
 
 class ModelError(Exception):
@@ -44,6 +47,15 @@ def check_ready(model: str) -> None:
         raise ModelError(f"Download the AI model first. Type this in a terminal: ollama pull {model}")
 
 
+def make_room(model: str) -> None:
+    """Unload the model before it takes too much memory, and before another one is loaded."""
+    last, questions = loaded
+    loaded[:] = (model, questions + 1) if last == model and questions < MOST_QUESTIONS else (model, 1)
+    if last and loaded[1] == 1:
+        with request("/api/generate", {"model": last, "keep_alive": 0}, 60) as response:
+            response.read()
+
+
 def chat(
     model: str, messages: list[dict], *, seed: int = 1, temperature: float = 0.2, longest: int = LONGEST_REPLY,
     schema: dict | None = None, on_text: Callable[[str], None] = lambda text: None,
@@ -51,6 +63,7 @@ def chat(
     # Ollama silently drops the start of a prompt that is too long, and the model would then guess.
     if sum(len(message["content"]) for message in messages) / 3 > CONTEXT - LONGEST_REPLY:
         raise ModelError("This is too much code for the model to read at once. Split the project into smaller files.")
+    make_room(model)
     body = {
         "model": model, "messages": messages, "think": False,
         "options": {"temperature": temperature, "seed": seed, "num_ctx": CONTEXT, "num_predict": longest},

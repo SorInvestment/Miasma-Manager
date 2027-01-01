@@ -177,7 +177,7 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
     write_report(suite)
 
 
-def way(drafts: int = 1, second: str | None = None) -> str:
+def way(drafts: int = 3, second: str | None = None) -> str:
     """How the engine gets to an answer. Results of different ways are never mixed."""
     return "sharper checks, " + "best of 3, then " * (drafts > 1) + "up to 3 fixes" + (f", then {second}" if second else "")
 
@@ -273,7 +273,7 @@ def main() -> None:
     pages.add_argument("--set", default="fresh", choices=SETS, help="the first ten changes, which the engine was improved with, or the fresh ones (default)")
     pages.add_argument("--models", nargs="+", default=[DEFAULT])
     pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
-    pages.add_argument("--drafts", type=int, default=1, choices=(1, 3), help="how many answers the agent may give before the first fix (default 1)")
+    pages.add_argument("--drafts", type=int, default=3, choices=(1, 3), help="how many answers the agent may give before the first fix (default 3, as in the app)")
     pages.add_argument("--second", help="a second model that starts over when the first one is stuck")
     laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
     laptop.add_argument("--models", nargs="+", default=NEWER)

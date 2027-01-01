@@ -220,7 +220,7 @@ def judge(change: Change, files: dict[str, str]) -> str | None:
     return None
 
 
-def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 1, second: str | None = None) -> dict:
+def try_change(change: Change, model: str, chat: Callable, number: int, drafts: int = 3, second: str | None = None) -> dict:
     """Let the app's agent make one change in a new project, and judge what the player would get."""
     def ask(name: str, messages: list[dict], seed: int = 0, **options):
         return chat(name, messages, seed=seed + number * 1000, **options)

@@ -1389,12 +1389,16 @@ class Checks(unittest.TestCase):
 
 
 class OllamaClient(unittest.TestCase):
+    def setUp(self) -> None:
+        self.requests, ollama.loaded[:] = [], [None, 0]
+
     def serve(self, status: int, *lines: dict) -> None:
         test = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
                 test.sent = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                test.requests.append((self.path, test.sent["model"]))
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(b"".join(json.dumps(line).encode() + b"\n" for line in lines))
@@ -1415,6 +1419,14 @@ class OllamaClient(unittest.TestCase):
         pieces = []
         self.assertEqual(ollama.chat("m", [{"role": "user", "content": "hi"}], on_text=pieces.append), Reply("Hello", cut_off=True))
         self.assertEqual((pieces, self.sent["think"], self.sent["options"]["num_ctx"]), (["Hel", "lo"], False, ollama.CONTEXT))
+
+    def test_a_model_is_unloaded_before_it_takes_too_much_memory(self) -> None:
+        self.serve(200, {"message": {"content": "Hi"}, "done": True})
+        for model in ["m"] * (ollama.MOST_QUESTIONS + 1) + ["other"]:
+            ollama.chat(model, [{"role": "user", "content": "hi"}])
+        answer, unload = ("/api/chat", "m"), ("/api/generate", "m")
+        self.assertEqual(self.requests, [answer] * ollama.MOST_QUESTIONS + [unload, answer, unload, ("/api/chat", "other")])
+        self.assertEqual(ollama.loaded, ["other", 1])
 
     def test_an_answer_that_ends_early_is_an_error(self) -> None:
         self.serve(200, {"message": {"content": "Hel"}, "done": False})

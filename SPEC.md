@@ -545,8 +545,16 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 |---|---|---|---|---|
 | Before the fixes from the first set | 17 | 5 | 8 | 128 s |
 | With all five of them | 18 | 5 | 7 | 123 s |
+| With the three that stayed | 17 | 5 | 8 | 123 s |
+| The same, with best of 3 | 19 | 3 | 8 | 169 s |
 
 One more right answer out of 30 is too little to call a gain. So only the three fixes that catch a wrong page stay: a constant that gets a new value, a total that is missing for a second choice, and "null" on the page. The first one also explains the extra right answer. Two others changed no result and were taken out again: a longer explanation when a value hides a function of the same name, and another rule for when a reply replaces the whole script.
+
+Best of 3 stays, but only for web pages. It got more right and fewer wrong ones marked as done. Nobody has measured it for the terminal, so nothing changes there. The gain is two tries, and a step takes about 40% longer.
+
+Tries that a change can't affect were not run again: with best of 3, a step whose first answer passes goes exactly the same way.
+
+**Memory:** while a model is loaded, Ollama keeps the state of earlier questions, up to 8 GB. After 30 questions, `qwen3.5:4b` needed 12 GB instead of 3, and the development computer ran out of memory when the second model was loaded. So the app unloads a model after 10 questions, and always before it loads another one.
 
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 

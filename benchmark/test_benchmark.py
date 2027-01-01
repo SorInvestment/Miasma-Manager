@@ -234,7 +234,7 @@ class Pages(unittest.TestCase):
 
     def made(self, name: str, *replies: str) -> dict:
         replies = list(replies)
-        return try_change(self.CHANGES[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1)
+        return try_change(self.CHANGES[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1, drafts=1)
 
     def test_every_solution_is_right_and_no_start_is(self):
         for change in CHANGES + FRESH:
@@ -277,7 +277,7 @@ class Pages(unittest.TestCase):
     def test_the_same_try_gets_the_same_question(self):
         asked = []
         for number in (1, 1, 2):
-            try_change(self.CHANGES["tracker-note"], "fake", lambda model, messages, **options: asked.append(messages) or Reply("No.", False), number)
+            try_change(self.CHANGES["tracker-note"], "fake", lambda model, messages, **options: asked.append(messages) or Reply("No.", False), number, drafts=1)
         self.assertEqual(asked[:4], asked[4:8])
         self.assertNotEqual(asked[:4], asked[8:])
 

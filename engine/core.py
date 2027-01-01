@@ -51,7 +51,7 @@ class Engine:
         self.ask, self.chat = chat, partial(chat, model)
         self.second = None  # Another model for steps that the first one can't do.
         self.listen = listen
-        self.drafts = 1  # Up to 3 answers before the first fix. The benchmark decides whether that is worth the time.
+        self.drafts = None  # How many answers an agent may give before the first fix. None: 3 for a web page, where that was worth the time, and 1 in the terminal.
         self.turn = threading.Lock()
         with self.database() as db:
             db.executescript("""
@@ -419,9 +419,10 @@ class Engine:
         longest = ollama.LONGEST_REPLY if open_ended(task) else min(ollama.LONGEST_REPLY, 1200 + sum(len(start.get(name, "")) for name in task["files"]) // 2)
         always, best = None, None
         work, changed, repeated, tries = dict(start), {}, False, task["tries"]
-        model, first_part = self.model, self.drafts + MOST_FIXES
+        drafts = self.drafts or (len(DRAFTS) if task["files"] == PAGE else 1)
+        model, first_part = self.model, drafts + MOST_FIXES
         for turn in range(first_part + SECOND_TRIES):
-            fixes = max(0, turn - self.drafts + 1)
+            fixes = max(0, turn - drafts + 1)
             if turn == first_part:
                 if not self.second or self.second not in ollama.installed():
                     break
@@ -432,15 +433,15 @@ class Engine:
                 self.move(task, "working", f"Stopped after {MOST_FIXES} fixes. {model} starts over.", model=model)
             elif turn > first_part:
                 self.move(task, "fixing", f"Fixing it, try {turn - first_part} of {SECOND_TRIES - 1}.")
-            elif 0 < turn < self.drafts:
-                self.move(task, "working", f"Trying another way, {turn + 1} of {self.drafts}.")
+            elif 0 < turn < drafts:
+                self.move(task, "working", f"Trying another way, {turn + 1} of {drafts}.")
             elif fixes:
                 self.move(task, "fixing", f"Fixing it, try {fixes} of {MOST_FIXES}.")
             tries += 1
             # A model that repeats itself needs more randomness to get unstuck.
             started = time.monotonic()
             try:
-                reply = self.ask(model, messages, seed=task["id"] * 100 + tries, temperature=DRAFTS[turn] if turn < self.drafts else 0.8 if repeated else 0.2, longest=longest)
+                reply = self.ask(model, messages, seed=task["id"] * 100 + tries, temperature=DRAFTS[turn] if turn < drafts else 0.8 if repeated else 0.2, longest=longest)
             except ollama.ModelError as error:
                 if model == self.model:
                     raise
@@ -479,7 +480,7 @@ class Engine:
                 **{key: task[key] for key in ("agent", "title", "goal", "note", "checks")},
                 "files": given, "answer": reply.text, "problems": report["problems"], "asks": report["asks"],
             })
-            if turn < self.drafts - 1:
+            if turn < drafts - 1:
                 work = dict(start)
                 continue
             text = reply.text

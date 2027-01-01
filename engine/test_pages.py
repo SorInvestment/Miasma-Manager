@@ -65,6 +65,7 @@ class PageCase(EngineCase):
     def started(self, *replies) -> Engine:
         """An engine with a browser project whose plan is approved."""
         engine = self.open(PLAN, *replies)
+        engine.drafts = 1  # So that a wrong answer goes straight to the first fix.
         engine.start_project("Money")
         engine.brainstorm("money", IDEA)
         engine.approve_plan("money")
@@ -217,6 +218,15 @@ class Building(PageCase):
         engine = self.working("FILE: script.js\n```javascript\nfunction showNote() {\n  say('Koala');\n}\n```\nI called it in `show`.", ADDS_NOTE)
         self.assertEqual(engine.work("money")["state"], "needs you")
         self.assertIn("Nothing uses the function showNote, so it never runs.", self.model.asked[-1]["messages"][1]["content"])
+
+    def test_a_page_gets_three_answers_before_the_first_fix(self) -> None:
+        engine = self.working("no code", "no code", ADDS_NOTE)
+        engine.drafts = None
+        task = engine.work("money")
+        self.assertEqual((task["state"], task["report"]["fixes"], task["tries"]), ("needs you", 0, 3))
+        asked = self.model.asked[-3:]
+        self.assertEqual([one["temperature"] for one in asked], [0.2, 0.6, 0.9])
+        self.assertEqual(asked[0]["messages"], asked[2]["messages"])
 
     def test_a_line_that_always_fails_is_found_without_running_it(self) -> None:
         clears = ADDS_NOTE.replace("function makeRow", "function clearAll() {\n  entries = [];\n  save();\n}\nfind('message').onclick = clearAll;\n\nfunction makeRow")
