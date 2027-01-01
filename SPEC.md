@@ -704,15 +704,15 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 4. In the morning, the player goes through the steps one at a time, sees each change and its checks, and accepts or rejects it. Rejecting a step also drops the ones that need it. There is no "accept all" (principle 4).
 5. The app asks the computer to stay awake until the work is done, and says up front that the laptop has to be plugged in and open.
 
-**What changes:** a new table for milestones, and two new columns for steps: their milestone and what they need. In `core.py`, `work()` no longer stops at the first stuck step. The copy is a second Git folder of the same project.
+**What changes:** a new table for milestones, and new columns for steps: their milestone, what they need, and whether they were split. In `core.py`, the work no longer stops at the first stuck step. A new file, `shift.py`, decides which step can be next, and `awake.py` keeps the computer awake. A second Git folder was planned for the copy, but isn't needed: every finished step already waits in the database, and each one builds on the finished ones before it. The project's folder changes only when the player accepts one. If that changes the lines that a later step stands on, the later step is done again.
 
 **Done when**
 
 - [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop
-- [ ] When one step is made to get stuck, every step that doesn't need it still gets done
-- [ ] After a night, the real project is unchanged until the player accepts a step
-- [ ] Rejecting a step removes the ones that need it, and the checks of the rest still pass
-- [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
+- [x] When one step is made to get stuck, every step that doesn't need it still gets done
+- [x] After a night, the real project is unchanged until the player accepts a step
+- [x] Rejecting a step removes the ones that need it, and the checks of the rest still pass
+- [x] If the app closes or the laptop sleeps, the shift goes on from the last finished step
 - [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says
 
 **Left out:** several agents at the same time, and work that starts by itself.
