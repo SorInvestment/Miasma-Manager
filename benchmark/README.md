@@ -20,7 +20,7 @@ You need [Python 3.10 or newer](https://www.python.org/downloads/), [Ollama](htt
    ollama pull granite4:tiny-h
    ```
 
-2. From the main project folder, confirm the grader works. This takes seconds and uses no AI:
+2. From the main project folder, confirm the grader works. This takes about a minute and uses no AI:
 
    ```bash
    python -m benchmark check
@@ -49,6 +49,20 @@ Results are saved in `benchmark/results/`: `REPORT.md` is the summary, `results.
    ```
 
 Run the benchmark and the retries one after the other, not at the same time, or they will slow each other down.
+
+### Changes to web pages
+
+```bash
+python -m benchmark pages
+```
+
+The app's own engine makes ten changes to two small pages, the expense tracker and a to-do list, three times each. Without a graphics card, this takes one to three hours. It needs Edge, Chrome, or Chromium.
+
+- **The agent sees the checks that the app would use.** It gets up to 3 fixes, as in the app.
+- **Other checks decide whether the change is right.** They were written by hand, and the agent never sees them. So the report also shows how often the app says "passed" when the page is wrong.
+- **One change is about looks**, and the app has no check for that. The engine accepts it untested, and only the hidden checks say whether it worked.
+
+`python -m benchmark check` proves that all ten can be done: a finished answer passes, and the unfinished page doesn't.
 
 ### The graphics chip and newer models
 

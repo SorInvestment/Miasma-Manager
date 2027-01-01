@@ -383,7 +383,7 @@ Section 14 names the three biggest risks of the next builds.
 
 ## 14. The next four builds
 
-Planned in January 2027. Build 1 is written and tested on the target laptop. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 has begun. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -511,16 +511,18 @@ On the target laptop, all 305 Python tests passed (1 skipped), with Python 3.12 
 
 ### Build 2: Second model and one-function edits
 
+**Order:** the ten changes first, because nothing else can be judged without them. Then best of 3, then the second model. One-function edits come last, and only if there is still room: build 1 already asks for only the functions that change.
+
 **Goal:** fewer stuck steps. Today, 91% of the benchmark's coding answers pass with up to 3 fixes. If project steps do equally well, 63% of projects with 5 steps get through without a stuck one. At 95%, it would be 77%.
 
 **One-function edits**
 
 1. The agent says in one or two sentences what has to change.
-2. It picks the place from a list of parts that really exist, such as a function, a value, or a key handler. It can't answer anything else.
-3. It gets that part, the checks, and a map of the project: one line for every function, made by plain code. It returns only that part, and may add one new function.
-4. Plain code puts the part in by name and runs all checks on the whole project.
+2. It picks 1 to 3 places from a list of parts that really exist, such as a function, a value, or a key handler. It can't answer anything else. One place is not enough: a new field needs the form, the function that adds, and the one that shows.
+3. It gets those parts, the checks, and a map of the project: one line for every function, made by plain code. It returns only those parts, and may add one new function.
+4. Plain code puts them in by name and runs all checks on the whole project.
 
-Python code can already be split into parts (`pieces()` in `engine/agent.py`). JavaScript needs the same. New files are still written whole.
+Python code can already be split into parts (`pieces()` in `engine/agent.py`). JavaScript can too, since build 1. New files are still written whole.
 
 **Second model**
 
@@ -541,7 +543,7 @@ Python code can already be split into parts (`pieces()` in `engine/agent.py`). J
 
 **Done when**
 
-- [ ] The benchmark has 10 changes to two small pages, with checks written by a person, each tried 3 times
+- [ ] The benchmark has 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them
 - [ ] The report card shows a rating for browser projects from those results
 - [ ] One-function edits pass more often there than whole files. Otherwise, they are not used
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
