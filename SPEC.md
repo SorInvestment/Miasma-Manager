@@ -579,7 +579,16 @@ The check gained nothing here. It also changes what the agent is told, so the mo
 
 Both pages that it refuses came from second models, and it was designed from them. The wrong pages of `qwen3.5:4b` do have a real button, but the button does the wrong thing. So the check was taken out. What is missing is a check of what a button does, not of whether it is there. That is a lead for build 3.
 
-About 1 in 6 changes is still wrong but marked as done. That is the number that build 3 has to bring down.
+**Measured on the target laptop** (January 2027, `qwen3.5:4b`, the third set, 10 tries each, plugged in except for 48 seconds at the start)
+
+| Engine | Right | Wrongly marked done | Stuck | Mean time | Median time | Longest | Peak memory |
+|---|---|---|---|---|---|---|---|
+| One answer, then up to 3 fixes | 4 | 4 | 2 | 146 s | 89 s | 413 s | 5.5 GB |
+| Best of 3, then up to 3 fixes | 5 | 5 | 0 | 122 s | 88 s | 298 s | 5.5 GB |
+
+Best of 3 isn't too slow there, so it stays on. These tries can't show that it is faster or better: 7 of the 10 passed the app's checks with the first answer, where both ways do the same. Of the 2 that got stuck with one answer, best of 3 got one right and turned the other into a wrong one marked as done.
+
+**Wrong but marked as done: 5 of 10 on the laptop, and 5 of 30 on the development computer.** Four changes were wrong both times on the laptop: marking late tasks, showing what is due tomorrow, sorting by name, and asking before deleting. Most of them go wrong only after a second entry, a tick, or a delete, which the app's checks don't try. That is the number that build 3 has to bring down.
 
 The second model stays off. It solved 2 more steps, and marked 1 more wrong one as done.
 
@@ -597,21 +606,21 @@ With real steps, whose questions and answers are longer, it takes more: in 12 tr
 
 Loading the model again cost 5 and 17 seconds, so about 4 seconds for an average step. Starting Ollama with `LLAMA_ARG_CACHE_RAM=0` would be even better, but Homegrown doesn't start Ollama, and a beginner would have to set that up on their own computer. So the app unloads.
 
-The laptop run reports the peak for every step. If it goes above 8 GB there, the app unloads after 5 questions instead of 10.
+On the laptop, the peak was 5.5 GB, so unloading after 10 questions stays. Above 8 GB, it would have been 5.
 
 **What changes:** `agent.py`, `core.py`, `ollama.py`, and `manager.py` in the engine, `team.py` in the office, and a new set of tasks in the benchmark.
 
 **Done when**
 
 - [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
-- [x] The report card shows a rating for browser projects from those results. It is Shaky, and measured on the development computer until the laptop run replaces it
+- [x] The report card shows a rating for browser projects from those results. It is Shaky: 20 of 30 on the development computer, and 5 of 10 on the target laptop
 - [x] One-function edits pass more often there than whole files. Otherwise, they are not used. They are skipped, because there was no failure that they would have fixed
 - **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 19 right and 5 wrongly marked done with it, 20 and 5 without it. So it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
 - [ ] In the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaces the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left are all one task, `format_duration`. Fixing that one would be tuning to the benchmark
 - [x] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
-- [ ] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off
+- [x] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off. It isn't: 88 s with it and 89 s without, for a typical step
 - [x] Without the second model, everything works as before. It is off, and a step that gets stuck stops where it did
 
 **Known limit:** the app has no check for how something looks, such as crossing out tasks that are done. Such a step is marked "Not tested".
