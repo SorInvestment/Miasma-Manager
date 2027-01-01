@@ -206,7 +206,11 @@ def test_laptop(models: list[str], runs: int, timeout: float) -> None:
     for loaded in call("/api/ps")["models"]:  # Only one model fits into memory.
         call("/api/generate", {"model": loaded["name"], "keep_alive": 0}, 60)
     RESULTS.mkdir(exist_ok=True)
-    better = test_chip(folder, timeout)
+    try:
+        better = test_chip(folder, timeout)
+    except OSError as error:  # A graphics driver can crash under this load. The processor still works.
+        print(f"  Ollama stopped on the graphics chip: {error}")
+        better = False
     print(f"\nThe newer models run on the {'built-in graphics chip' if better else 'processor'}.", flush=True)
     with own_ollama(RESULTS / "ollama-newer.log", OLLAMA_MODELS=folder, OLLAMA_IGPU_ENABLE="1" if better else "0"):
         run(models, runs, timeout)

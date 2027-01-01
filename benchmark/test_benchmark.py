@@ -1,5 +1,11 @@
+import contextlib
+import io
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from . import __main__ as command
 from .client import read_chip
 from .grade import extract_files, grade
 from .report import build_chip_report, build_report, build_retry_report, is_chip_better
@@ -183,6 +189,18 @@ class Chip(unittest.TestCase):
         self.assertFalse(is_chip_better(processor + self.rows("chip", 29)))
         self.assertFalse(is_chip_better(processor + self.rows("chip", 10, passed=False)))
         self.assertFalse(is_chip_better(processor))
+
+    def test_a_crash_on_the_chip_does_not_end_the_test(self):
+        asked = []
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+            command, RESULTS=Path(folder), connect=lambda models: ("1", {"new": {}}), models_folder=lambda model: folder,
+            call=lambda path, body=None, timeout=0: {"models": []}, test_chip=mock.Mock(side_effect=ConnectionResetError("gone")),
+            own_ollama=lambda log, **settings: contextlib.nullcontext(asked.append(settings["OLLAMA_IGPU_ENABLE"])),
+            run=lambda models, runs, timeout: Path(folder, "REPORT.md").write_text("done"), run_retries=mock.Mock(),
+        ), contextlib.redirect_stdout(io.StringIO()) as shown:
+            command.test_laptop(["new"], 5, 600)
+        self.assertEqual(asked, ["0"])
+        self.assertIn("Ollama stopped on the graphics chip: gone", shown.getvalue())
 
     def test_report(self):
         report = build_chip_report(self.rows("processor", 30, count=5) + self.rows("chip", 10))

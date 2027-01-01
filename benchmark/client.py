@@ -72,7 +72,7 @@ def own_ollama(log: Path, **settings: str) -> Iterator[None]:
                     call("/api/generate", {"model": loaded["name"], "keep_alive": 0}, 60)
                 while server.poll() is None and call("/api/ps")["models"]:
                     time.sleep(0.5)
-            except (urllib.error.URLError, TimeoutError):
+            except OSError:
                 pass
             OLLAMA = usual
             server.terminate()
