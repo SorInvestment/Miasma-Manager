@@ -221,11 +221,11 @@ class Engine:
         self.update("projects", name, approved=1)
         self.tell("Manager", "You approved the plan.", name, state="idle")
 
-    def start_page(self, name: str) -> None:
+    def start_page(self, name: str, files: dict[str, str] = pages.START, kinds: list[tuple[str, dict]] = pages.START_CHECKS) -> None:
         """Put the page into the project that every browser project starts from, with its checks. Later steps have to keep them passing."""
-        form = read_form(pages.START)
-        self.code(name).start_page(pages.START)
-        checks = [make_check(kind, form, **about) | {"files": PAGE} for kind, about in pages.START_CHECKS]
+        form = read_form(files)
+        self.code(name).start_page(files)
+        checks = [make_check(kind, form, **about) | {"files": PAGE} for kind, about in kinds]
         with self.database() as db:
             db.execute(
                 "INSERT INTO tasks (project, place, agent, title, goal, files, checks, state) VALUES (?, 0, 'manager', ?, ?, ?, ?, 'start')",

@@ -5,10 +5,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from engine.ollama import Reply
+from engine.page import find_browsers
+
 from . import __main__ as command
+from .changes import CHANGES, WEB, judge, try_change
 from .client import read_chip
 from .grade import extract_files, grade
-from .report import build_chip_report, build_report, build_retry_report, is_chip_better
+from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
 
@@ -209,6 +213,51 @@ class Chip(unittest.TestCase):
         self.assertIn("**the chip**", report)
         self.assertEqual(build_chip_report([]), "")
         build_chip_report(self.rows("processor", 30, count=5))
+
+
+@unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+class Pages(unittest.TestCase):
+    CHANGES = {change.id: change for change in CHANGES}
+
+    def made(self, name: str, *replies: str) -> dict:
+        replies = list(replies)
+        return try_change(self.CHANGES[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1)
+
+    def test_every_solution_is_right_and_no_start_is(self):
+        for change in CHANGES:
+            with self.subTest(change.id):
+                self.assertIsNone(judge(change, change.solution))
+                self.assertIsNotNone(judge(change, change.start))
+
+    def test_the_engine_accepts_a_solution(self):
+        for name in ("tracker-paid", "todo-crossed"):
+            row = self.made(name, (WEB / "solutions" / f"{name}.md").read_text(encoding="utf-8"))
+            self.assertEqual((row["accepted"], row["passed"], row["fixes"], row["detail"]), (True, True, 0, "ok"))
+
+    def test_a_wrong_change_that_the_engine_accepts_is_noticed(self):
+        # The button is there, so the app's check passes. It also deletes what isn't done.
+        solution = (WEB / "solutions" / "todo-clear.md").read_text(encoding="utf-8")
+        row = self.made("todo-clear", solution.replace("tasks.filter((task) => !task.done)", "[]"))
+        self.assertEqual((row["accepted"], row["passed"]), (True, False))
+        self.assertIn('doesn\'t show "Bread"', row["detail"])
+        self.assertIn("| fake | x | 0 of 1 | 0 | 1 | 0 |", build_page_report([row | {"way": "x"}]))
+
+    def test_the_laptops_false_pass_is_noticed(self):
+        broken = "function show() {\n  if (!entries.length) return say('Nothing here yet');\n  showList();\n  showTotals();\n}\n"
+        start = self.CHANGES["tracker-empty"].start
+        script = start["script.js"].replace("function show() {\n  showList();\n  showTotals();\n}\n", broken)
+        self.assertNotEqual(script, start["script.js"])
+        self.assertIn("still shows", judge(self.CHANGES["tracker-empty"], start | {"script.js": script}))
+
+    def test_a_step_that_gets_stuck(self):
+        row = self.made("tracker-count", *["I can't do that."] * 4)
+        self.assertEqual((row["accepted"], row["passed"], row["fixes"]), (False, False, 3))
+
+    def test_the_report_card_rates_pages(self):
+        row = {"suite": "s", "model": "m", "task": "function/a", "run": 1, "passed": True, "detail": "ok", "seconds": 1, "tokens_per_second": 1, "memory_gb": 1, "quantization": "Q4"}
+        self.assertIn("| Change a web page | Not measured yet |", build_report([row]))
+        pages = [{"model": "m", "passed": passed} for passed in (True, True, False)]
+        self.assertIn("| Change a web page | Shaky (67%) |", build_report([row], pages=pages))
 
 
 if __name__ == "__main__":

@@ -9,9 +9,13 @@ import time
 import urllib.error
 from pathlib import Path
 
+from engine import ollama
+from engine.page import find_browsers
+
+from .changes import CHANGES, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .grade import grade, grade_code
-from .report import build_chip_report, build_report, build_retry_report, is_chip_better
+from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import practice, retry, retry_id
 from .tasks import Task, load_tasks, suite_id
 
@@ -19,6 +23,7 @@ RESULTS = Path(__file__).parent / "results"
 MODELS = ["qwen2.5-coder:7b", "qwen3.5:4b", "granite4:tiny-h"]
 DEFAULT = "qwen3.5:4b"
 NEWER = ["nemotron-3.5-bolt:e2b"]
+WAY = "up to 3 fixes"  # How the engine gets to an answer. Results of another way are kept apart.
 
 
 def read_results(suite: str, name: str = "results.jsonl") -> list[dict]:
@@ -44,7 +49,9 @@ def write_report(suite: str) -> None:
     if not results:
         sys.exit("No results for the current tasks yet.")
     path = RESULTS / "REPORT.md"
-    path.write_text(build_report(results) + build_retry_report(results, read_retries(suite)) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
+    pages = read_results(changes_id(), "pages.jsonl")
+    now = [row for row in pages if row["way"] == WAY]
+    path.write_text(build_report(results, pages=now) + build_retry_report(results, read_retries(suite)) + build_page_report(pages) + build_chip_report(read_results(suite, "chip.jsonl")), encoding="utf-8")
     print(f"Report saved to {path}")
 
 
@@ -65,6 +72,12 @@ def check() -> None:
         ok = passed and not start_passes
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {task.id}" + ("" if ok else f": {detail}, unfinished code passes: {start_passes}"))
+    if not find_browsers():
+        print("The changes to web pages were left out, because they need Edge, Chrome, or Chromium.")
+    for change in CHANGES if find_browsers() else []:
+        problem, start_passes = judge(change, change.solution), judge(change, change.start) is None
+        bad += bool(problem) or start_passes
+        print(f"{'ok  ' if not problem and not start_passes else 'FAIL'} page/{change.id}" + (f": {problem}" if problem else ": the unfinished page passes" if start_passes else ""))
     if bad:
         sys.exit(f"{bad} tasks are broken")
 
@@ -165,6 +178,27 @@ def run_retries(models: list[str] | None, timeout: float) -> None:
     write_report(suite)
 
 
+def run_pages(models: list[str], runs: int) -> None:
+    """Let the app's own engine make ten changes to two small pages, several times each."""
+    connect(models)
+    suite = changes_id()
+    RESULTS.mkdir(exist_ok=True)
+    done = {(row["model"], row["change"], row["run"]) for row in read_results(suite, "pages.jsonl") if row["way"] == WAY}
+    for number in range(1, runs + 1):
+        for model in models:
+            todo = [change for change in CHANGES if (model, change.id, number) not in done]
+            if todo:
+                print(f"\nPass {number} of {runs}: {model}", flush=True)
+            for change in todo:
+                row = try_change(change, model, ollama.chat, number)
+                save_row("pages.jsonl", {"suite": suite, "way": WAY, **row})
+                word = "pass" if row["passed"] else "WRONG, but the app said it passed" if row["accepted"] else "FAIL"
+                print(f"  {word}: {change.id}, {row['fixes']} fixes ({row['seconds']:.0f}s)" + ("" if row["passed"] else f": {row['detail']}"), flush=True)
+    print(build_page_report(read_results(suite, "pages.jsonl")))
+    if read_results(suite_id(load_tasks())):
+        write_report(suite_id(load_tasks()))
+
+
 def models_folder(model: str) -> str:
     """Where the player's Ollama keeps its models. It can be moved in the app's settings, and a second Ollama doesn't know about that."""
     source = re.search(r"^FROM (.+)$", call("/api/show", {"model": model})["modelfile"], re.MULTILINE)
@@ -231,6 +265,9 @@ def main() -> None:
     retrier = commands.add_parser("retry", help="let models fix failed answers from a finished run, using practice tests")
     retrier.add_argument("--models", nargs="+", help="default: every model with saved answers")
     retrier.add_argument("--timeout", type=float, default=600, help="seconds allowed per answer (default 600)")
+    pages = commands.add_parser("pages", help="let the app make ten changes to two small web pages, or continue a test that was stopped")
+    pages.add_argument("--models", nargs="+", default=[DEFAULT])
+    pages.add_argument("--runs", type=int, default=3, help="passes over all 10 changes (default 3)")
     laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
     laptop.add_argument("--models", nargs="+", default=NEWER)
     laptop.add_argument("--runs", type=int, default=5, help="passes over all 20 tasks for each newer model (default 5)")
@@ -244,12 +281,16 @@ def main() -> None:
         try:
             if args.command == "retry":
                 run_retries(args.models, args.timeout)
+            elif args.command == "pages":
+                run_pages(args.models, args.runs)
             elif args.command == "laptop":
                 test_laptop(args.models, args.runs, args.timeout)
             else:
                 run(args.models, args.runs, args.timeout)
         except KeyboardInterrupt:
             print("\nStopped. Run the same command again to continue.")
+        except ollama.ModelError as error:
+            sys.exit(f"\n{error}\nRun the same command again to continue.")
 
 
 if __name__ == "__main__":
