@@ -692,6 +692,8 @@ This is how often the real model picked the check that fits, for wishes whose ri
 | 49 from the five sets, which led to these rules | 20 | 39 |
 | 20 new ones, written before the last rule | 8 | 15 |
 
+Ten more wishes were written down for the two newest kinds of results. All 6 about a percentage or a day of the week got the right check. Of the other 4, one got a check that refuses a right page, because "per day on average" is no average of the entries.
+
 One in four is still wrong. The player sees the check for every step before the work starts, and can pick another one.
 
 **Done when**

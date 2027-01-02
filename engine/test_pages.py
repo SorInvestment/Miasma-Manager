@@ -215,12 +215,13 @@ class Planning(PageCase):
         found = {"words": "of all is food", "works_out": "what percentage of the sum one choice is", "counts": "all of them", "number": "Amount", "choice_of": "Category"}
         self.assertEqual(self.picked("It shows the percentage that went to Food, such as 30% of all is food.", {"kind": "result"}, found), {"kind": "result", "label": "of all is food", "works": "part", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"})
         self.assertEqual(self.picked("It shows what percentage went to Food.", {"kind": "result"}, found)["label"], "")
+        self.assertEqual(self.picked("It shows how many are for Rent, such as Rent: 2 times.", {"kind": "result"}, found | {"works_out": "how many there are"}), {"kind": "result", "label": "", "works": "count", "counts": "choice", "by": "Category", "choice": "Rent"})
         self.assertEqual(self.picked("Every expense says which weekday it was.", {"kind": "result"}, found | {"works_out": "the day of the week of each entry"}), {"kind": "result", "label": "", "works": "weekday", "counts": "all"})
         for goal, offered in (("It shows the biggest one.", []), ("It shows what percentage is Food.", ["what percentage of the sum one choice is"]), ("Each one shows its weekday.", ["the day of the week of each entry"])):
             model = FakeModel('{"kind": "result"}', json.dumps(found | {"works_out": "something else"}), '{"words": "x", "when": "the list is empty"}')
             pages.pick(model.ask, goal, form, 0, [])
             self.assertEqual([text for text in ("what percentage of the sum one choice is", "the day of the week of each entry") if text in model.asked[1]["messages"][3]["content"]], offered)
-        for words, goal, only in (("left over", "It shows what is left, such as 40 left over.", True), ("3 left over", "It shows what is left, such as 40 left over.", False), ("Well done", "It shows a message, such as Well done.", False), ("Hello", "It says hello.", False)):
+        for words, goal, only in (("left over", "It shows what is left, such as 40 left over.", True), ("3 left over", "It shows what is left, such as 40 left over.", True), ("3 days left", "It shows how many days are left, such as 16 days left.", True), ("3 expenses", "It shows how many there are, such as 5 expenses.", False), ("0 of 3 done", "It shows what is done, such as 0 of 3 done.", False), ("Well done", "It shows a message, such as Well done.", False), ("Hello", "It says hello.", False)):
             self.assertEqual(pages.only_a_part({"kind": "words", "when": "entries", "words": words}, goal), only)
         part = ('{"kind": "words"}', '{"words": "left over", "when": "there are entries in the list"}')
         engine = self.started(json.dumps({"steps": [{"title": "Left", "kind": "change", "goal": "It shows what is left, such as 40 left over."}]}), *part * 3)

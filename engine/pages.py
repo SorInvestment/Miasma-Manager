@@ -195,11 +195,11 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
             counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
             if RESULTS[works] == "weekday":
                 return kind, {"label": "", "works": "weekday", "counts": "all"}
-            if RESULTS[works] == "part":
-                named = [("choice", field["name"], choice) for field in form for choice in field.get("choices", []) if re.search(rf"\b{re.escape(choice)}\b", feature, re.IGNORECASE)]
-                counts, *some = named[0] if named else only[found["counts"]]
-                if not EXAMPLE.search(feature) and not QUOTED.search(feature):
-                    found["words"] = ""  # Nobody said which words stand next to it, and a percentage is clear without any.
+            named = [("choice", field["name"], choice) for field in form for choice in field.get("choices", []) if re.search(rf"\b{re.escape(choice)}\b", feature)]
+            if len(named) == 1 and RESULTS[works] not in ("top", "early", "late") and counts == "all":
+                counts, *some = named[0]  # Such as how much went to Rent.
+            if RESULTS[works] == "part" and not EXAMPLE.search(feature) and not QUOTED.search(feature):
+                found["words"] = ""  # Nobody said which words stand next to it, and a percentage is clear without any.
             about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
             if counts in ("all", "month", "today") and RESULTS[works] != "top" and dated:
                 about["counts"] = "today" if re.search(r"\btoday\b", feature, re.IGNORECASE) else "month" if re.search(r"\bthis month\b", feature, re.IGNORECASE) else "all"
@@ -299,9 +299,15 @@ def label_in(words: str, feature: str, form: list[dict]) -> str:
 
 
 def only_a_part(check: dict, feature: str) -> bool:
-    """The wish has an example of something that changes, and the check would only look for the part of it that stays the same. Then any wrong number or name passes."""
-    example = EXAMPLE.search(feature)
-    return bool(example) and check["kind"] == "words" and check["when"] == "entries" and check["words"].lower().strip(" .:") != re.sub(r"\b[1-9]\d*\b", "3", example[1]).lower().strip(" .:")
+    """The wish has an example of something that changes, and the check would only look for the part of it that stays the same. Then any wrong number or name passes.
+
+    A number in the example is fine if it counts the entries, as in 3 expenses, but not in 16 days left.
+    """
+    if not (example := EXAMPLE.search(feature)) or check["kind"] != "words" or check["when"] != "entries":
+        return False
+    whole = re.sub(r"\b[1-9]\d*\b", "3", example[1])
+    counts = re.search(NO_SUM["count"], feature, re.IGNORECASE) or re.search(r"\d of \d", whole)
+    return check["words"].lower().strip(" .:") != whole.lower().strip(" .:") or bool(re.search(r"\d", whole)) and (not counts or bool(re.search(r"\b(?:days?|weeks?|months?|hours?)\b", whole, re.IGNORECASE)))
 
 
 def shown_words(words: str, when: str, feature: str) -> dict:
