@@ -137,7 +137,7 @@ class InWords(unittest.TestCase):
             ({"kind": "field", "new": new, "entries": noted}, "Add three entries. Their Note is Lemon, River, and Apple, and the page must show that."),
             ({"kind": "empty"}, "Add 40, 800.5, and 7.25, and delete all of them. None of them may be left, and neither may their total."),
             ({"kind": "choice", "field": "Category", "choice": "Rent"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The form must offer Rent, and the list must show it."),
-            ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', and no longer after the first entry."),
+            ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', not after the first entry, and again after that one is deleted."),
             ({"kind": "words", "words": "3 expenses", "when": "entries"}, "Add 40, 800.5, and 7.25. The page must show '3 expenses'."),
             ({"kind": "words", "words": "Over", "when": "total", "limit": "500"}, "Add 40, 800.5, and 7.25. Only the last one goes above 500, so the page must show 'Over' then, also after it is opened again, not before, and not after it is deleted."),
             ({"kind": "words", "words": "Late", "when": "before"}, "Add three entries. Only the last one has a Date before today, so the page must show 'Late' then, not before, and not after it is deleted."),
@@ -433,7 +433,7 @@ class RealPages(unittest.TestCase):
         added = without("  save();\n}\n\nfunction remove", f"  save();\n  {warns}\n}}\n\nfunction remove")
         self.assertIn("after it was opened again", self.caught(added, checks_for(FORM, [("words", over)]))["words"])
         one = {"words": "Over budget", "when": "entry", "limit": "500"}
-        alert = without("  save();\n}\n\nfunction remove", "  save();\n  say(entry.amount > 500 ? 'Over budget' : '');\n}\n\nfunction remove")
+        alert = without("  save();\n}\n\nfunction remove", "  save();\n  say(amount > 500 ? 'Over budget' : '');\n}\n\nfunction remove")
         alert = without("  entries.splice(entries.indexOf(entry), 1);\n", "  entries.splice(entries.indexOf(entry), 1);\n  say('');\n", alert)
         self.assertEqual(self.caught(alert, checks_for(FORM, [("words", one)])), {})
         self.assertIn("after it was opened again", self.caught(alert, checks_for(FORM, [("words", one | {"stays": True})]))["words"])
