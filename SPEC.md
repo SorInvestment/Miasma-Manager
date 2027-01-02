@@ -784,16 +784,26 @@ In 10 of its 11 misses, the check didn't test the wish. These rules are general,
 - **The app says what no check looked at.** That is a number in the wish that no check uses, or a condition such as "After 45 seconds" when the check only looks for words. The step isn't simply done then: the app asks the player to try that part.
 - **What was on the page stays.** After every step on a bank file, a website, or a game, the parts, menu items, buttons, and pictures from before must still be there, unless the wish says to replace or remove something. It refuses none of 65 accepted pages from real models, and none of 65 right answers written by hand.
 
-Measured with the real model on 15 wishes that were written down before the rules. For 9 of them the app has a fitting kind of check, and for the other 6, "no check" is the right answer:
+Measured with the real model on three sets of 15 wishes. Each set was written down before the rule that it tests. "Right" means a fitting check, or no check if the app has no kind for the wish, or if the page already does what it asks:
 
-| | Fitting check | Wrong check | No check |
-|---|---|---|---|
-| Before | 7 | 7 | 1 |
-| With the rules, where 7 kinds needed a word from the wish | 7 | 5 | 3 |
+| Set | Code | Right | of them: fitting check | Wrong check | Fitting check missing |
+|---|---|---|---|---|---|
+| 1 | before | 7 | 7 | 7 | 1 |
+| 1 | only words from the wish, and 7 kinds need a certain word | 10 | 7 | 5 | 0 |
+| 2 | before | 10 | 10 | 5 | 0 |
+| 2 | the same rules as in set 1 | 11 | 9 | 4 | 0 |
+| 2 | every kind needs a certain word | 11 | 10 | 4 | 0 |
+| 3 | before | 9 | 9 | 6 | 0 |
+| 3 | every kind needs a certain word, and a text to look for has to be given in the wish | 12 | 7 | 2 | 1 |
 
-So the first version of the rules helped only a little. After that, every kind got its words. Those 15 wishes are no fair test for that anymore, so 15 others were written down first.
+The last row counts, because nothing was changed after it. Wrong checks went from 6 to 2, and that cost 2 of 9 fitting ones:
 
-What the rules can't see is a wish whose words are all in the check, but with another meaning. So the promise of build 3 stays as small as it is until a fresh set says otherwise.
+- "payments with amazon in them are shopping" has none of the words for a group, so a weaker check took its place.
+- For "show Left is the champion", the model answered only "champion", which isn't a text that the wish gives.
+
+If a fitting check is missing, the app says so, and the player picks one or tries the page without it. A wrong check says "passed", so it is worse. But 2 of 15 still get through, and the promise of build 3 stays as small as it is.
+
+What the rules can't see is a wish whose words are all in the check, but with another meaning.
 
 **Done when**
 
