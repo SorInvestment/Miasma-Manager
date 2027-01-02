@@ -669,7 +669,18 @@ To see whether the checks refuse right pages, they ran on all 78 pages that the 
 
 The one that is still accepted says "Added" when it shouldn't. This is the best case, for two reasons: these pages led to the checks, and in the app the Manager has to pick the kind. The fourth set led to some of them too. So the fifth set, written before anything was measured with it, is the fair one.
 
-On the target laptop, the fifth set got 6 of 10 right, 2 wrongly marked as done, and 2 stuck. Both wrong ones had no fitting kind of check: one page showed Sunday for a Monday, and one a sum in place of a percentage. So these were added:
+On the target laptop, the fifth set got 6 of 10 right, 2 wrongly marked as done, and 2 stuck. Both wrong ones had no fitting kind of check: one page showed Sunday for a Monday, and one a sum in place of a percentage.
+
+How much of that comes from the new checks was measured afterwards, in January 2027, on the development computer. The same ten changes ran there with the last version before these checks:
+
+| Fifth set, one try each | Right | Wrong, but marked as done | Stuck |
+|---|---|---|---|
+| Without the new checks, development computer | 1 | 6 | 3 |
+| With them, target laptop | 6 | 2 | 2 |
+
+Ten tries on two computers are a weak comparison, but the difference is large. On the fourth set, an early version of the new checks made almost none: 2 right, 5 wrong, and 3 stuck with it, and 1, 4, and 5 without it. All pages from the development computer were judged as in New York.
+
+After the laptop's result, these were added:
 
 - **The day of the week of each entry, and the percentage of one choice,** are worked out like any other result.
 - **An example that changes is never checked for only a part of it.** For "such as 40 left over", looking for "left over" would accept any number. If the Manager can't work it out, it says so, and the player picks a check.
