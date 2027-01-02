@@ -766,6 +766,17 @@ On the development computer, the big project with twelve things was stopped afte
 - **A value hides the function that it comes from,** as in `const total = total(entries)`. That line always fails, and the error only says "before initialization", so the agent moved the function around and sent the same line again. It is in 105 of 1,062 saved answers. The app now gives the value another name itself. In the project, that alone makes 10 of the 11 answers with it pass their check. Of all the saved pages that were accepted, it changes none.
 - **The page has one line for messages, and every step wants it.** The agent wrote "Biggest: $724.50" there, and the count of the step before replaced it at once. The app only said that the page doesn't show "Biggest". Now it says what the page wrote, where, and what took its place. Whether the agent gets further with that is not measured yet.
 
+**What build 3's second round led to**
+
+In 10 of its 11 misses, the check didn't test the wish. These rules are general, and none was made for one of those 15 requests:
+
+- **A check can only ask for what the wish says.** Every name, number, and text in it has to be in the wish. Otherwise the Manager picks again, and if nothing fits, the app says that it found no check. The model no longer reads examples such as "Haircut: $30", because it answered with them.
+- **A kind of check is offered only if the wish can mean it.** The one for a bar chart needs a word such as "chart" or "bar" in the wish.
+- **The app says what no check looked at.** That is a number in the wish that no check uses, or a condition such as "After 45 seconds" when the check only looks for words. The step isn't simply done then: the app asks the player to try that part.
+- **What was on the page stays.** After every step on a bank file, a website, or a game, the parts, menu items, buttons, and pictures from before must still be there, unless the wish says to replace or remove something. It refuses none of 65 accepted pages from real models, and none of 65 right answers written by hand.
+
+What the rules can't see is a wish whose words are all in the check, but with another meaning. So the promise of build 3 stays as small as it is until a fresh set says otherwise.
+
 **Done when**
 
 - [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop
