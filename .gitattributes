@@ -1,0 +1,2 @@
+# The libraries have fingerprints, so Git must not change their line endings on Windows.
+engine/libraries/** -text

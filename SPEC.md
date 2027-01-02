@@ -914,7 +914,7 @@ All four ran in the app's own locked frame on the development computer, without 
 - **SQLite comes as plain JavaScript.** The usual file is WebAssembly, and the frame blocks that. Plain JavaScript is about twice as big and probably slower, but the rules stay as strict as they are.
 - **The library isn't part of the project's files.** The AI can't change it, doesn't read it, and only gets a short page with the few commands that it may use. All of its 455 KB would never fit into the model's memory.
 - **Short helper functions stand between the page and the library,** as in the game of build 3. One of them draws a chart from names and numbers, and one saves the database.
-- **Three of them have web addresses in their text:** two in comments, and one in a name that only looks like an address. The test that forbids addresses gets a list of exactly these, and a fingerprint for each library file. Any other file or address fails.
+- **Three of them have web addresses in their text:** in comments, in a message for programmers, and in a name that only looks like an address. The test that forbids addresses gets a list of exactly these, and a fingerprint for each library file. Any other file or address fails.
 - **"Save as one file" puts the library into the file too,** with its license.
 
 **Mistakes that the checks have to catch**
@@ -928,11 +928,28 @@ All four ran in the app's own locked frame on the development computer, without 
 
 **In this order**
 
-1. **First, measure whether the model can use them at all.** Five typical requests for each library, with the short page of commands, three tries each, on the development computer. The same requests run without the library too. A library that doesn't help is dropped before anything else is built for it.
-2. Add the library files with their licenses, fingerprints, and the test for addresses.
+1. **First, measure whether the model can use them at all.** Five typical requests for each library, with the short page of commands, three tries each, on the target laptop. The same requests run without the library too. A library that doesn't help is dropped before anything else is built for it.
+2. Add the library files with their licenses, fingerprints, and the test for addresses. This came first, because step 1 needs them.
 3. Write the helper functions, the kinds of checks, and the planted mistakes.
 4. Let the Manager suggest a library, and the player decide.
 5. Try five fresh requests for each library on the target laptop.
+
+**What step 1 decides, written down before the first answer**
+
+`python -m benchmark libraries` makes 120 changes: 4 libraries, 5 requests, 3 tries, with the library and without it. Both ways start from a page that looks and works the same, and get the same request, checks, and number of tries. **A library stays only if all three are true:**
+
+- It gets **at least 4 more of its 15 tries right** than the same requests without it. With so few tries, a difference of two or three can be luck.
+- At least **9 of 15** are right. Step 5 wants 4 of 5, and the helper functions of step 3 can't make up for more than that.
+- **No more pages are wrong but passed** than without it.
+
+What limits this measurement:
+
+- The requests, the short pages, and the checks come from the same hand, so they can suit the libraries better than a stranger's would. That is what the fresh requests are for.
+- For each request, the agent sees one check that was written for it. In the app, the Manager has to pick a kind of check, and can pick a wrong one. So the app will do worse than these numbers.
+- For games, the two starting pages differ: one draws with Kontra already. A game that doesn't use it yet would need a rewrite first, and nobody would ask for that.
+- Two of the five requests for the database want SQL itself. Without the library, they are almost impossible, so they count for it from the start. The other three could go either way.
+
+The five fresh requests for each library are in [FRESH.md](benchmark/web/libraries/FRESH.md). They were written before the first answer, and nothing else uses them.
 
 **Done when**
 

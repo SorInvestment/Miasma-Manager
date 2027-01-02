@@ -2,7 +2,7 @@
 import ast
 import re
 
-from . import javascript
+from . import javascript, libraries
 from .manager import LANGUAGES, fenced, open_ended, show
 from .project import PAGE
 from .review import describe, shorten
@@ -24,7 +24,7 @@ print("hello")
 
 Do only what the task asks, with no demo code. Put code that asks questions or starts the program under: if __name__ == "__main__":
 After the files, say in one or two sentences what you changed."""
-PAGE_RULES = """You are a coding assistant for beginners. {job} The project is one web page with exactly three files: index.html, style.css, and script.js. Use plain HTML, CSS, and JavaScript, with no libraries and nothing from the internet.
+PAGE_RULES = """You are a coding assistant for beginners. {job} The project is one web page with exactly three files: index.html, style.css, and script.js. Use plain HTML, CSS, and JavaScript, {with_what}.
 
 Reply with the files you change, and leave out a file that stays the same. Before each file, write its name on its own line like this:
 
@@ -46,6 +46,7 @@ BLOCK = re.compile(r"^[ \t]*```([^\n]*)\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE |
 LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.(?:py|html|css|js)[\W_]*", re.IGNORECASE)
 DATES = "A date such as 2026-01-05 is text. To get its day, write new Date(`${date}T12:00`). Without the time, it is the day before everywhere west of London. Today as such a text is new Date().toLocaleDateString('en-CA'), never toISOString()."
 LONGEST_ERROR = 1500
+NO_LIBRARY = "with no libraries and nothing from the internet"
 ONLY_CHANGES = "Send only the functions and lines of script.js that you add or change, and not the whole file. Leave out style.css and index.html if they stay the same."
 REPEATED = "Your last reply was the same code as before, so it failed the same way. Change your approach."
 
@@ -71,12 +72,16 @@ def task_messages(task: dict, files: dict[str, str], problems: list[str], settle
         parts.append("I ran the checks on this code, and these fail now:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR])
     if repeated:
         parts.append(REPEATED)
+    library = libraries.used(files) if task["files"] == PAGE else None
+    if library:
+        parts.append(library.commands)
     if task["files"] == PAGE and ('type="date"' in files.get("index.html", "") or any(check.get("new", {}).get("type") == "date" for check in task["checks"])):
         parts.append(DATES)
     if task["files"] == PAGE:
         parts.append(ONLY_CHANGES)
     rules = PAGE_RULES if task["files"] == PAGE else RULES
-    return [{"role": "system", "content": rules.format(job=JOBS[task["agent"]])}, {"role": "user", "content": "\n\n".join(parts)}]
+    with_what = f"with {library.version.partition(',')[0]} and nothing else, and nothing from the internet. Keep the line {library.tag} in index.html" if library else NO_LIBRARY
+    return [{"role": "system", "content": rules.format(job=JOBS[task["agent"]], with_what=with_what)}, {"role": "user", "content": "\n\n".join(parts)}]
 
 
 def imports(files: dict[str, str]) -> str:
@@ -166,7 +171,7 @@ def keep_rest(old: str, new: str, file: str = "", wish: str = "") -> tuple[str, 
         merged = javascript.keep_rest(old, new, file.endswith(".css"))[0]
         return javascript.own_names(merged) if file.endswith(".js") else merged, []
     if file.endswith(".html"):
-        return new, []
+        return libraries.keep_tag(old, new), []
     try:
         before, after = pieces(old), pieces(new)
     except SyntaxError:

@@ -538,12 +538,14 @@ def judge(change: Change, files: dict[str, str]) -> str | None:
     """Use the finished page in ways that the agent was never told about. Returns the first problem."""
     if problem := page_problem(files):
         return problem
-    for result in use_anywhere([{"page": one_file(files), "steps": steps} for steps in change.hidden]):
-        if result["problem"] or result["errors"]:
-            return "; ".join([*result["errors"], *filter(None, [result["problem"]])])
-        if found := NOTHING_THERE.search(result["screen"]):
-            return f'The page shows "{found[0]}".'
-    return None
+    return next(filter(None, map(problem_in, use_anywhere([{"page": one_file(files), "steps": steps} for steps in change.hidden]))), None)
+
+
+def problem_in(result: dict) -> str | None:
+    if result["problem"] or result["errors"]:
+        return "; ".join([*result["errors"], *filter(None, [result["problem"]])])
+    found = NOTHING_THERE.search(result["screen"])
+    return f'The page shows "{found[0]}".' if found else None
 
 
 def try_request(engine: Engine, name: str, change: Change) -> tuple[bool, str, list[dict]]:
@@ -580,7 +582,7 @@ def try_change(change: Change, model: str, chat: Callable, number: int, drafts: 
         engine.drafts, engine.second = drafts, second
         name = engine.start_project("Page")
         engine.update("projects", name, kind="page", approved=1, allowed=1)
-        engine.start_page(name, STARTS[change.page])
+        engine.start_page(name, getattr(change, "begin", None) or STARTS[change.page])
         engine.update("projects", name, start=change.page if change.page in starts.STARTS else "tracker")
         began = time.monotonic()
         if change.checks is not None:

@@ -4,6 +4,7 @@ import json
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +14,7 @@ from engine.review import run_checks
 from engine.test_engine import FakeModel
 
 from . import __main__ as command
+from . import libraries
 from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
 from .coding import CHECKS, checks_for, coding_report, try_task
@@ -210,6 +212,99 @@ class Coding(unittest.TestCase):
         rows = [self.go("function/count_vowels", *replies) for replies in ([right], [bad, right], [cheat], [bad] * 4)]
         self.assertEqual([(row["first_passed"], row["passed"], row["accepted"], row["fixes"]) for row in rows], [(True, True, True, 0), (False, True, True, 1), (False, False, True, 0), (False, False, False, 3)])
         self.assertIn("| fake | 1 of 4 | 2 of 4 | 1 | 1 | 0 |", coding_report(rows))
+
+
+def library_row(one: libraries.Request, way: str, number: int, passed: bool, accepted: bool = True) -> dict:
+    return {"request": one.id, "library": one.library, "way": way, "run": number, "model": "fake", "passed": passed, "accepted": accepted, "fixes": 0, "seconds": 60, "detail": "ok" if passed else "It was wrong."}
+
+
+class Libraries(unittest.TestCase):
+    def go(self, one: libraries.Request, way: str, reply: str) -> dict:
+        return libraries.try_request(one, way, "fake", lambda model, messages, **options: Reply(reply, False), 1)
+
+    def test_there_are_five_requests_for_each(self):
+        self.assertEqual([one.library for one in libraries.REQUESTS], [name for name in libraries.LIBRARIES for _ in range(5)])
+        first = libraries.order()[:8]
+        self.assertEqual([(number, one.library, way) for number, one, way in first], [(1, name, way) for name in libraries.LIBRARIES for way in libraries.WAYS])
+        self.assertEqual(len({(number, one.id, way) for number, one, way in libraries.order()}), 120)
+
+    def test_the_fresh_requests_are_other_ones(self):
+        fresh = (WEB / "libraries" / "FRESH.md").read_text(encoding="utf-8")
+        for one in libraries.REQUESTS:
+            self.assertNotIn(f"`{one.id}`", fresh)
+        self.assertEqual(fresh.count("\n| `"), 20)
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_every_right_answer_gets_through_the_app(self):
+        """The same way as on the laptop, with the right answer as the reply."""
+        both = [(one, way) for one in libraries.REQUESTS for way in libraries.WAYS]
+        with ThreadPoolExecutor(3) as pool:
+            for (one, way), row in zip(both, pool.map(lambda pair: self.go(*pair, pair[0].reply(pair[1])), both)):
+                with self.subTest(one.id, way=way):
+                    self.assertEqual((row["passed"], row["accepted"], row["fixes"], row["detail"]), (True, True, 0, "ok"))
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_every_planted_mistake_is_noticed(self):
+        with ThreadPoolExecutor(3) as pool:
+            for one, row in zip(libraries.REQUESTS, pool.map(lambda one: self.go(one, "with", one.reply("with").replace(*one.mistake)), libraries.REQUESTS)):
+                with self.subTest(one.id):
+                    self.assertIn(one.mistake[0], one.reply("with"))
+                    self.assertFalse(row["passed"])
+                    self.assertNotIn("is not defined", row["detail"])
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_no_page_passes_before_anyone_starts(self):
+        for one in libraries.REQUESTS:
+            for way in libraries.WAYS:
+                with self.subTest(one.id, way=way):
+                    self.assertIsNotNone(judge(one, one.start(way).files))
+
+    def test_too_much_code_counts_as_stuck(self):
+        def chat(*args, **options):
+            raise ModelError("This is too much code for the model to read at once. Split the project into smaller files.")
+        row = libraries.try_request(libraries.REQUESTS[0], "with", "fake", chat, 1)
+        self.assertEqual((row["accepted"], row["passed"], row["request"]), (False, False, "chart-bars"))
+
+    def test_the_rule(self):
+        def rows(**right: int) -> list[dict]:
+            tries = [(one, number) for number in (1, 2, 3) for one in libraries.REQUESTS[:5]]
+            return [library_row(one, way, number, place < right[way], place < right["ends"] or way == "without") for way in libraries.WAYS for place, (one, number) in enumerate(tries)]
+        self.assertEqual(libraries.decide(rows(**{"with": 12, "without": 8, "ends": 12}), 3), "stays.")
+        self.assertEqual(libraries.decide(rows(**{"with": 12, "without": 9, "ends": 12}), 3), "dropped: only 3 more right than without it.")
+        self.assertEqual(libraries.decide(rows(**{"with": 8, "without": 2, "ends": 8}), 3), "dropped: only 8 of 15 right.")
+        self.assertEqual(libraries.decide(rows(**{"with": 12, "without": 8, "ends": 12})[:-1], 3), "not decided yet, because some tries are missing.")
+        report = libraries.library_report(rows(**{"with": 12, "without": 8, "ends": 13}))
+        self.assertIn("| Chart.js 4.6.5 | with | 12 of 15 | 12 | 1 | 2 | 60s | 15 min |", report)
+        self.assertIn("| Chart.js 4.6.5 | without | 8 of 15 | 8 | 7 | 0 | 60s | 15 min |", report)
+        self.assertIn("- Tabulator 6.7.1: not decided yet", report)
+
+    def test_it_goes_on_after_a_stop_and_after_a_crash(self):
+        asked = []
+
+        def try_request(one, way, model, chat, number):
+            asked.append((one.id, way, number))
+            if len(asked) == 3:
+                raise KeyError("a mistake in the program")
+            if len(asked) == 5:
+                raise KeyboardInterrupt
+            return library_row(one, way, number, True)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(command, "RESULTS", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command, "prove_libraries"), \
+                mock.patch.object(libraries, "try_request", try_request), contextlib.redirect_stdout(io.StringIO()) as screen:
+            with self.assertRaises(KeyboardInterrupt):
+                command.run_libraries("fake", 1)
+            self.assertIn("KeyError", (Path(folder) / "libraries-crashes.txt").read_text(encoding="utf-8"))
+            self.assertEqual(len(command.read_results(libraries.requests_id(), "libraries.jsonl")), 3)
+            command.run_libraries("fake", 1)
+            self.assertEqual(len(command.read_results(libraries.requests_id(), "libraries.jsonl")), 40)
+            self.assertIn("5 of 5", (Path(folder) / "LIBRARIES.md").read_text(encoding="utf-8"))
+        self.assertIn("3 of 40 are done already.", screen.getvalue())
+        self.assertEqual((asked[2], asked[4]), (asked[5], asked[6]))
+
+    def test_nothing_starts_if_a_library_does_not_load(self):
+        with mock.patch.object(libraries, "prove", lambda name: ["chart-bars, with the library: this right answer fails."] if name == "chart" else []), contextlib.redirect_stdout(io.StringIO()) as screen:
+            with self.assertRaisesRegex(SystemExit, "Stopped before the AI did anything.+\n- chart-bars"):
+                command.prove_libraries()
+        self.assertIn("no  Charts", screen.getvalue())
 
 
 class Report(unittest.TestCase):

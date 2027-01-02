@@ -8,6 +8,7 @@ import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_DOWN, ROUND_HALF_UP, Decimal
 
+from . import libraries
 from .kinds import MORE, keeps_payments, make_more, use_more
 from .page import use_anywhere
 from .project import Refused
@@ -457,13 +458,13 @@ def page_problem(files: dict[str, str]) -> str | None:
 
 
 def one_file(files: dict[str, str]) -> str:
-    """The whole page as one text, with its style and its script inside."""
+    """The whole page as one text, with its style, its script, and the library that it asks for inside."""
     style = "<style>\n" + files["style.css"].replace("</style", "<\\/style") + "\n</style>"
     script = f"<script>\n{inner(files['script.js'])}\n</script>"
     page = STYLE.sub(lambda _: style, files["index.html"], count=1)
     tag = SCRIPT.search(page)
     waits = re.search(r"\bdefer\b|\bmodule\b", tag[0])  # Then it runs after the whole page is there.
-    return page[:tag.start()] + (page[tag.end():] + script if waits else script + page[tag.end():])
+    return libraries.put_in(page[:tag.start()] + (page[tag.end():] + script if waits else script + page[tag.end():]))
 
 
 def inner(script: str) -> str:
