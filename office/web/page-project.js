@@ -70,9 +70,16 @@ export function usePage() {
 /** What can be checked, and what each kind needs to know. The answers can only be what the form has. */
 export function picker(title, target) {
   const names = (...types) => project().form.filter((field) => types.includes(field.type)).map(({ name }) => [name, name]);
-  const kinds = dropdown([['', 'Pick one'], ...Object.entries(state.team.kinds).filter(([kind]) => (kind !== 'total' || names('number').length) && (kind !== 'choice' || names('choice').length))]);
+  const { kinds: known, asks } = state.team.starts[project().start];
+  const kinds = dropdown([['', 'Pick one'], ...Object.entries(known).filter(([kind]) => (kind !== 'total' || names('number').length) && (kind !== 'choice' || names('choice').length))]);
   const more = el('div', '', { className: 'pick' });
   kinds.onchange = () => {
+    const asked = asks[kinds.value];
+    if (asked) {
+      const fields = Object.entries(asked).map(([name, [question, answer]]) => [name, question, Array.isArray(answer) ? dropdown(answer.map((one) => [one, one])) : typed()]);
+      const about = () => Object.fromEntries(fields.map(([name, , field]) => [name, field.value]));
+      return more.replaceChildren(...fields.map(([, question, field]) => labeled(question, field)), row(button('Use this check', () => tell('pick', { ...target, kind: kinds.value, about: about() }), 'plain')));
+    }
     const values = () => [...more.querySelectorAll('select, input')].map((field) => field.value);
     const use = button('Use this check', () => tell('pick', { ...target, kind: kinds.value, about: ABOUT[kinds.value]?.(...values()) ?? {} }), 'plain');
     more.replaceChildren(...(PARTS[kinds.value]?.(names) ?? []), ...(kinds.value ? [row(use)] : []));
@@ -86,7 +93,7 @@ const PARTS = {
     labeled('Sorted by what?', dropdown(names('number', 'date', 'time', 'text'))),
     labeled('What stands at the top?', dropdown([['high', 'The highest, the newest, or Z'], ['low', 'The lowest, the oldest, or A']])),
   ],
-  refuse: (names) => [labeled('Which field?', dropdown(names('number', 'date', 'time', 'text'))), labeled('A wrong value for it. Leave this empty if an empty field is wrong', typed())],
+  refuse: (names) => [labeled('Which field?', dropdown(names('number', 'date', 'time', 'text'))), labeled('A wrong value for it. Leave this empty if an empty field is wrong. If nothing can be added twice, type: the same again', typed())],
   field: () => [
     labeled('What is the new field called?', typed()), labeled('What goes in there?', dropdown([['text', 'Words'], ['number', 'A number'], ['date', 'A date'], ['choice', 'One of a few choices']])),
     labeled('Its choices, if it has any, such as: Cash, Card', typed()),
@@ -94,7 +101,18 @@ const PARTS = {
   choice: (names) => [labeled('Which field?', dropdown(names('choice'))), labeled('What is the new choice called?', typed())],
   words: () => [
     labeled('Which words?', typed()), labeled('The limit, if there is one', typed()),
-    labeled('When does it show them?', dropdown([['', 'Pick one'], ['empty', 'Only when the list is empty'], ['entries', 'When there are three entries'], ['total', 'When the total is above the limit'], ['entry', 'When one entry is above the limit']])),
+    labeled('When does it show them?', dropdown([['', 'Pick one'], ['empty', 'Only when the list is empty'], ['entries', 'When there are three entries'], ['total', 'When the total is above the limit'], ['entry', 'When one entry is above the limit'], ['before', 'When the date of an entry is before today'], ['today', 'When the date of an entry is today'], ['after', 'When the date of an entry is after today']])),
+  ],
+  button: (names) => [
+    labeled('What is on the button?', typed()), labeled('What does it do?', dropdown(Object.entries(state.team.does).map(([does, what]) => [does, `It ${what}`]))),
+    labeled('To sort: by what?', dropdown(names('number', 'date', 'time', 'text'))), labeled('To sort: what stands at the top?', dropdown([['high', 'The highest, the newest, or Z'], ['low', 'The lowest, the oldest, or A']])),
+    labeled('To show only some: by which field?', dropdown(names('choice'))), labeled('To show only some: which choice stays?', typed()),
+  ],
+  result: (names) => [
+    labeled('Which words stand next to it on the page?', typed()), labeled('What does it work out?', dropdown(Object.entries(state.team.works))),
+    labeled('Of which number?', dropdown(names('number'))), labeled('For the choice with the highest sum: a choice of what?', dropdown(names('choice'))),
+    labeled('Which entries count?', dropdown(Object.entries(state.team.counts))),
+    labeled('For only one choice: of which field?', dropdown(names('choice'))), labeled('For only one choice: which one?', typed()),
   ],
 };
 const ABOUT = {
@@ -103,5 +121,9 @@ const ABOUT = {
   refuse: (field, wrong) => ({ field, wrong: wrong.trim() }),
   field: (name, type, choices) => ({ new: { name: name.trim(), type, ...(type === 'choice' && { choices: choices.split(',').map((one) => one.trim()).filter(Boolean) }) } }),
   choice: (field, choice) => ({ field, choice: choice.trim() }),
+  button: (name, does, field, first, by, choice) => ({ button: name.trim(), does, ...(does === 'sort' && { field, first }), ...(does === 'only' && { field: by, choice: choice.trim() }) }),
+  result: (label, works, field, each, counts, by, choice) => ({
+    label: label.trim(), works, counts, ...(!['count', 'early', 'late', 'weekday'].includes(works) && { field }), ...(works === 'top' && { each }), ...(counts === 'choice' && { by, choice: choice.trim() }),
+  }),
   words: (words, limit, when) => ({ words: words.trim(), when, ...(['total', 'entry'].includes(when) && { limit: limit.trim() }) }),
 };

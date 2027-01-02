@@ -1,3 +1,4 @@
+import os
 import random
 import threading
 import time
@@ -10,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from . import features
-from .features import added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
+from .features import SAME, added_up, describe_feature, in_order, key, make_check, make_entries, empty_check, one_file, page_problem, read_form, run_features, three
 from .page import find_browsers, use_anywhere
 from .project import Refused
 
@@ -106,9 +107,13 @@ class Entries(unittest.TestCase):
             ("order", {"field": "Category", "first": "high"}, "list of choices. Take"), ("refuse", {"field": "Category", "wrong": ""}, "list of choices. Take"), ("words", {"words": " ", "when": "entries"}, "Write down the words"),
             ("choice", {"field": "Date", "choice": "Games"}, "no list of choices"), ("choice", {"field": "Category", "choice": "food"}, "one new choice"), ("choice", {"field": "Category", "choice": " "}, "one new choice"),
             ("field", {"new": {"name": "Date", "type": "text"}}, "a name that the form doesn't have yet"), ("field", {"new": {"name": "Paid with", "type": "choice", "choices": []}}, "a name that the form doesn't have yet"),
+            ("button", {"button": " ", "does": "undo"}, "name of the button"), ("button", {"button": "Undo", "does": "fly"}, "choose what it does"), ("button", {"button": "Sort", "does": "sort", "field": "Shop", "first": "low"}, "no field 'Shop'"),
+            ("button", {"button": "Sort", "does": "sort", "field": "Category", "first": "low"}, "list of choices. Take"), ("button", {"button": "Only", "does": "only", "field": "Category", "choice": "Games"}, "no choice 'Games'"),
         ]:
             with self.subTest(kind=kind, about=about), self.assertRaisesRegex(Refused, why):
                 make_check(kind, FORM, **about)
+        with self.assertRaisesRegex(Refused, "no date"):
+            make_check("words", FORM[:2], words="Late", when="before")
         with self.assertRaisesRegex(Refused, "no form with words or numbers"):
             make_check("keep", [{"name": "Done", "type": "tick"}])
 
@@ -120,25 +125,43 @@ class InWords(unittest.TestCase):
         new = {"name": "Note", "type": "text"}
         noted = [entry | {"Note": note} for entry, note in zip(self.ENTRIES, ("Lemon", "River", "Apple"))]
         for check, words in [
-            ({"kind": "total", "field": "Amount", "each": "Category"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The Amount total must be 847.75, and 47.25 for Food."),
-            ({"kind": "total", "field": "Amount"}, "Add 40, 800.5, and 7.25. The Amount total must be 847.75."),
+            ({"kind": "total", "field": "Amount", "each": "Category"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The Amount total must be 847.75, and 47.25 for Food. After one is deleted, it must be right again."),
+            ({"kind": "total", "field": "Amount"}, "Add 40, 800.5, and 7.25. The Amount total must be 847.75. After one is deleted, it must be right again."),
             ({"kind": "order", "field": "Date", "first": "high"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). They must stand in this order: 40, 7.25, 800.5."),
             ({"kind": "order", "field": "Amount", "first": "low"}, "Add 40, 800.5, and 7.25. They must stand in this order: 7.25, 40, 800.5."),
             ({"kind": "delete"}, "Add 40, 800.5, and 7.25, and delete 800.5. It must be gone, and the others must stay."),
             ({"kind": "refuse", "field": "Amount", "wrong": "-5"}, "Try to add an entry with the Amount -5. The page must say something and not add it."),
             ({"kind": "refuse", "field": "Amount", "wrong": ""}, "Try to add an entry without Amount. The page must say something and not add it."),
+            ({"kind": "refuse", "field": "Amount", "wrong": SAME}, "Try to add an entry with the same Amount as one in the list. The page must say something and not add it."),
             ({"kind": "keep"}, "Add 40, 800.5, and 7.25, close the page, and open it again. The list must be the same."),
             ({"kind": "field", "new": new, "entries": noted}, "Add three entries. Their Note is Lemon, River, and Apple, and the page must show that."),
             ({"kind": "empty"}, "Add 40, 800.5, and 7.25, and delete all of them. None of them may be left, and neither may their total."),
             ({"kind": "choice", "field": "Category", "choice": "Rent"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The form must offer Rent, and the list must show it."),
             ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', and no longer after the first entry."),
             ({"kind": "words", "words": "3 expenses", "when": "entries"}, "Add 40, 800.5, and 7.25. The page must show '3 expenses'."),
+            ({"kind": "words", "words": "Over", "when": "total", "limit": "500"}, "Add 40, 800.5, and 7.25. Only the last one goes above 500, so the page must show 'Over' then, not before, and not after it is deleted."),
+            ({"kind": "words", "words": "Late", "when": "before"}, "Add three entries. Only the last one has a Date before today, so the page must show 'Late' then, not before, and not after it is deleted."),
+            ({"kind": "button", "button": "Sort", "does": "sort", "field": "Amount", "first": "low"}, "Add 40, 800.5, and 7.25, and click Sort. Then they must stand in this order: 7.25, 40, 800.5."),
+            ({"kind": "button", "button": "Only Food", "does": "only", "field": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food), and click Only Food. Then the list must show only those with Category Food, also after another one is added."),
+            ({"kind": "button", "button": "Start over", "does": "clear"}, "Add 40, 800.5, and 7.25, and click Start over. Then all of them must be gone."),
+            ({"kind": "button", "button": "Copy", "does": "copy"}, "Add 40, 800.5, and 7.25, and click Copy. Then 40 must be in the list once more."),
+            ({"kind": "button", "button": "Undo", "does": "undo"}, "Add 40, 800.5, and 7.25, delete 800.5, and click Undo. Then it must be back."),
+            ({"kind": "button", "button": "Dark", "does": "change"}, "Add 40, 800.5, and 7.25, and click Dark. Then something on the page must change."),
+            ({"kind": "result", "label": "Biggest", "works": "high", "field": "Amount", "counts": "all"}, "Add 40, 800.5, and 7.25. Next to 'Biggest', the page must show the highest Amount: 800.5. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). Next to 'Most', the page must show the Category with the highest sum of Amount: Rent. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "", "works": "average", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The page must show the average of Amount of those with Category Food: 23.63. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "", "works": "weekday", "counts": "all"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). In the list, each of them must show the day of the week of its date: Monday, Friday, and Saturday."),
+            ({"kind": "result", "label": "First", "works": "early", "counts": "month"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). Next to 'First', the page must show the one with the earliest date of those from this month: 800.5. It must be right again after one is deleted."),
             ({"kind": "own", "saved": {}, "now": 0, "steps": [{"do": "type", "into": "Amount", "text": "5"}, {"do": "click", "on": "Delete", "near": "40 Food"}, {"do": "reload"}], "words": "$5.00", "shown": False},
              "Enter 5 as Amount, click Delete at 40 Food, and open the page again. Then the page must not show '$5.00'."),
             ({"kind": "own", "saved": {"entries": "[]"}, "now": 0, "steps": [], "words": "Hi", "shown": True}, "With what was saved then, open the page. Then the page must show 'Hi'."),
         ]:
             with self.subTest(words):
                 self.assertEqual(describe_feature({"form": FORM, "entries": self.ENTRIES} | check), words)
+
+    def test_dates_stand_right_next_to_today(self) -> None:
+        for when, days in {"before": ["2026-01-15", "2026-01-14"], "today": ["2026-01-16", "2026-01-15"], "after": ["2026-01-15", "2026-01-16"]}.items():
+            self.assertEqual([entry["Date"] for entry in make_check("words", FORM, words="Look", when=when)["entries"]][1:], days)
 
     def test_the_right_results_are_worked_out_from_the_entries(self) -> None:
         for seed in range(20):
@@ -186,7 +209,7 @@ class RealPages(unittest.TestCase):
             "refuse": without("!(amount > 0)", "!amount"),
         }.items():
             with self.subTest(kind):
-                self.assertEqual(list(self.caught(files)), [kind])
+                self.assertEqual(list(self.caught(files)), ["total", "delete"] if kind == "delete" else [kind])
 
     def test_a_page_that_is_built_in_another_way_passes_too(self) -> None:
         form = read_form(SHOP)
@@ -196,8 +219,8 @@ class RealPages(unittest.TestCase):
         ])
         self.assertEqual(self.caught(SHOP, checks), {})
         # Without this, the page would delete every entry that costs less. The checks never only delete the cheapest or the most expensive one.
-        self.assertEqual(list(self.caught(without("i.id !== id", "i.price > items.find((one) => one.id === id).price", SHOP), checks)), ["delete"])
-        self.assertEqual(list(self.caught(without("i.id !== id", "i.price < items.find((one) => one.id === id).price", SHOP), checks)), ["delete"])
+        self.assertEqual(list(self.caught(without("i.id !== id", "i.price > items.find((one) => one.id === id).price", SHOP), checks))[-1], "delete")
+        self.assertEqual(list(self.caught(without("i.id !== id", "i.price < items.find((one) => one.id === id).price", SHOP), checks))[-1], "delete")
 
     def test_a_page_that_only_shows_the_expected_words_fails(self) -> None:
         checks = checks_for(FORM)
@@ -216,8 +239,8 @@ class RealPages(unittest.TestCase):
     def test_an_endless_loop_is_stopped_and_the_next_check_still_runs(self) -> None:
         began = time.monotonic()
         caught = self.caught(without("entries.splice(entries.indexOf(entry), 1);", "for (;;) entries.slice();"))
-        self.assertLess(time.monotonic() - began, 15)  # Two starts of the browser and every check, of which one takes 8 seconds.
-        self.assertEqual(list(caught), ["delete"])
+        self.assertLess(time.monotonic() - began, 30)  # Three starts of the browser and every check, of which two take 8 seconds.
+        self.assertEqual(list(caught), ["total", "delete"])
         self.assertIn("still busy when its time was up", caught["delete"])
 
     def test_a_page_that_always_gets_stuck_is_not_tried_five_times(self) -> None:
@@ -291,6 +314,119 @@ class RealPages(unittest.TestCase):
         self.assertIn("still shows", self.caught(always, [empty])["words"])
         both = without("function show() {", "function show() {\n  say(entries.length ? `${entries.length} expenses` : 'Nothing here yet');")
         self.assertEqual(self.caught(both, [empty, full]), {})
+
+    BUTTON = "find('list').before(Object.assign(document.createElement('button'), { textContent: %r, onclick: () => { %s } }));\n"
+
+    def button(self, name: str, code: str, does: str, **about: str) -> str | None:
+        """What the check for a button says about a tracker that has one with this code."""
+        files = without("  save();\n}\n\nfunction makeRow", "  last = entry;\n  save();\n}\n\nfunction makeRow")
+        files |= {"script.js": "let last;\n" + files["script.js"] + self.BUTTON % (name, code)}
+        return self.caught(files, checks_for(FORM, [("button", {"button": name, "does": does, **about})])).get("button")
+
+    def test_a_button_has_to_do_what_it_is_for(self) -> None:
+        sort, only = {"field": "Amount", "first": "low"}, {"field": "Category", "choice": "Food"}
+        for name, does, about, right, wrong, why in [
+            ("Sort", "sort", sort, "find('list').replaceChildren(...[...entries].sort((a, b) => a.amount - b.amount).map(makeRow));", "entries.sort((a, b) => a.amount - b.amount); show();", "The order is"),
+            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.map(makeRow));", "It still shows"),
+            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow));", "also when something is added then"),
+            ("Start over", "clear", {}, "entries.length = 0; save();", "entries.length = 0; show();", "but the page still shows"),  # It never saves that.
+            ("Undo", "undo", {}, "entries.push(last); save();", "say('It is back.');", "the entry that was deleted"),
+            ("Dark", "change", {}, "document.body.style.background = 'black';", "document.title = 'Dark';", 'Nothing on the page changes after a click on "Dark".'),
+        ]:
+            with self.subTest(name):
+                self.assertIsNone(self.button(name, right, does, **about))
+                self.assertIn(why, self.button(name, wrong, does, **about))
+                self.assertIn(f'There is no button "{name}"', self.caught(FILES, checks_for(FORM, [("button", {"button": name, "does": does, **about})]))["button"])
+
+    def test_what_a_page_works_out(self) -> None:
+        def page(line: str, before: str = "") -> dict:
+            return without("  showTotals();\n}", f"  showTotals();\n  {before}find('totals').append(makeLine({line}));\n}}")
+
+        month = "entries.filter((entry) => entry.date.startsWith(new Date().toLocaleDateString('en-CA').slice(0, 7)))"
+        top = "const sums = {}; for (const { category, amount } of entries) sums[category] = (sums[category] ?? 0) + amount; const [most] = Object.entries(sums).sort((a, b) => b[1] - a[1]); "
+        rent = "if (!entries.length) return; const rent = total(entries.filter((entry) => entry.category === 'Rent')); "
+        for about, right, wrong in [
+            ({"label": "expenses", "works": "count", "counts": "all"}, page("`${entries.length} expense${entries.length === 1 ? '' : 's'}`"), page("'3 expenses'")),
+            ({"label": "This month", "works": "sum", "field": "Amount", "counts": "month"}, page(f"`This month: ${{money(total({month}))}}`"), page("`This month: ${money(total(entries))}`")),
+            ({"label": "Food only", "works": "sum", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"}, page("`Food only ${money(total(entries.filter((entry) => entry.category === 'Food')))}`"), page("`Food only ${money(0)}`")),
+            ({"label": "Average", "works": "average", "field": "Amount", "counts": "all"}, page("`Average: ${entries.length ? Math.round(total(entries) / entries.length) : 0}`"), page("`Average: ${money(total(entries) / 3)}`")),
+            ({"label": "Biggest", "works": "high", "field": "Amount", "counts": "all"}, page("`Biggest: ${money(Math.max(0, ...entries.map((entry) => entry.amount)))}`"), page("`Biggest: ${money(entries[0]?.amount ?? 0)}`")),
+            ({"label": "Latest", "works": "late", "counts": "all"}, page("`Latest: ${[...entries].sort((a, b) => b.date.localeCompare(a.date))[0]?.amount ?? 'none'}`"), page("`Latest: ${entries.at(-1)?.amount ?? 'none'}`")),
+            ({"label": "of it is rent", "works": "part", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Rent"}, page("`${Math.round(100 * rent / total(entries))}% of it is rent`", rent), page("`${Math.round(rent)}% of it is rent`", rent)),
+            ({"label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"}, page("`Most: ${most?.[0] ?? 'none'}`", top), page("`Most: ${[...entries].sort((a, b) => b.amount - a.amount)[0]?.category ?? 'none'}`")),
+        ]:
+            with self.subTest(about["label"]):
+                check = make_check("result", FORM, **about)
+                self.assertEqual(self.caught(right, [check, empty_check(FORM)]), {})
+                self.assertIn(about["label"].removesuffix("s"), self.caught(wrong, [check])["result"])
+
+    def test_the_right_day_everywhere(self) -> None:
+        """On the target laptop, a page showed Sunday for a Monday and was marked as done. On a computer that runs on London time, it is right."""
+        def shows(day: str) -> dict:
+            return without("  row.append(button);", f"  row.append(button, {day}.toLocaleDateString('en-US', {{ weekday: 'long' }}));")
+
+        def spent(today: str) -> dict:
+            return without("  showTotals();\n}", f"  showTotals();\n  find('totals').append(makeLine(`Today: ${{money(total(entries.filter((entry) => entry.date === {today})))}}`));\n}}")
+
+        weekday = make_check("result", FORM, label="", works="weekday", counts="all")
+        today = make_check("result", FORM, label="Today", works="sum", field="Amount", counts="today")
+        self.assertIn("the day of the week of its date", self.caught(FILES, [weekday])["result"])
+        for zone in ("America/New_York", "Asia/Tokyo", "UTC") if os.name != "nt" else (None,):  # Windows always has its own.
+            with self.subTest(zone), mock.patch.dict(os.environ, {"TZ": zone} if zone else {}):
+                self.assertEqual(self.caught(shows("new Date(`${entry.date}T12:00`)"), [weekday]), {})
+                self.assertEqual(self.caught(spent("new Date().toLocaleDateString('en-CA')"), [today]), {})
+                if zone == "America/New_York" or not zone and time.timezone > 0:  # Behind London.
+                    self.assertIn("the day of the week of its date", self.caught(shows("new Date(entry.date)"), [weekday])["result"])
+                if zone in ("America/New_York", "Asia/Tokyo") or not zone and time.timezone:
+                    self.assertIn("Today", self.caught(spent("new Date().toISOString().slice(0, 10)"), [today])["result"])
+
+    def test_the_same_again_is_refused(self) -> None:
+        check = make_check("refuse", FORM, field="Amount", wrong=SAME)
+        self.assertEqual(self.caught(without("  say('');", "  if (entries.some((entry) => entry.amount === amount)) return say('That one is there already.');\n  say('');"), [check]), {})
+        self.assertIn("refuse", self.caught(FILES, [check]))
+
+    def test_a_result_that_outlives_its_entries(self) -> None:
+        stays = without("  showTotals();\n}", "  showTotals();\n  if (entries.length) say(`Most: ${entries[0].category}`);\n}")
+        self.assertRegex(self.caught(stays, [empty_check(FORM)])["empty"], 'still shows "Most: Food"')
+
+    def test_a_copy_is_in_the_list_once_more(self) -> None:
+        row = "  row.append(button);"
+        copy = without(row, row + "\n  row.append(Object.assign(document.createElement('button'), { textContent: 'Copy', onclick: () => { entries.push({ ...entry }); save(); } }));")
+        [check] = checks_for(FORM, [("button", {"button": "Copy", "does": "copy"})])
+        self.assertEqual(self.caught(copy, [check]), {})
+        self.assertIn("once more", self.caught(without("entries.push({ ...entry }); save();", "say('Copied');", copy), [check])["button"])
+        self.assertIn("once more", self.caught(without("entries.push({ ...entry }); save();", "entries.push({ ...entry }); show();", copy), [check])["button"])
+
+    def test_a_warning_has_to_go_away_again(self) -> None:
+        # Two real answers put a warning into the message under the form and never took it away again.
+        show = "function show() {"
+        for check, found in (({"words": "Careful", "when": "entry", "limit": "200"}, "entries.some((entry) => entry.amount > 200)"), ({"words": "Busy", "when": "entries"}, "entries.length > 2")):
+            words, [check] = check["words"], checks_for(FORM, [("words", check)])
+            stays = without(show, f"{show}\n  if ({found}) say('{words}');")
+            self.assertIn(f'still shows "{words}"', self.caught(stays, [check])["words"])
+            self.assertEqual(self.caught(without(show, f"{show}\n  say({found} ? '{words}' : '');"), [check]), {})
+        # This one is only a message, so it may be gone when the page is opened again.
+        added = without("  save();\n}\n\nfunction remove", "  save();\n  say('Added');\n}\n\nfunction remove")
+        self.assertEqual(self.caught(added, checks_for(FORM, [("words", {"words": "Added", "when": "entries"})])), {})
+
+    def test_a_total_has_to_be_right_after_deleting(self) -> None:
+        stays = without("function remove(entry) {\n  entries.splice(entries.indexOf(entry), 1);\n  save();", "function remove(entry) {\n  entries.splice(entries.indexOf(entry), 1);\n  localStorage.setItem('entries', JSON.stringify(entries));\n  showList();")
+        self.assertIn("total after one entry was deleted", self.caught(stays, checks_for(FORM, TRACKER[:1]))["total"])
+        never = without("  button.textContent = 'Delete';\n  button.onclick = () => remove(entry);\n  row.append(button);", "", FILES)
+        self.assertEqual(self.caught(never, checks_for(FORM, TRACKER[:1])), {})  # A page doesn't have to offer that.
+
+    def test_words_that_depend_on_today(self) -> None:
+        [late] = checks_for(FORM, [("words", {"words": "Late", "when": "before"})])
+        row = "${money(entry.amount)}`"
+        self.assertEqual(self.caught(without(row, "${money(entry.amount)}${entry.date < new Date().toLocaleDateString('en-CA') ? ' Late' : ''}`"), [late]), {})
+        # A real answer. At any time of the day, today has already begun.
+        self.assertIn('still shows "Late"', self.caught(without(row, "${money(entry.amount)}${new Date(entry.date) < new Date() ? ' Late' : ''}`"), [late])["words"])
+
+    def test_a_page_can_refuse_days_that_are_over(self) -> None:
+        refuses = without("  if (!date) return say('Choose a date.');", "  if (!date) return say('Choose a date.');\n  if (date < new Date().toLocaleDateString('en-CA')) return say('This day is over.');")
+        checks = checks_for(FORM, [("refuse", {"field": "Date", "wrong": "2020-01-01"}), *TRACKER])
+        self.assertEqual(self.caught(refuses, checks), {})
+        self.assertEqual(list(self.caught(FILES, checks)), ["refuse"])
 
     def test_what_someone_did_on_the_page_becomes_a_check(self) -> None:
         def enter(amount: str, date: str) -> list[dict]:

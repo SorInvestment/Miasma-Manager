@@ -136,9 +136,12 @@ def build_page_report(rows: list[dict], name: str) -> str:
     ways = defaultdict(list)
     for row in rows:
         ways[row["model"], row["way"]].append(row)
+    about = "Ten changes to two small pages, made by the app's own engine."
+    if name == "starts":
+        about = "Five typical requests for each of three pages. The Manager makes the steps and picks the checks, as in the app."
     lines = [
         "", f"## Web pages, the {name} set", "",
-        "Ten changes to two small pages, made by the app's own engine. A change only counts as right if it also passes checks that the agent never sees.", "",
+        f"{about} A change only counts as right if it also passes checks that the agent never sees.", "",
         "| Model | Way | Right | Right at once | Wrongly marked done | Got stuck | Median time | Most memory |", "|---|---|---|---|---|---|---|---|",
     ]
     for (model, way), found in ways.items():
@@ -146,7 +149,7 @@ def build_page_report(rows: list[dict], name: str) -> str:
         memory = f"{most:.1f} GB" if (most := max(row.get("memory_gb", 0) for row in found)) else "not measured"
         wrong, stuck = sum(row["accepted"] and not row["passed"] for row in found), sum(not row["accepted"] for row in found)
         lines.append(f"| {model} | {way} | {len(right)} of {len(found)} | {sum(not row['fixes'] for row in right)} | {wrong} | {stuck} | {median(row['seconds'] for row in found):.0f}s | {memory} |")
-    if name != NEWEST:
+    if name not in (NEWEST, "starts"):
         lines += ["", f"The engine was improved by looking at these answers, so its later scores here are too good. The {NEWEST} set is the fair one."]
     lines += ["", "| Change | " + " | ".join(f"{model}, {way}" for model, way in ways) + " |", "|---" * (len(ways) + 1) + "|"]
     for change in sorted(SETS[name], key=lambda change: list(PLACES).index(change.places)):

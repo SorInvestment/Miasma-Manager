@@ -46,16 +46,56 @@ Reliable is 80% or higher, Shaky is 50 to 79%, and Not recommended is below 50%.
 | Build a small script | 90%, Reliable | 65%, Shaky | 55%, Shaky |
 | Edit across two files | 75%, Shaky | 60%, Shaky | 50%, Shaky |
 | Turn an idea into a plan | 100%, Reliable | 100%, Reliable | 100%, Reliable |
-| Change a web page | 67%, Shaky | Not measured yet | Not measured yet |
+| Change a web page | 47%, Not recommended | Not measured yet | Not measured yet |
 
-The last row is measured differently: 10 changes to two small pages, 3 tries each, with the app's own engine, up to 3 answers, and up to 3 fixes. The rating comes from the development computer, because the laptop did only one try of each:
+The last row is measured differently: 10 changes to two small pages, 3 tries each, with the app's own engine, up to 3 answers, and up to 3 fixes. The rating comes from the development computer, because the laptop did only one try of each. It was 67%, Shaky, until January 2027, when a mistake in the scoring was found:
 
 | Computer | Tries | Right | Wrong, but marked as done | Stuck |
 |---|---|---|---|---|
-| Development computer | 30 | 20 | 5 | 5 |
+| Development computer, as first scored | 30 | 20 | 5 | 5 |
+| Development computer, as in New York | 30 | **14** | **11** | 5 |
 | Laptop | 10 | 5 | 5 | 0 |
 
+**Why the score changed:** that computer runs on London time. In JavaScript, `new Date('2026-01-05')` is midnight in London, so in America it is still the day before. Six pages moved a task by a day or refused a date wrongly because of that, and counted as right. The benchmark now judges every page as in New York, late in the evening, where such a mistake shows. All saved pages were judged again. The set that decided about best of 3 stays the same.
+
 On the laptop, half of the changes were wrong although the app said they were done. So look at every change to a page yourself before you keep it. [SPEC.md](../SPEC.md) has the details under build 2.
+
+## Starting points and a fifth set, January 2027
+
+`qwen3.5:4b` on the laptop, one run, at commit 60a36dd. For the three starting points, the Manager made the steps and picked the checks itself, as in the app. The goal is at least 4 of 5 for each, and **none reached it**.
+
+| Starting point | Right, as first scored | Right, with the corrected check | Wrong, but marked as done | Stuck |
+|---|---|---|---|---|
+| Bank file | 1 of 5 | 1 of 5 | 0 | 4 |
+| Website | 3 of 5 | 4 of 5 | 1, then 0 | 1 |
+| Game | 2 of 5 | 2 of 5 | 2 | 1 |
+| Together | **6 of 15** | **7 of 15** | 3, then 2 | 6 |
+
+**Why there are two scores:** the hidden check for a price list refused a page that says "Haircut at $30, Beard at $15, Coloring at $80." in one sentence. That page is right, so the check was corrected, and the saved pages were judged again. Swapped prices are still refused.
+
+Most of what failed began with the check that the Manager picked, and not with the code. [SPEC.md](../SPEC.md) says under build 3 what changed because of that. These 15 requests led to those changes, so they are no fair test anymore. 15 fresh ones were written down before, as the set `starts2`.
+
+**The second round:** `starts2` on the laptop, one run, at commit e10024b. The median was 189 seconds for each request, with at most 5.2 GB of memory. Again, **none reached 4 of 5**.
+
+| Starting point | Right | Wrong, but marked as done | Stuck |
+|---|---|---|---|
+| Bank file | 1 of 5 | 0 | 4 |
+| Website | 3 of 5 | 2 | 0 |
+| Game | 0 of 5 | 4 | 1 |
+| Together | **4 of 15** | **6** | 5 |
+
+So what changed after the first round didn't help on fresh requests. In 10 of the 11 misses, the check that the Manager picked didn't test what was asked for. For one game, it looked for a drawn part called "player name", while the two names were missing when the game opened. There is no third round: the app now promises less, and shows these numbers before a project starts.
+
+Both rounds together, with the corrected check: bank file 2 of 10, website 7 of 10, and game 2 of 10.
+
+The fifth set has ten changes to the expense tracker and the to-do list, with checks written by hand:
+
+| Set | Tries | Right | Wrong, but marked as done | Stuck | Median time | Peak memory |
+|---|---|---|---|---|---|---|
+| Third, with build 2 | 10 | 5 | 5 | 0 | 88 s | 5.5 GB |
+| Fifth, with build 3 | 10 | 6 | 2 | 2 | 60 s | 5.4 GB |
+
+Fewer wrong pages were marked as done, but the sets are different and each ran once, so this can't show that the new checks are the reason.
 
 ## Where they fail
 

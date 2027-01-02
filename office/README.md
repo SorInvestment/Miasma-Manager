@@ -1,6 +1,6 @@
 # Office preview
 
-An early version of the 3D office from the [spec](../SPEC.md). An AI team that runs on your own computer builds small Python programs, or an expense tracker with its own page, with you, and three quests teach you to check code yourself.
+An early version of the 3D office from the [spec](../SPEC.md). An AI team that runs on your own computer builds small Python programs, trackers, websites, and simple games with you, and three quests teach you to check code yourself.
 
 It also holds the phase 1 speed test: can one computer draw the office while an AI model is writing?
 
@@ -22,9 +22,9 @@ ollama pull qwen3.5:4b
 
 ## Build something with your AI team
 
-Tell the Manager your idea, or open **Build** on the office computer. Small programs that ask questions and show answers in a terminal window work best, and so does an expense tracker that runs as a page. Other websites, games with graphics, and programs with their own windows are not possible yet.
+Tell the Manager your idea, or open **Build** on the office computer. Small programs that ask questions and show answers in a terminal window work best. Pages grow out of one of four starting points: a tracker, a page for your bank file, a small website, and a game with two paddles. Changes to them often fail, and the office tells you how often before you start. Bigger ones, and programs with their own windows, are not possible yet.
 
-1. **Read the plan.** Approve it, or say what to change. It also says whether the project runs in the terminal or as a page, and you can switch.
+1. **Read the plan.** Approve it, or say what to change. It also says what the project starts from: a program in the terminal, or a page that works already. You can switch.
 2. **Read the steps.** Each one shows the checks, or a sample of the screen, that decide whether it is done. The AI worked them out and can be wrong, so look for mistakes. You can correct them yourself, ask the Manager to change a step, or leave a step out. For a page, you pick the kind of check from a list.
 3. **Allow the project to run code.** You are asked once for each project. A Python program runs with your own permissions, not in a sandbox, and is stopped if it takes too long. A page is locked in: it can't reach your files, the internet, or the office.
 4. **Read along, or walk away.** One agent works at a time, and you can stop it. The work goes on if you close the page, as long as the terminal window stays open.

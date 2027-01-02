@@ -8,17 +8,20 @@ from pathlib import Path
 
 from engine import ollama
 from engine.core import PAGE_PERMISSION, PERMISSION, Engine
-from engine.features import KINDS
+from engine.features import COUNTS, DOES, WORKS
 from engine.manager import SCREEN, open_ended, plan_problems
-from engine.pages import ALREADY
 from engine.project import Refused
 from engine.review import describe, shorten
 from engine.runner import NOTHING_LEFT
+from engine.starts import STARTS, TERMINAL
 
 ANYTIME = ("look", "agent", "stop", "save_page")
 IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out", "switch", "pick", "open_page", "show_wrong", "export")
 CHOICES = ("accept", "reject", "again", "replace", "skip", "smaller")
 OPEN = ("waiting", "needs you", "stopped")
+START_LIST = {
+    name: {"title": start.title, "already": start.already, "careful": start.careful, "kinds": start.kinds, "asks": {kind: {part: list(ask) for part, ask in more.asks.items()} for kind, more in start.more.items()}} for name, start in STARTS.items()
+} | {TERMINAL: {"title": "a program in a terminal window", "already": [], "careful": "", "kinds": {}, "asks": {}}}
 
 
 class Stopped(Exception):
@@ -111,10 +114,10 @@ class Team:
     def plan(self, project: str, text: str) -> None:
         self.start(self.engine.brainstorm, project, self.typed(text))
 
-    def switch(self, project: str) -> None:
-        """Let it run in the other place: in the terminal, or as a page."""
+    def switch(self, project: str, start: str) -> None:
+        """Let it start from another page, or run in the terminal."""
         ollama.check_ready(self.engine.model)
-        self.start(self.engine.switch, project)
+        self.start(self.engine.switch, project, start)
 
     def approve(self, project: str) -> None:
         self.engine.approve_plan(project)
@@ -223,7 +226,7 @@ class Team:
     def status(self) -> dict:
         job = self.job
         return {
-            "model": self.engine.model, "trouble": self.trouble, "kinds": KINDS, "already": ALREADY,
+            "model": self.engine.model, "trouble": self.trouble, "starts": START_LIST, "does": DOES, "works": WORKS, "counts": COUNTS,
             "busy": {"text": job["text"], "seconds": int(time.monotonic() - job["since"]), "stopping": job["stopping"]} if job else None,
             "projects": [{**{key: project[key] for key in ("name", "title", "done")}, "folder": str(self.engine.code(project["name"]).root)} for project in self.engine.projects()],
             "open": self.details(self.opened, bool(job and job["planning"])) if self.opened else None,
@@ -235,7 +238,7 @@ class Team:
         asks = (plan and not project["approved"]) or draft or any(task["draft"] for task in tasks)
         return {
             **{key: project[key] for key in ("name", "title", "plan")}, "allowed": bool(project["allowed"]), "approved": bool(project["approved"]),
-            "page": page, "permission": PAGE_PERMISSION if page else PERMISSION, "form": known_form(tasks, draft) if page else [],
+            "page": page, "start": self.engine.start(name), "permission": PAGE_PERMISSION if page else PERMISSION, "form": known_form(tasks, draft) if page else [],
             "problems": plan_problems(plan) if plan else [],
             "draft": {"problems": draft["problems"], "steps": [readable(step, plan) for step in draft["steps"]]} if draft else None,
             "tasks": [

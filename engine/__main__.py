@@ -9,11 +9,12 @@ from pathlib import Path
 from . import ollama
 from .agent import NAMES
 from .core import PAGE_PERMISSION, PERMISSION, Engine, claim
-from .features import KINDS
+from .features import COUNTS, DOES, NO_NUMBER, SAME, WORKS
+from .kinds import LINES, MORE
 from .manager import open_ended
-from .pages import ALREADY
 from .project import Refused
 from .review import describe, shorten
+from .starts import STARTS, TERMINAL
 
 FOLDER = Path(__file__).parent.parent / "my_office"
 OPEN = ("waiting", "needs you", "stopped")
@@ -109,12 +110,14 @@ def plan(engine: Engine, name: str) -> None:
     while True:
         if written:
             print(f"\n{written}\n")
-            page = engine.project(name)["kind"] == "page"
-            if page:
-                print("It runs as a page in your browser. It starts from one that already works:\n" + "\n".join(f"  - {line}" for line in ALREADY))
+            now = engine.start(name)
+            if now in STARTS:
+                print(f"It runs as a page in your browser. It starts from {STARTS[now].title}, which works already:\n" + "\n".join(f"  - {line}" for line in STARTS[now].already))
+                print(f"Before you start: {STARTS[now].careful}")
             else:
                 print("It runs in a terminal window, in Python.")
-            print(f"Type switch to {'let it run in the terminal' if page else 'make it a page'} instead.\n")
+            others = [f"  switch {other}: {STARTS[other].title if other in STARTS else 'a program in a terminal window'}" for other in (*STARTS, TERMINAL) if other != now]
+            print("To start from something else, type one of these:\n" + "\n".join(others) + "\n")
         message = input("Type yes to approve this plan, or say what to change: " if written else "What should it do? ").strip()
         if written and message.lower() == "yes":
             try:
@@ -122,23 +125,30 @@ def plan(engine: Engine, name: str) -> None:
                 return
             except Refused as error:
                 print(f"\n{error}")
-        elif written and message.lower() == "switch":
-            written = engine.switch(name)
+        elif written and re.fullmatch(rf"switch ({'|'.join((*STARTS, TERMINAL))})", message.lower()):
+            written, _ = engine.switch(name, message.lower().split()[1])
         elif message:
             written, _ = engine.brainstorm(name, message)
 
 
-def pick_kind() -> tuple[str, dict]:
+def pick_kind(kinds: dict[str, str]) -> tuple[str, dict]:
     """A check for a page that the player picks. The engine says so if an answer doesn't fit the page."""
-    for number, text in enumerate(KINDS.values(), start=1):
+    for number, text in enumerate(kinds.values(), start=1):
         print(f"  {number}. {text}")
-    while not (answer := input("Type the number of what to check: ").strip()).isdigit() or not 1 <= int(answer) <= len(KINDS):
+    while not (answer := input("Type the number of what to check: ").strip()).isdigit() or not 1 <= int(answer) <= len(kinds):
         pass
-    kind = list(KINDS)[int(answer) - 1]
+    kind = list(kinds)[int(answer) - 1]
 
     def ask(question: str) -> str:
         return input(f"{question} ").strip()
 
+    if kind in MORE:
+        about = {}
+        for name, (question, answer) in MORE[kind].asks.items():
+            if isinstance(answer, list):
+                question += f" Type one of these: {', '.join(answer)}."
+            about[name] = ask(question if question.endswith(("?", ".")) or answer == LINES else f"{question}:")
+        return kind, about
     if kind == "total":
         about = {"field": ask("Which number, such as Amount?")}
         each = ask("Also separately for each of something, such as Category? Press Enter for no.")
@@ -146,15 +156,30 @@ def pick_kind() -> tuple[str, dict]:
     if kind == "order":
         return kind, {"field": ask("Sorted by what, such as Date?"), "first": "low" if ask("Type low if the lowest or oldest stands at the top, or press Enter for the highest or newest.").lower() == "low" else "high"}
     if kind == "refuse":
-        return kind, {"field": ask("Which field, such as Amount?"), "wrong": ask("Type a wrong value for it, or press Enter if an empty field is wrong.")}
+        return kind, {"field": ask("Which field, such as Amount?"), "wrong": ask(f"Type a wrong value for it, or press Enter if an empty field is wrong. If nothing can be added twice, type: {SAME}")}
     if kind == "field":
         new = {"name": ask("What is the new field called?"), "type": ask("What goes in there? Type text, number, date, or choice.").lower()}
         return kind, {"new": new | ({"choices": [one.strip() for one in ask("Its choices, such as Cash, Card:").split(",") if one.strip()]} if new["type"] == "choice" else {})}
     if kind == "choice":
         return kind, {"field": ask("Which field, such as Category?"), "choice": ask("What is the new choice called?")}
     if kind == "words":
-        about = {"words": ask("Which words?"), "when": ask("When does it show them? Type empty (an empty list), entries (three entries), total (the total is above a limit), or entry (one entry is above a limit).").lower()}
+        about = {"words": ask("Which words?"), "when": ask("When does it show them? Type empty (an empty list), entries (three entries), total (the total is above a limit), entry (one entry is above a limit), or before, today, or after (the date of an entry, seen from today).").lower()}
         return kind, about | ({"limit": ask("What is the limit?")} if about["when"] in ("total", "entry") else {})
+    if kind == "button":
+        about = {"button": ask("What is on the button?"), "does": ask(f"What does it do? Type {', '.join(f'{name} ({what})' for name, what in DOES.items())}.").lower()}
+        if about["does"] == "sort":
+            about |= {"field": ask("Sorted by what, such as Date?"), "first": "low" if ask("Type low if the lowest or oldest stands at the top, or press Enter for the highest or newest.").lower() == "low" else "high"}
+        if about["does"] == "only":
+            about |= {"field": ask("By which field, such as Category?"), "choice": ask("Which choice stays in the list, such as Food?")}
+        return kind, about
+    if kind == "result":
+        about = {"label": ask("Which words stand next to it on the page?"), "works": ask(f"What does it work out? Type {', '.join(f'{name} ({what})' for name, what in WORKS.items())}.").lower()}
+        if about["works"] not in NO_NUMBER:
+            about["field"] = ask("Of which number, such as Amount?")
+        if about["works"] == "top":
+            about["each"] = ask("Which field has the choices, such as Category?")
+        about["counts"] = ask(f"Which entries count? Type {', '.join(f'{name} ({what})' for name, what in COUNTS.items())}.").lower()
+        return kind, about | ({"by": ask("By which field, such as Category?"), "choice": ask("Which choice, such as Food?")} if about["counts"] == "choice" else {})
     return kind, {}
 
 
@@ -179,7 +204,7 @@ def steps(engine: Engine, name: str, request: str = "") -> None:
         other = re.fullmatch(r"check (\d+)", answer.lower()) if page else None
         if other and 1 <= int(other[1]) <= len(drafted):
             try:
-                drafted, problems = engine.pick_check(name, int(other[1]), *pick_kind())
+                drafted, problems = engine.pick_check(name, int(other[1]), *pick_kind(STARTS[engine.start(name)].kinds))
             except Refused as error:
                 print(f"\n{error}")
         elif drop and 1 <= int(drop[1]) <= len(drafted) > 1:

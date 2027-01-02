@@ -1,6 +1,6 @@
 # Homegrown
 
-A 3D office where a small team of AI agents helps you build real Python programs. It is made for beginners, and the AI runs on your own computer: no account, no fees, and your code never leaves your machine.
+A 3D office where a small team of AI agents helps you build real programs, websites, and simple games. It is made for beginners, and the AI runs on your own computer: no account, no fees, and your code never leaves your machine.
 
 ![A sunny 3D office, seen from behind the player, who walks past a large globe toward the team's desks. Labels show that the Builder, the Fixer, and the Manager are idle and the Upgrader needs you. A board on the wall lists the steps of a unit converter.](docs/office.jpg)
 
@@ -61,10 +61,10 @@ The [office guide](office/README.md) explains the controls and how to build some
 |---|---|
 | [`office/`](office/README.md) | The 3D office, the office computer, and the quests. Made with [Three.js](https://threejs.org) and Python's standard library. The room's light is worked out ahead of time, to keep it fast on laptops without a graphics card |
 | [`engine/`](engine/README.md) | Runs the agents: plans, steps, checks, reports, and undo. It keeps its records in SQLite and every accepted change in Git |
-| [`benchmark/`](benchmark/README.md) | 20 beginner tasks and 30 changes to web pages that measure how well local models do |
+| [`benchmark/`](benchmark/README.md) | 20 beginner tasks and 65 changes to web pages that measure how well local models do |
 | [`SPEC.md`](SPEC.md) | What version 1 has to do, and what we learned while building it |
 
-336 Python tests and 35 JavaScript tests cover all of it, and they need no AI.
+378 Python tests and 35 JavaScript tests cover all of it, and they need no AI.
 
 ## Where it stands
 
@@ -72,7 +72,8 @@ This is an early preview.
 
 - **No real beginner has tried it yet.** So we can't say yet how well one gets along with it.
 - **Python programs are not in a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long. Pages are locked in.
-- **It builds small programs for the terminal, and expense trackers with their own page.** Other websites, games with graphics, and programs with their own windows are not possible yet. They are [planned next](SPEC.md#14-the-next-four-builds).
+- **It builds small programs for the terminal, and pages that grow out of one of four starting points:** a tracker, a page for your bank file, a small website, and a game with two paddles. Bigger projects are [planned next](SPEC.md#14-the-next-four-builds).
+- **Changes to the four pages often fail.** What each page does from the start is tested. Of 10 changes each, 6 worked for a tracker and 7 for the website, but only 2 each for the bank file and the game. Some were wrong although the app said that they were done. It tells you the numbers before you start.
 - **The AI makes mistakes.** Before it builds a program, it writes a sample of the screen for you to read. In our last check, 2 of 10 samples had a wrong line.
 - **It has run on Windows and Linux.** Nobody has tried it on a Mac.
 
