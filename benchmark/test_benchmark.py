@@ -189,6 +189,21 @@ class Coding(unittest.TestCase):
                     if task.start:
                         self.assertTrue(any(result["problem"] for result in run_checks(task.start, [check | {"files": list(task.solution)} for check in checks_for(task)])))
 
+    def test_the_app_can_do_every_task(self):
+        """The same way as on the laptop, with the right answer as the reply."""
+        for name, task in TASKS.items():
+            if task.group != "plan":
+                with self.subTest(name):
+                    row = self.go(name, "\n".join(f"FILE: {file}\n```python\n{code}```" for file, code in task.solution.items()))
+                    self.assertEqual((row["first_passed"], row["passed"], row["fixes"], row["detail"]), (True, True, 0, "passed"))
+
+    def test_a_file_that_stays_the_same_still_counts(self):
+        task = TASKS["two_file/member_discount"]
+        for name, code in task.solution.items():
+            self.assertNotEqual(code, task.start[name])
+        half = self.go(task.id, *["\n".join(f"FILE: {name}\n```python\n{code}```" for name, code in task.solution.items() if name == only) for only in task.solution])
+        self.assertEqual((half["first_passed"], half["passed"], half["fixes"]), (False, True, 1))
+
     def test_right_wrong_and_stuck(self):
         reply = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return %s\n```"
         right, cheat, bad = reply % "sum(c in 'aeiou' for c in text.lower())", reply % "{'banana': 3, 'IDEA': 3, 'yes': 1}.get(text, 0)", reply % 99

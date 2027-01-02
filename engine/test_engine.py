@@ -863,6 +863,16 @@ class Building(EngineCase):
         self.assertEqual(keep_rest('"""A game."""\nX = 1\n', "import random\n")[0], '"""A game."""\nimport random\nX = 1\n')
         self.assertEqual(keep_rest(old, "def broken(:\n"), ("def broken(:\n", []))
 
+    def test_what_the_wish_renames_or_removes_is_not_put_back(self) -> None:
+        prices = "TAX = 0.07\n\n\ndef final_price(price):\n    return price * (1 + TAX)\n"
+        for wish, old, kept in (
+            ("In `pricing.py`, rename `final_price` to `price_with_tax`.", prices, ["TAX"]), ("Rename the function final_price.", prices, ["TAX"]),
+            ("Remove the old function final_price(price).", prices, ["TAX"]), ("Use the new name.", prices, ["TAX", "final_price"]),
+            ("Rename `final` to `last`.", prices, ["TAX", "final_price"]), ("Remove the word final_price from the screen.", prices, ["TAX", "final_price"]),
+            ("Rename `final_price` to `price_with_tax`.", "from pricing import final_price\n", []), ("Use the new name.", "from pricing import final_price\n", ["from pricing import final_price"]),
+        ):
+            self.assertEqual(keep_rest(old, "def price_with_tax(price):\n    return price\n", "pricing.py", wish)[1], kept, wish)
+
     def test_work_that_is_already_done_costs_nothing(self) -> None:
         engine = self.ready(steps=[ADD])
         (engine.code("calc").root / "calc.py").write_text(GOOD, encoding="utf-8")

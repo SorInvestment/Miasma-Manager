@@ -771,6 +771,10 @@ The second run, with both fixes, got past the two steps that had been stuck. It 
 - **A button that isn't connected to anything** looked as if it did the wrong thing. The app said "Every entry was deleted, but the page still shows 161" although the click had done nothing, and the agent corrected the wrong place three times. Now the app says that nothing on the page changes after a click, and what the button needs.
 - **A new warning took the place of an older one.** The app asked the player which of them is right. But both can be there, so now the step goes back to the agent, unless the wish says that one replaces the other.
 
+**What the coding tasks showed before they were measured**
+
+The laptop's run stopped after 4 of 80 answers, because the 8 tasks that start from code crashed. Running all 16 tasks through the app with their own right answers then showed that one could never pass: the app puts back every function that an answer leaves out, so renaming one was impossible. That would have cost 5 of the 80 answers. Now a part isn't put back if the wish says to rename, remove, or replace exactly that one. The checks, the tasks, and the hidden tests stay as they were, and so do the 4 answers, because nothing changed for tasks without starting code.
+
 **What build 3's second round led to**
 
 In 10 of its 11 misses, the check didn't test the wish. These rules are general, and none was made for one of those 15 requests:

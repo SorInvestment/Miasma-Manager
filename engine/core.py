@@ -600,7 +600,7 @@ class Engine:
             files, explanation = read_reply(reply.text, task["files"])
             given, kept = dict(work), []
             for name in files:
-                files[name], left_out = keep_rest(work.get(name, ""), files[name], name)
+                files[name], left_out = keep_rest(work.get(name, ""), files[name], name, f"{task['title']}. {task['goal']}")
                 kept += [f"{name}: {part}" for part in left_out]
             repeated = bool(fixes and files) and all(work.get(name) == code for name, code in files.items())
             work |= files

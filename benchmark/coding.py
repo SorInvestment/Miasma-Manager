@@ -10,8 +10,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from engine.agent import read_reply
+from engine.agent import keep_rest, read_reply
 from engine.core import Engine
+from engine.project import APP
 
 from .grade import grade_code
 from .tasks import GROUPS, Task
@@ -102,19 +103,20 @@ def try_task(task: Task, model: str, chat: Callable, number: int) -> dict:
     def ask(name: str, messages: list[dict], seed: int = 0, **options):
         return chat(name, messages, seed=seed + number * 1000, **options)
 
-    names, began = list(task.solution), time.monotonic()
+    names, wish, began = list(task.solution), (task.path / "prompt.md").read_text(encoding="utf-8").strip(), time.monotonic()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         engine = Engine(Path(folder), model, ask)
         name = engine.start_project("Code")
         engine.update("projects", name, approved=1, allowed=1)
         if task.start:
-            engine.code(name).save(task.start, "The code before the change")
+            engine.code(name).apply(task.start, "The code before the change", APP)
         title = task.id.partition("/")[2].replace("_", " ").capitalize()
-        engine.queue(name, "upgrader" if task.start else "builder", title, (task.path / "prompt.md").read_text(encoding="utf-8").strip(), names, checks_for(task))
+        engine.queue(name, "upgrader" if task.start else "builder", title, wish, names, checks_for(task))
         done = engine.work(name)
         answers = engine.answers(done["id"])
     accepted, files = done["state"] == "needs you", done["result"] or {}
     first, _ = read_reply(answers[0]["text"], names) if answers else ({}, "")
+    first = {name: keep_rest(task.start.get(name, ""), code, name, wish)[0] for name, code in first.items()}  # As the app puts it into the project.
     passed, detail = grade_code(task, files)
     return {
         "task": task.id, "run": number, "model": model, "accepted": accepted, "passed": accepted and passed, "first_passed": grade_code(task, first)[0],

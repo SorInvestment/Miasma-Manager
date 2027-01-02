@@ -150,7 +150,14 @@ def pieces(code: str) -> list[tuple[str, str]]:
     return found
 
 
-def keep_rest(old: str, new: str, file: str = "") -> tuple[str, list[str]]:
+def has_to_go(part: str, wish: str) -> bool:
+    """Whether the wish says to rename, remove, or replace this part of a file. An import counts with each name in it."""
+    names = "|".join(map(re.escape, re.findall(r"\w+", part.partition("import ")[2] or part)))
+    thing = r"(?:(?:function|class|name|constant|variable)\W+)"
+    return bool(names and re.search(rf"\brename\W+(?:the\W+)?(?:old\W+)?{thing}?(?:{names})\b|\b(?:remove|delete|drop)\W+(?:the\W+)?(?:old\W+)?{thing}(?:{names})\b|\breplace\W+(?:the\W+)?(?:old\W+)?{thing}(?:{names})\b", wish, re.IGNORECASE))
+
+
+def keep_rest(old: str, new: str, file: str = "", wish: str = "") -> tuple[str, list[str]]:
     """Put back what a reply left out of a file, and say which parts those were.
 
     Small models often send only the part they worked on, which would delete everything else. For a page, they are asked to.
@@ -165,6 +172,7 @@ def keep_rest(old: str, new: str, file: str = "") -> tuple[str, list[str]]:
     except SyntaxError:
         return new, []
     parts = dict(after)
+    before = [(name, text) for name, text in before if name in parts or not has_to_go(name, wish)]
     left_out = [name for name, _ in before if name not in parts]
     if not left_out:
         return new, []
