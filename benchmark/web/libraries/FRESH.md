@@ -33,7 +33,7 @@ Each one starts from the same page as the requests in `benchmark/libraries.py`.
 | `sql-saved` | There is a field called Question, where a person types a question in SQL about the table expenses, and a button called Keep. Every question that was kept stays in a list, also after the page is opened again, and a click on it shows its answer. |
 | `sql-mistake` | There is a field called Question for SQL about the table expenses, and a button called Ask. If the question has a mistake, the page says what is wrong with it, and the next right question works. |
 | `sql-biggest` | The page shows the most expensive expense of each category, with its date. A category without any expenses isn't shown. |
-| `sql-change` | For each month, the page shows how much was spent, and how much more or less that is than in the month before. |
+| `sql-difference` | For each month, the page shows how much was spent, and how much more or less that is than in the month before. |
 | `sql-shops` | There is a second form for shops, with the fields Shop and Category. The page shows for each shop how much was spent in its category. Shops are still there when the page is opened again. |
 
 ## Games

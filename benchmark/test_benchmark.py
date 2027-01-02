@@ -244,13 +244,17 @@ class Libraries(unittest.TestCase):
                     self.assertEqual((row["passed"], row["accepted"], row["fixes"], row["detail"]), (True, True, 0, "ok"))
 
     @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
-    def test_every_planted_mistake_is_noticed(self):
-        with ThreadPoolExecutor(3) as pool:
-            for one, row in zip(libraries.REQUESTS, pool.map(lambda one: self.go(one, "with", one.reply("with").replace(*one.mistake)), libraries.REQUESTS)):
-                with self.subTest(one.id):
-                    self.assertIn(one.mistake[0], one.reply("with"))
-                    self.assertFalse(row["passed"])
-                    self.assertNotIn("is not defined", row["detail"])
+    def test_this_computer_can_judge_the_answers(self):
+        for one in libraries.REQUESTS:
+            self.assertIn(one.mistake[0], one.reply("with"))
+        for name in libraries.LIBRARIES:
+            self.assertEqual(libraries.prove(name), [])
+
+    def test_a_judge_that_sees_nothing_is_noticed(self):
+        with mock.patch.object(libraries, "use_anywhere", lambda uses: [{"problem": None, "errors": [], "screen": ""}] * len(uses)):
+            self.assertEqual(len(libraries.prove("chart")), 5)
+        with mock.patch.object(libraries, "use_anywhere", lambda uses: [{"problem": None, "errors": ["Chart is not defined"], "screen": ""}] * len(uses)):
+            self.assertEqual(len(libraries.prove("chart")), 10)
 
     @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
     def test_no_page_passes_before_anyone_starts(self):

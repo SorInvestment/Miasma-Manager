@@ -12,9 +12,9 @@ from .starts import STARTS
 BROWSER = next(iter(find_browsers()), None)
 # The only internet addresses in all of the library files. None of them is ever opened: they stand in comments, in a message, or are only names.
 ADDRESSES = {
-    "chart/chart.js": {"https://www.chartjs.org", "https://github.com/kurkle/color#readme"},
-    "tabulator/tabulator.js": {"http://www.w3.org/2000/svg"},
-    "sql/sql.js": {"https://github.com/kripken/emscripten/issues/5820", "https://github.com/sql-js/sql.js/issues/635", "https://github.com/sql-js/sql.js/pull/647"},
+    "chart/chart.js": {"www.chartjs.org", "github.com/kurkle/color#readme"},
+    "tabulator/tabulator.js": {"www.w3.org/2000/svg"},
+    "sql/sql.js": {"github.com/kripken/emscripten/issues/5820", "github.com/sql-js/sql.js/issues/635", "github.com/sql-js/sql.js/pull/647"},
 }
 MONEY = [20, 50, 100, 200]
 
@@ -45,7 +45,7 @@ class Files(unittest.TestCase):
     def test_no_address_but_the_known_ones(self) -> None:
         for path in FOLDER.rglob("*"):
             if path.is_file() and path.name != "LICENSE":
-                found = {address.rstrip(".") for address in re.findall(r"""https?://[^\s"'`)\\]+""", path.read_text(encoding="utf-8"))}
+                found = {address.rstrip(".") for address in re.findall(r"""https?://([^\s"'`)\\]+)""", path.read_text(encoding="utf-8"))}
                 self.assertEqual(found, ADDRESSES.get(path.relative_to(FOLDER).as_posix(), set()), path.name)
 
     def test_the_short_pages_are_short(self) -> None:
@@ -64,7 +64,7 @@ class Pages(unittest.TestCase):
         self.assertIn("Chart.js v4.6.5", page)
         self.assertNotIn('src="chart.js"', page)
         self.assertNotIn("Tabulator", page)
-        self.assertEqual(put_in('<script src="https://example.com/chart.js"></script>'), '<script src="https://example.com/chart.js"></script>')
+        self.assertEqual(put_in('<script src="//example.com/chart.js"></script>'), '<script src="//example.com/chart.js"></script>')
 
     def test_an_agent_is_told_about_it(self) -> None:
         task = {"title": "A chart", "goal": "Show a chart.", "files": PAGE, "checks": [], "note": "", "agent": "upgrader"}
