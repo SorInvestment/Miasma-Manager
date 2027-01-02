@@ -977,6 +977,35 @@ What limits this measurement:
 
 The five fresh requests for each library are in [FRESH.md](benchmark/web/libraries/FRESH.md). They were written before the first answer, and nothing else uses them.
 
+**If no library stays**
+
+Written in January 2027, after 14 of the 120 tries. With a library, 1 of 7 was right by then, and 0 of 7 without one. The model had copied the example in the short page instead of fitting it to the request: it drew stars in place of apples, and one bar for each expense in place of a sum for each month. Nothing of this is built, and it isn't decided yet.
+
+*One way: phase 6 ends without a library, and says so.*
+
+- The four libraries, their short pages, and their license notes leave the app. The result of the measurement stays in this spec.
+- What works without them stays: no wish gets lost anymore, the gaps in the checks are closed, and the checks can read charts and tables that are drawn with plain code.
+- The way to put a file into a page leaves too, unless phase 7 needs it.
+
+*The other way: the app writes the code, and the AI only fills in names and numbers.*
+
+- The AI answers with a short form in place of code. For "a bar for each month", that is: bars, one for each month of the date, the sum of the amount. Each blank only takes what the page really has, such as its own fields. The app then puts finished, tested code into the page.
+- **This removes wrong code, but not a wrong choice.** One bar for each expense in place of each month would still be possible. If the check came from the same form, a wrong choice would even pass it. So the check has to come from the player's words alone, and the player reads the choice as a sentence before it is built: "Bars: the sum of the amount, for each month."
+- **It can only do what the form has.** A wish that doesn't fit has to get a plain no, and not the nearest chart.
+- It is for charts and tables. For a database, no beginner asks by name, and the app's pages save their entries already. A game needs rules of its own, and that is phase 9.
+
+**Recommended: both, one after the other.** Phase 6 ends without a library and gets merged. The form becomes the first step of phase 7, because the chart tool and the data cleaner need it there anyway.
+
+**The plan for phase 7 would have to change then.** It also gives the AI a short page of commands, for `data.js`, and that is exactly what failed here. So the AI would fill in a form there too, in place of calling commands.
+
+**The rule for the form, written down before any of it exists:** charts and tables are measured and decided separately. Each one gets 10 requests: its five in FRESH.md, and five more that are written down before the form is built. Each request gets three tries on the target laptop, the whole way from the wish to the page. It stays only if all three are true:
+
+- At least **24 of 30** tries are right.
+- At most **2 of 30** are wrong but passed.
+- A wish that the form can't do counts as not right, also if the app says no politely.
+
+There is only one such attempt. It is already the second one for the same goal, and with enough attempts, luck alone would pass one. If it fails, the app offers no charts or tables beyond what the AI writes itself, and says so.
+
 **Done when**
 
 - [ ] Each library works without an internet connection, in the locked frame and in the saved file
