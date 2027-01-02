@@ -89,7 +89,7 @@ export function note(steps, did) {
 /** Runs inside the frame, before any code of the page. It goes there as text, so it can't use anything from outside. */
 function inside({ steps, from, saved: kept, now: began, list: listBefore, memo = {}, other, secret, above, live }) {
   document.currentScript.remove();  // The page must not find out what will be checked.
-  const outer = parent, errors = [], said = [];
+  const outer = parent, errors = [], said = [], wrote = [];
   const tell = (report) => outer.postMessage({ secret, report }, '*');
   const wrong = (text, line = 0) => { const error = line > above ? `${text} (line ${line - above})` : text; if (!errors.includes(error)) errors.push(error); };
   addEventListener('error', ({ message, lineno }) => wrong(`The page has an error: ${message}`, lineno));
@@ -219,6 +219,25 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   function away(node, text) {
     for (let up = 0, box = node; box !== document.documentElement; box = box.parentElement, up++) if (has(picture(box), text)) return up;
     return Infinity;
+  }
+
+  const note = (changes) => {
+    for (const { target, addedNodes, type } of changes) {
+      const text = words(type === 'characterData' ? target.data : [...addedNodes].map((node) => node.textContent).join(' '));
+      const box = type === 'characterData' ? target.parentElement : target;
+      if (text && box?.closest?.('body') && !box.closest('script, style')) wrote.push({ box, text });
+    }
+    wrote.splice(0, wrote.length - 500);
+  };
+  const watcher = new MutationObserver(note);
+  if (!live) watcher.observe(document, { childList: true, subtree: true, characterData: true });
+  /** The page did show this, but something else took its place. Without these words, an agent looks for the mistake in the wrong line. */
+  function lost(text) {
+    note(watcher.takeRecords());
+    const { box, text: once } = wrote.findLast((one) => has(one.text, text)) ?? {};
+    if (!box?.isConnected || box === document.body || has(picture(box), text)) return '';
+    const now = words(picture(box)).slice(0, 80), name = `<${box.localName}${box.id ? ` id="${box.id}"` : ''}>`;
+    return ` It wrote "${once.slice(0, 80)}" into ${name}, but then ${now ? `"${now}" took its place` : 'that was emptied again'}. Show it in an element of its own.`;
   }
 
   const plain = (text) => words(text).toLowerCase().replace(/[^\p{L}\p{N}$% ]+/gu, '').trim();
@@ -508,12 +527,12 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (!plain(label(field)).includes(plain(into))) throw new Error(`There is no field "${into}". The page has: ${[...new Set(all(FIELDS).map(label))].join(', ')}.`);
       fill(field, text);
     },
-    see({ text, what, other = text }) { if (![text, other].some((one) => has([picture(), ...said].join('\n'), one))) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".`); },
+    see({ text, what, other = text }) { if (![text, other].some((one) => has([picture(), ...said].join('\n'), one))) throw new Error(`The page doesn't show ${what ? `${what}, ` : ''}"${text}".${lost(text)}`); },
     /** A number or a name that the page works out. It has to be in the same line as the words for it, or in the next one if they stand alone. */
     beside({ label: name, texts, after }) {
       const all = [...lines(), ...said], near = name ? all.filter((line, n) => has(line, name) || (n && plain(all[n - 1]) === plain(name))) : all;
-      if (!near.length) throw new Error(`The page doesn't show "${name}"${after ? ` ${after}` : ''}.`);
-      if (!near.some((line) => texts.some((text) => has(line, text)))) throw new Error(name ? `Next to "${name}", the page has to show "${texts[0]}"${after ? ` ${after}` : ''}. It shows "${near[0]}".` : `The page doesn't show "${texts[0]}"${after ? ` ${after}` : ''}.`);
+      if (!near.length) throw new Error(`The page doesn't show "${name}"${after ? ` ${after}` : ''}.${lost(name)}`);
+      if (!near.some((line) => texts.some((text) => has(line, text)))) throw new Error(name ? `Next to "${name}", the page has to show "${texts[0]}"${after ? ` ${after}` : ''}. It shows "${near[0]}".${lost(texts[0])}` : `The page doesn't show "${texts[0]}"${after ? ` ${after}` : ''}.`);
     },
     /** Every entry says which day of the week its date is. Its row is all around its name that shows no other entry. */
     weekday({ near, others, text }) {

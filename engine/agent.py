@@ -44,7 +44,7 @@ function show() {{
 After the files, say in one or two sentences what you changed."""
 BLOCK = re.compile(r"^[ \t]*```([^\n]*)\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
 LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.(?:py|html|css|js)[\W_]*", re.IGNORECASE)
-DATES = "A date such as 2026-01-05 is text. To get its day, write new Date(`${date}T12:00`). Without the time, it is the day before in America. Today as such a text is new Date().toLocaleDateString('en-CA'), never toISOString()."
+DATES = "A date such as 2026-01-05 is text. To get its day, write new Date(`${date}T12:00`). Without the time, it is the day before everywhere west of London. Today as such a text is new Date().toLocaleDateString('en-CA'), never toISOString()."
 LONGEST_ERROR = 1500
 ONLY_CHANGES = "Send only the functions and lines of script.js that you add or change, and not the whole file. Leave out style.css and index.html if they stay the same."
 REPEATED = "Your last reply was the same code as before, so it failed the same way. Change your approach."
@@ -156,7 +156,8 @@ def keep_rest(old: str, new: str, file: str = "") -> tuple[str, list[str]]:
     Small models often send only the part they worked on, which would delete everything else. For a page, they are asked to.
     """
     if file.endswith((".js", ".css")):
-        return javascript.keep_rest(old, new, file.endswith(".css"))[0], []
+        merged = javascript.keep_rest(old, new, file.endswith(".css"))[0]
+        return javascript.own_names(merged) if file.endswith(".js") else merged, []
     if file.endswith(".html"):
         return new, []
     try:

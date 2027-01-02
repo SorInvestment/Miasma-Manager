@@ -380,6 +380,14 @@ class RealPages(unittest.TestCase):
                 if zone in ("America/New_York", "Asia/Tokyo") or not zone and time.timezone:
                     self.assertIn("Today", self.caught(spent("new Date().toISOString().slice(0, 10)"), [today])["result"])
 
+    def test_a_message_that_something_else_replaces(self) -> None:
+        """A page has one line for messages. Two steps that both use it lose the first one, and nobody sees why."""
+        check = make_check("result", FORM, label="Biggest", works="high", field="Amount", counts="all")
+        biggest = "  showTotals();\n  say(`Biggest: ${money(Math.max(0, ...entries.map((entry) => entry.amount)))}`);"
+        for then, why in ((" say('Saved');", '"Saved" took its place'), (" say('');", "that was emptied again")):
+            self.assertRegex(self.caught(without("  showTotals();\n}", f"{biggest}{then}\n}}"), [check])["result"], rf'It wrote "Biggest: .+" into <p id="message".*>, but then {why}')
+        self.assertNotIn("It wrote", self.caught(FILES, [check])["result"])
+
     def test_the_same_again_is_refused(self) -> None:
         check = make_check("refuse", FORM, field="Amount", wrong=SAME)
         self.assertEqual(self.caught(without("  say('');", "  if (entries.some((entry) => entry.amount === amount)) return say('That one is there already.');\n  say('');"), [check]), {})

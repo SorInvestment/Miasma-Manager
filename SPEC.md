@@ -736,6 +736,13 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 
 **What changes:** a new table for milestones, and new columns for steps: their milestone, what they need, and whether they were split. In `core.py`, the work no longer stops at the first stuck step. A new file, `shift.py`, decides which step can be next, and `awake.py` keeps the computer awake. A second Git folder was planned for the copy, but isn't needed: every finished step already waits in the database, and each one builds on the finished ones before it. The project's folder changes only when the player accepts one. If that changes the lines that a later step stands on, the later step is done again.
 
+**What the first big projects showed**
+
+On the development computer, the big project with twelve things got stuck early. Two causes stood behind most of it, and neither was about what the step asked for:
+
+- **A value hides the function that it comes from,** as in `const total = total(entries)`. That line always fails, and the error only says "before initialization", so the agent moved the function around and sent the same line again. It is in 105 of 1,062 saved answers. The app now gives the value another name itself. In the project, that alone makes 10 of the 11 answers with it pass their check. Of all the saved pages that were accepted, it changes none.
+- **The page has one line for messages, and every step wants it.** The agent wrote "Biggest: $724.50" there, and the count of the step before replaced it at once. The app only said that the page doesn't show "Biggest". Now it says what the page wrote, where, and what took its place. Whether the agent gets further with that is not measured yet.
+
 **Done when**
 
 - [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop
