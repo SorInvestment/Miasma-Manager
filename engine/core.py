@@ -673,8 +673,9 @@ class Engine:
         # Checks from finished work must keep passing.
         built_on = self.built_on(task)
         earlier = [{**check, "step": row["id"]} for row in built_on for check in row["checks"]]
+        replaces = task["files"] == PAGE and bool(pages.REPLACES.search(f"{task['title']} {task['goal']}"))
         # These checks are always the last ones, and nobody can remove them.
-        always = STARTS[self.project(task["project"])["start"]].always(before, earlier, bool(pages.REPLACES.search(f"{task['title']} {task['goal']}"))) if task["files"] == PAGE else []
+        always = STARTS[self.project(task["project"])["start"]].always(before, earlier, replaces) if task["files"] == PAGE else []
         results = run_checks(after, own + earlier + always)
         # What a step replaced doesn't count, unless that step was thrown away or undone. It still runs, because the next checks can build on what it saves.
         replacing = {task["id"], *(row["id"] for row in built_on), *(row["id"] for row in self.tasks(task["project"]) if row["state"] == "kept")}
@@ -692,7 +693,8 @@ class Engine:
                     result["was"] = old["screen"] or result["name"]
         failed = [result for result in results if result["problem"]]
         # A new feature can be meant to change what worked before. Only the player knows, so an agent isn't told that it is a mistake. A crash is never meant.
-        wrong = [result for result in failed if not (result["earlier"] and result["now"])]
+        # Two messages in one place are no choice either: both of them can be there.
+        wrong = [result for result in failed if not (result["earlier"] and result["now"]) or not replaces and "Give it an element of its own in" in result["problem"]]
         changes = compare(before, after)
         # These lines fail as soon as they run. The checks only notice if they get there, and none of them clicks a new button.
         broken = [name for name in never_works(after["script.js"]) if name not in never_works(before["script.js"])] if task["files"] == PAGE else []

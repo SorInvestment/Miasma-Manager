@@ -327,10 +327,12 @@ class RealPages(unittest.TestCase):
         sort, only = {"field": "Amount", "first": "low"}, {"field": "Category", "choice": "Food"}
         for name, does, about, right, wrong, why in [
             ("Sort", "sort", sort, "find('list').replaceChildren(...[...entries].sort((a, b) => a.amount - b.amount).map(makeRow));", "entries.sort((a, b) => a.amount - b.amount); show();", "The order is"),
-            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.map(makeRow));", "It still shows"),
+            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.map(makeRow).reverse());", "It still shows"),
             ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow));", "also when something is added then"),
             ("Start over", "clear", {}, "entries.length = 0; save();", "entries.length = 0; show();", "but the page still shows"),  # It never saves that.
             ("Undo", "undo", {}, "entries.push(last); save();", "say('It is back.');", "the entry that was deleted"),
+            ("Undo", "undo", {}, "entries.push(last); save();", "return last;", 'Nothing on the page changes after a click on "Undo"'),
+            ("Start over", "clear", {}, "entries.length = 0; save();", "return last;", 'Nothing on the page changes after a click on "Start over"'),
             ("Dark", "change", {}, "document.body.style.background = 'black';", "document.title = 'Dark';", 'Nothing on the page changes after a click on "Dark".'),
         ]:
             with self.subTest(name):

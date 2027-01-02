@@ -766,6 +766,11 @@ On the development computer, the big project with twelve things was stopped afte
 - **A value hides the function that it comes from,** as in `const total = total(entries)`. That line always fails, and the error only says "before initialization", so the agent moved the function around and sent the same line again. It is in 105 of 1,062 saved answers. The app now gives the value another name itself. In the project, that alone makes 10 of the 11 answers with it pass their check. Of all the saved pages that were accepted, it changes none.
 - **The page has one line for messages, and every step wants it.** The agent wrote "Biggest: $724.50" there, and the count of the step before replaced it at once. The app only said that the page doesn't show "Biggest". Now it says what the page wrote, where, and what took its place. Whether the agent gets further with that is not measured yet.
 
+The second run, with both fixes, got past the two steps that had been stuck. It showed two more mistakes of the app:
+
+- **A button that isn't connected to anything** looked as if it did the wrong thing. The app said "Every entry was deleted, but the page still shows 161" although the click had done nothing, and the agent corrected the wrong place three times. Now the app says that nothing on the page changes after a click, and what the button needs.
+- **A new warning took the place of an older one.** The app asked the player which of them is right. But both can be there, so now the step goes back to the agent, unless the wish says that one replaces the other.
+
 **What build 3's second round led to**
 
 In 10 of its 11 misses, the check didn't test the wish. These rules are general, and none was made for one of those 15 requests:

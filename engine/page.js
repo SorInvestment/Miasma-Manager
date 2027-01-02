@@ -231,13 +231,14 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   };
   const watcher = new MutationObserver(note);
   if (!live) watcher.observe(document, { childList: true, subtree: true, characterData: true });
+  const ALONE = 'Give it an element of its own in';  // The engine looks for these words.
   /** The page did show this, but something else took its place. Without these words, an agent looks for the mistake in the wrong line. */
   function lost(text) {
     note(watcher.takeRecords());
     const { box, text: once } = wrote.findLast((one) => has(one.text, text)) ?? {};
     if (!box?.isConnected || box === document.body || has(picture(box), text)) return '';
     const now = words(picture(box)).slice(0, 80), name = `<${box.localName}${box.id ? ` id="${box.id}"` : ''}>`;
-    return ` It wrote "${once.slice(0, 80)}" into ${name}, but then ${now ? `"${now}" took its place` : 'that was emptied again'}. Show it in an element of its own.`;
+    return ` It wrote "${once.slice(0, 80)}" into ${name}, but then ${now ? `"${now}" took its place` : 'that was emptied again'}. ${ALONE} index.html, such as <p id="${plain(text).replace(/[^\p{L}\p{N}]+/gu, '-')}"></p>.`;
   }
 
   /** What a person would miss: the titles of parts, menu items, buttons, and pictures. Not the text, because a change can say something in other words, and not the name of the page, because everyone writes their own. */
@@ -595,7 +596,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (boxes.length > 1 && least < Infinity) boxes.find(([up]) => up === least)[1].click();
     },
     notice({ texts = [], text }) { Object.assign(memo, { look: look(), words: picture(), rows: rows(texts), shown: Boolean(text) && has(picture(), text) }); },
-    changed({ on }) { if (look() === memo.look) throw new Error(`Nothing on the page changes after a click on "${on}".`); },
+    changed({ on }) { if (look() === memo.look) throw new Error(`Nothing on the page changes after a click on "${on}". Its onclick has to run the function that does it.`); },
     more({ texts, on }) {
       if (memo.rows ? rows(texts) <= memo.rows : look() === memo.look) throw new Error(`After a click on "${on}", the page doesn't show "${texts[0]}" once more.`);
     },

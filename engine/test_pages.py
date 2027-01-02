@@ -49,6 +49,8 @@ function makeRow(entry) {{
 }}
 ```
 I added a note."""
+SHOW = "FILE: script.js\n```javascript\nfunction show() {\n  showList();\n  showTotals();\n  say(total(entries) > 500 ? 'Over budget' : '');\n%s}\n```\nDone."
+CAREFUL = "entries.some((entry) => entry.amount > 200)"
 START, START_CHECKS = STARTS["tracker"].files, STARTS["tracker"].checks
 HTML = START["index.html"].replace("    <button>Add</button>", '    <label>Note <input id="note"></label>\n    <button>Add</button>')
 ADDS_NOTE = NOTE.format(html=HTML, needed="")
@@ -339,6 +341,27 @@ class Building(PageCase):
         self.assertEqual((task["state"], task["report"]["verdict"]), ("needs you", "passed"))
         self.assertEqual([check["kind"] for check in task["checks"]], ["words", "total"])
         engine.accept(task["id"])
+
+    def warns_twice(self, goal: str, *replies: str) -> dict:
+        """A page that already says Over budget gets a second warning."""
+        engine, form, step = self.started(SHOW % "", *replies), read_form(START), {"title": "Warn me", "agent": "upgrader", "files": PAGE}
+        engine.allow("money")
+        engine.approve_steps("money", [step | {"goal": "Show Over budget above 500.", "checks": [make_check("words", form, words="Over budget", when="total", limit="500")]}])
+        engine.accept(engine.work("money")["id"])
+        engine.approve_steps("money", [step | {"goal": goal, "checks": [make_check("words", form, words="Careful", when="entry", limit="200")]}])
+        return engine.work("money")
+
+    def test_two_messages_in_one_place_go_back_to_the_agent(self) -> None:
+        """A real answer. Both warnings can be there, so the player isn't asked which one is right."""
+        html = START["index.html"].replace('<p id="message"></p>', '<p id="message"></p><p id="careful"></p>')
+        own = f"FILE: index.html\n```html\n{html}```\n\n" + SHOW % f"  find('careful').textContent = {CAREFUL} ? 'Careful' : '';\n"
+        task = self.warns_twice("Show Careful while one expense is above 200.", SHOW % f"  if ({CAREFUL}) say('Careful');\n", own)
+        self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
+        self.assertIn('"Careful" took its place. Give it an element of its own in index.html, such as <p id="over-budget"></p>.', self.model.asked[-1]["messages"][1]["content"])
+
+    def test_a_message_that_has_to_replace_another_is_a_question(self) -> None:
+        task = self.warns_twice("Show Careful instead of Over budget while one expense is above 200.", SHOW % f"  if ({CAREFUL}) say('Careful');\n")
+        self.assertEqual((task["state"], task["report"]["asks"]), ("stopped", True))
 
     def test_a_changed_page_needs_permission(self) -> None:
         engine = self.started(STEP, *PICKED)
