@@ -105,7 +105,7 @@ Agents may share the same AI model with different instructions. The Secretary sa
 
 ### P0: must have
 
-**R1. Setup and model recommendation**
+**R1. Setup and model recommendation** (planned as phase 12, in section 15)
 - [ ] Starts from a double-click, with no terminal commands
 - [ ] Recommends one model and explains why in plain language
 - [ ] Shows download size and checks disk space before downloading
@@ -268,6 +268,7 @@ These thresholds are starting assumptions, not industry standards.
 | 4. The office | R9, R10, R12 | Beginner test in section 11 passes |
 | 5. Expand | The four builds in section 14. After them, developer mode, more agents and quests, then terminal | Testers return in week two |
 | 6 to 11. Bigger projects | Section 15 | Section 15 has one for each phase |
+| 12. Easy setup | R1, as planned in section 15 | Section 15 has it |
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
@@ -834,16 +835,16 @@ The goal was 76. There is no second run, and no fix for one of these tasks, beca
 
 **Left out:** several agents at the same time, and work that starts by itself.
 
-## 15. After the four builds: phases 6 to 11
+## 15. After the four builds: phases 6 to 12
 
-Planned in January 2027. The goal is a free, local app in which AI agents reliably build small, working projects for beginners. From there, it grows toward spreadsheets, data tools, data science, and strategy games. It gets there by extending starting points that already work, not by writing big apps from scratch.
+Planned in January 2027. The goal is a free, local app in which AI agents reliably build small, working projects for beginners. From there, it grows toward spreadsheets, data tools, data science, and strategy games. It gets there by extending starting points that already work, not by writing big apps from scratch. Phase 12 was added at the end, because a beginner can't be asked to install three programs in a terminal first.
 
 The rules of section 14 apply here too: one pull request for each phase, every box checked before the next one starts, and a phase that misses its numbers gets smaller. Everything stays free, works offline, and runs on a 16 GB laptop. The details of a phase are planned when it is next, with what the ones before it have shown.
 
 | Target | Today | Goal |
 |---|---|---|
-| Coding answers in the benchmark that pass, with fixes | 95% | 95 to 97% |
-| Projects with 5 steps and no stuck one | 77%, calculated from that | 75 to 85% |
+| Coding answers in the benchmark that pass, with fixes | 92% (74 of 80, through the app's engine) | 95 to 97% |
+| Projects with 5 steps and no stuck one | 68%, calculated from that | 75 to 85% |
 | Longest finished project | 5 steps | 30 or more, in modules |
 
 ### Phase 6: Libraries stored locally
@@ -913,6 +914,32 @@ Four or five libraries come with the app: one for charts, a spreadsheet grid, SQ
 **Done when**
 
 - [ ] A project with 30 or more steps is finished on the target laptop
+
+### Phase 12: Easy setup
+
+**Goal:** a download that starts with a double-click. Python, Git, and Ollama are included, and nothing has to be installed. It meets the must-have R1, which no other phase covers.
+
+- The package is one folder. It also runs from a USB stick.
+- The setup downloads the model (3.3 GB), or takes it from the folder if it is already there.
+- A simple chat answers questions that have nothing to do with a project.
+
+**Done when**
+
+- [ ] On a Windows computer without Python, Git, or Ollama, a double-click starts Homegrown, with no terminal commands and no administrator rights
+- [ ] The setup recommends one model and says why, shows the size of the download, checks the free disk space first, and goes on after an interruption. If no model fits, it says so and stops. Those are the other boxes of R1
+- [ ] A person who has never seen the app gets from the download to their first accepted step without help. The time is written down, and the download of the model is counted separately
+- [ ] The same folder runs from a USB stick on a second computer. A test compares the computer before and after. Either nothing is left outside the folder, or the app lists exactly what is
+- [ ] With the network off, everything works after the first setup. A test watches every connection of the app and of the programs it starts, Ollama included, and sees only 127.0.0.1. Programs that the AI wrote are not part of that promise
+- [ ] The chat can't run code, read or change a project, or use any tool. A test shows that, and that its answers are only shown through `textContent`
+- [ ] The full tests pass with the Python and Git from the package, on a computer that has neither
+
+**Limits**
+
+- **Licenses first.** Python, Git, Ollama, and the model are checked before anything is included, and the package has the text of each license. Git is under the GPL, so its source code has to be offered as well.
+- **Windows will warn.** It does that for programs from unknown makers, and a certificate usually costs money. So the free version keeps the warning. The download page says so before the download, with checksums, because an app that gets blocked can't say anything. Some computers won't start it at all. Nobody is ever told to turn off protection, or to get around the rules of a school or a company.
+- **Size first.** The target laptop has about 13 GB free. The size of the package, unpacked and with the model, is written down here before it is built.
+- **A USB stick is slow,** and one in the FAT32 format can't hold a file over 4 GB. The biggest file of `qwen3.5:4b` has 2.6 GB. The time until the first answer is measured from a stick too.
+- **Nothing of this is built before phase 11 is done.**
 
 ### Three ways this can fail
 
