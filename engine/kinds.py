@@ -32,6 +32,7 @@ NEVER = {
     "sound": r"\b(?:points?|scores?|miss(?:es)?|wins?|loses?)\b",  # It only listens when the ball hits a paddle.
     "part": r"\b(?:words?|says?)\b",
 }
+ALWAYS = {"file words", "says", "later"}  # They look for a text on the page, so they stay for every wish.
 LINES, NUMBER, WORDS = "lines", "number", "words"  # What an answer is. A list of words means that it is one of them.
 
 

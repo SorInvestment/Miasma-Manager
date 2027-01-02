@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 from . import __main__ as terminal
 from .features import describe_feature, make_check, payments_check, read_form, run_features, stays_check, use_for
-from .kinds import MORE, NEEDS, NEVER, dollars, make_payments, month_sums, monthly_payment, write_file
+from .kinds import ALWAYS, MORE, NEEDS, NEVER, dollars, make_payments, month_sums, monthly_payment, write_file
 from .page import find_browsers
-from .pages import made_up, pick_more, untested
+from .pages import a_text, made_up, pick_more, untested
 from .project import Refused
 from .starts import STARTS, TERMINAL, suggest
 from .test_engine import PLAN, EngineCase, FakeModel
@@ -256,6 +256,15 @@ class Building(EngineCase):
             model = FakeModel(json.dumps({"kind": kind}), json.dumps(answers))
             self.assertEqual(pick_more(model.ask, STARTS[start], wish, 1, []), (kind, expected))
 
+    def test_an_ordinary_word_is_no_text_to_look_for(self) -> None:
+        for words, wish, right in (
+            ("paddle", "The left paddle moves with the mouse.", False), ("most", "Show the day on which I spent the most.", False), ("who won", "The page shows who won.", False),
+            ("seconds", "The page shows how long the game has been going, in seconds.", False), ("The page", "The page shows the time.", False),
+            ("Game over", "With 10 points, it shows Game over.", True), ("open daily", "it should say open daily", True), ("i won", "It says: i won", True),
+            ("Time is up!", "After a minute, 'Time is up!' stands on the page.", True), ("Ana", "The names stand next to the score, such as Ana 0 : 0 Ben.", True),
+        ):
+            self.assertEqual(a_text(words, wish), right, wish)
+
     def test_nothing_in_a_check_is_made_up(self) -> None:
         for wish, kind, about, wrong in (
             ("The page shows what I charge: Logo $1,150, Poster $40.", "pairs", {"pairs": ["Logo: $1,150", "Poster: $40"]}, False),
@@ -296,7 +305,7 @@ class Building(EngineCase):
             self.assertEqual(f"\n{kind}: " in model.asked[0]["messages"][0]["content"], offered, wish)
             self.assertNotIn("such as", model.asked[1]["messages"][-1]["content"])  # A small model answers with the example.
         self.assertLessEqual(NEVER.keys(), MORE.keys())
-        self.assertEqual(MORE.keys() - NEEDS.keys(), {"file words", "says", "later"})  # These test words that the page shows, so they stay for every wish.
+        self.assertEqual(MORE.keys() - NEEDS.keys(), ALWAYS)
 
     def test_it_says_what_no_check_looks_at(self) -> None:
         for wish, kind, about, left in (

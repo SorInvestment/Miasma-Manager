@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 
 from .features import KINDS, NO_NUMBER, SAME, WORKS, make_check
-from .kinds import BOUNCES, LINES, MORE, NUMBER, STOPS, WORDS, fits, split_pair
+from .kinds import ALWAYS, BOUNCES, LINES, MORE, NUMBER, STOPS, WORDS, fits, split_pair
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
 from .starts import Start
@@ -303,6 +303,18 @@ def said(words: str, feature: str) -> bool:
     return bool(tokens(words).strip()) and tokens(words) in tokens(feature)
 
 
+def a_text(words: str, feature: str) -> bool:
+    """Whether the wish gives these words as a text to show, as in: it says Game over. In "the paddle moves with the mouse", paddle is none, and looking for it would test nothing."""
+    parts = [re.escape(part) for part in re.findall(r"\w+", words)]
+    for found in re.finditer(r"\b" + r"\W+".join(parts) + r"(?!\w)", feature, re.IGNORECASE) if parts else ():
+        before = feature[:found.start()]
+        if re.search(r"[\"'\u201c:]\s*$", before) or found[0][0].isupper() and not re.search(r"(?:^|[.!?]\s)\s*$", before):
+            return True
+        if re.search(r"\b(?:say|saying|says|show|shows|read|reads|words?|texts?|messages?|titles?|called|named)\s+$", before, re.IGNORECASE) and not re.match(r"(?:an?|the|my|all|every|each|who|how|what|which|when|where|if|that|it)\b", found[0], re.IGNORECASE):
+            return True
+    return False
+
+
 def made_up(check: dict, feature: str) -> bool:
     """A name, number, or text in the check that the wish doesn't have. A small model takes it from an example, or from nowhere, and then no right page can pass, or a wrong one does."""
     if check["kind"] in MORE:
@@ -310,6 +322,8 @@ def made_up(check: dict, feature: str) -> bool:
     else:
         names = [check[key] for key in ("words", "button", "label", "limit") if check.get(key)] + ([check["choice"]] if check["kind"] == "choice" else [check["new"]["name"]] if "new" in check else [])
     button = re.search(r"\bbutton (?:called |named |that says |saying )?[\"'\u201c]?(.+)", feature, re.IGNORECASE)
+    if check["kind"] in ALWAYS and not a_text(check["words"], feature):
+        return True
     if "words" in check and button and "button" not in check and tokens(button[1]).startswith(tokens(check["words"])):
         return True  # It is what stands on the button, and not what the page shows.
     if check["kind"] == "words" and not said(check["words"], feature):  # Late: 2 became Late: 1, because one of the made-up entries is late.
