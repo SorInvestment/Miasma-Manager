@@ -44,6 +44,7 @@ function show() {{
 After the files, say in one or two sentences what you changed."""
 BLOCK = re.compile(r"^[ \t]*```([^\n]*)\n(.*?)^[ \t]*```[ \t]*$", re.MULTILINE | re.DOTALL)
 LABEL = re.compile(r"[\W_]*(file(name)?\b)?[\W_]*[\w.]+\.(?:py|html|css|js)[\W_]*", re.IGNORECASE)
+DATES = "A date such as 2026-01-05 is text. To get its day, write new Date(`${date}T12:00`). Without the time, it is the day before in America. Today as such a text is new Date().toLocaleDateString('en-CA'), never toISOString()."
 LONGEST_ERROR = 1500
 ONLY_CHANGES = "Send only the functions and lines of script.js that you add or change, and not the whole file. Leave out style.css and index.html if they stay the same."
 REPEATED = "Your last reply was the same code as before, so it failed the same way. Change your approach."
@@ -70,6 +71,8 @@ def task_messages(task: dict, files: dict[str, str], problems: list[str], settle
         parts.append("I ran the checks on this code, and these fail now:\n\n" + "\n\n".join(problems)[:LONGEST_ERROR])
     if repeated:
         parts.append(REPEATED)
+    if task["files"] == PAGE and ('type="date"' in files.get("index.html", "") or any(check.get("new", {}).get("type") == "date" for check in task["checks"])):
+        parts.append(DATES)
     if task["files"] == PAGE:
         parts.append(ONLY_CHANGES)
     rules = PAGE_RULES if task["files"] == PAGE else RULES

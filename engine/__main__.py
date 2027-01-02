@@ -10,7 +10,7 @@ from . import ollama, shift
 from .agent import NAMES
 from .awake import awake
 from .core import PAGE_PERMISSION, PERMISSION, Engine, claim
-from .features import COUNTS, DOES, SAME, WORKS
+from .features import COUNTS, DOES, NO_NUMBER, SAME, WORKS
 from .kinds import LINES, MORE
 from .manager import open_ended
 from .project import Refused
@@ -173,7 +173,7 @@ def pick_kind(kinds: dict[str, str]) -> tuple[str, dict]:
         return kind, about
     if kind == "result":
         about = {"label": ask("Which words stand next to it on the page?"), "works": ask(f"What does it work out? Type {', '.join(f'{name} ({what})' for name, what in WORKS.items())}.").lower()}
-        if about["works"] not in ("count", "early", "late"):
+        if about["works"] not in NO_NUMBER:
             about["field"] = ask("Of which number, such as Amount?")
         if about["works"] == "top":
             about["each"] = ask("Which field has the choices, such as Category?")

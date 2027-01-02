@@ -11,6 +11,7 @@ the fifth one. These five change two pages, ten times each.
 """
 import hashlib
 import json
+import os
 import random
 import tempfile
 import time
@@ -29,6 +30,8 @@ from engine.project import PAGE
 from engine.review import describe
 
 WEB = Path(__file__).parent / "web"
+if os.name != "nt":  # Pages are judged as in New York. On a computer that runs on London time, one that shows the day before in America would count as right.
+    os.environ["TZ"] = "America/New_York"
 PLACES = {"bank": "Bank file", "website": "Website", "game": "Game", "one": "In one place", "several": "In several places", "looks": "How it looks", "older": "Without breaking an older feature"}
 STARTS = starts.STARTS | {"todo": replace(
     starts.STARTS["tracker"], name="todo", folder=WEB, checks=[("order", {"field": "Due", "first": "low"}), ("delete", {}), ("refuse", {"field": "Task", "wrong": ""}), ("keep", {})],

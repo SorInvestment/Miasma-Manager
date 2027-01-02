@@ -2,7 +2,9 @@
 
 /** What a locked page may use: its own code, styles, and pictures. The page around it also needs a rule against other addresses in its frames. */
 const RULES = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'";
-const BEGAN = Date.UTC(2026, 0, 15, 15);  // Every use starts at the same moment, so its result never depends on the day.
+// Every use starts on the same day, so its result never depends on the day. West of London, it is late in the evening, and east of it, just after midnight.
+// Then another day has the date of toISOString(), and a page that takes it for today can't pass.
+const AWAY = new Date(2026, 0, 15).getTimezoneOffset(), BEGAN = new Date(2026, 0, 15, AWAY > 0 ? 22 : AWAY < 0 ? 0 : 15, 10).getTime();
 
 /** Get the work from the engine, and report every result as soon as it is there. After a page that got stuck, the rest is done in a new window. */
 export async function work() {
@@ -512,6 +514,13 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       const all = [...lines(), ...said], near = name ? all.filter((line, n) => has(line, name) || (n && plain(all[n - 1]) === plain(name))) : all;
       if (!near.length) throw new Error(`The page doesn't show "${name}"${after ? ` ${after}` : ''}.`);
       if (!near.some((line) => texts.some((text) => has(line, text)))) throw new Error(name ? `Next to "${name}", the page has to show "${texts[0]}"${after ? ` ${after}` : ''}. It shows "${near[0]}".` : `The page doesn't show "${texts[0]}"${after ? ` ${after}` : ''}.`);
+    },
+    /** Every entry says which day of the week its date is. Its row is all around its name that shows no other entry. */
+    weekday({ near, others, text }) {
+      const shows = (box, one) => has(picture(box), one), names = [...document.body.querySelectorAll('*')].filter((node) => visible(node) && shows(node, near) && ![...node.children].some((child) => shows(child, near)));
+      const around = names.map((node) => { while (node.parentElement !== document.body && !others.some((other) => shows(node.parentElement, other))) node = node.parentElement; return picture(node); });
+      if (!around.length) throw new Error(`The page doesn't show "${near}".`);
+      if (!around.some((row) => new RegExp(`\\b${text.slice(0, 3)}(${text.slice(3)})?\\b`, 'i').test(row))) throw new Error(`The entry "${near}" has to show ${text}, the day of the week of its date. It shows "${words(around[0])}".`);
     },
     gone({ text, what }) { if (has(picture(), text)) throw new Error(`The page still shows ${what ? `${what}, ` : ''}"${text}".`); },
     /** What a field says now, such as the box for done in the row of a task. */

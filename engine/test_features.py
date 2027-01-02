@@ -1,3 +1,4 @@
+import os
 import random
 import threading
 import time
@@ -149,6 +150,7 @@ class InWords(unittest.TestCase):
             ({"kind": "result", "label": "Biggest", "works": "high", "field": "Amount", "counts": "all"}, "Add 40, 800.5, and 7.25. Next to 'Biggest', the page must show the highest Amount: 800.5. It must be right again after one is deleted."),
             ({"kind": "result", "label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). Next to 'Most', the page must show the Category with the highest sum of Amount: Rent. It must be right again after one is deleted."),
             ({"kind": "result", "label": "", "works": "average", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The page must show the average of Amount of those with Category Food: 23.63. It must be right again after one is deleted."),
+            ({"kind": "result", "label": "", "works": "weekday", "counts": "all"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). In the list, each of them must show the day of the week of its date: Monday, Friday, and Saturday."),
             ({"kind": "result", "label": "First", "works": "early", "counts": "month"}, "Add 40 (2026-01-05), 800.5 (2026-01-02), and 7.25 (2026-01-03). Next to 'First', the page must show the one with the earliest date of those from this month: 800.5. It must be right again after one is deleted."),
             ({"kind": "own", "saved": {}, "now": 0, "steps": [{"do": "type", "into": "Amount", "text": "5"}, {"do": "click", "on": "Delete", "near": "40 Food"}, {"do": "reload"}], "words": "$5.00", "shown": False},
              "Enter 5 as Amount, click Delete at 40 Food, and open the page again. Then the page must not show '$5.00'."),
@@ -342,6 +344,7 @@ class RealPages(unittest.TestCase):
 
         month = "entries.filter((entry) => entry.date.startsWith(new Date().toLocaleDateString('en-CA').slice(0, 7)))"
         top = "const sums = {}; for (const { category, amount } of entries) sums[category] = (sums[category] ?? 0) + amount; const [most] = Object.entries(sums).sort((a, b) => b[1] - a[1]); "
+        rent = "if (!entries.length) return; const rent = total(entries.filter((entry) => entry.category === 'Rent')); "
         for about, right, wrong in [
             ({"label": "expenses", "works": "count", "counts": "all"}, page("`${entries.length} expense${entries.length === 1 ? '' : 's'}`"), page("'3 expenses'")),
             ({"label": "This month", "works": "sum", "field": "Amount", "counts": "month"}, page(f"`This month: ${{money(total({month}))}}`"), page("`This month: ${money(total(entries))}`")),
@@ -349,12 +352,33 @@ class RealPages(unittest.TestCase):
             ({"label": "Average", "works": "average", "field": "Amount", "counts": "all"}, page("`Average: ${entries.length ? Math.round(total(entries) / entries.length) : 0}`"), page("`Average: ${money(total(entries) / 3)}`")),
             ({"label": "Biggest", "works": "high", "field": "Amount", "counts": "all"}, page("`Biggest: ${money(Math.max(0, ...entries.map((entry) => entry.amount)))}`"), page("`Biggest: ${money(entries[0]?.amount ?? 0)}`")),
             ({"label": "Latest", "works": "late", "counts": "all"}, page("`Latest: ${[...entries].sort((a, b) => b.date.localeCompare(a.date))[0]?.amount ?? 'none'}`"), page("`Latest: ${entries.at(-1)?.amount ?? 'none'}`")),
+            ({"label": "of it is rent", "works": "part", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Rent"}, page("`${Math.round(100 * rent / total(entries))}% of it is rent`", rent), page("`${Math.round(rent)}% of it is rent`", rent)),
             ({"label": "Most", "works": "top", "field": "Amount", "each": "Category", "counts": "all"}, page("`Most: ${most?.[0] ?? 'none'}`", top), page("`Most: ${[...entries].sort((a, b) => b.amount - a.amount)[0]?.category ?? 'none'}`")),
         ]:
             with self.subTest(about["label"]):
                 check = make_check("result", FORM, **about)
                 self.assertEqual(self.caught(right, [check, empty_check(FORM)]), {})
                 self.assertIn(about["label"].removesuffix("s"), self.caught(wrong, [check])["result"])
+
+    def test_the_right_day_everywhere(self) -> None:
+        """On the target laptop, a page showed Sunday for a Monday and was marked as done. On a computer that runs on London time, it is right."""
+        def shows(day: str) -> dict:
+            return without("  row.append(button);", f"  row.append(button, {day}.toLocaleDateString('en-US', {{ weekday: 'long' }}));")
+
+        def spent(today: str) -> dict:
+            return without("  showTotals();\n}", f"  showTotals();\n  find('totals').append(makeLine(`Today: ${{money(total(entries.filter((entry) => entry.date === {today})))}}`));\n}}")
+
+        weekday = make_check("result", FORM, label="", works="weekday", counts="all")
+        today = make_check("result", FORM, label="Today", works="sum", field="Amount", counts="today")
+        self.assertIn("the day of the week of its date", self.caught(FILES, [weekday])["result"])
+        for zone in ("America/New_York", "Asia/Tokyo", "UTC") if os.name != "nt" else (None,):  # Windows always has its own.
+            with self.subTest(zone), mock.patch.dict(os.environ, {"TZ": zone} if zone else {}):
+                self.assertEqual(self.caught(shows("new Date(`${entry.date}T12:00`)"), [weekday]), {})
+                self.assertEqual(self.caught(spent("new Date().toLocaleDateString('en-CA')"), [today]), {})
+                if zone == "America/New_York" or not zone and time.timezone > 0:  # Behind London.
+                    self.assertIn("the day of the week of its date", self.caught(shows("new Date(entry.date)"), [weekday])["result"])
+                if zone in ("America/New_York", "Asia/Tokyo") or not zone and time.timezone:
+                    self.assertIn("Today", self.caught(spent("new Date().toISOString().slice(0, 10)"), [today])["result"])
 
     def test_the_same_again_is_refused(self) -> None:
         check = make_check("refuse", FORM, field="Amount", wrong=SAME)
