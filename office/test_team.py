@@ -57,7 +57,7 @@ class TeamCase(unittest.TestCase):
         return reply
 
     def wait(self) -> None:
-        end = time.monotonic() + 20
+        end = time.monotonic() + 120  # A step on a page opens the browser several times, and a laptop that does more than that takes long.
         while self.team.job:
             self.assertLess(time.monotonic(), end, "nobody finished")
             time.sleep(0.005)
