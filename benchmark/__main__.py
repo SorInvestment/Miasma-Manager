@@ -321,7 +321,7 @@ def run_libraries(model: str, runs: int) -> None:
     RESULTS.mkdir(exist_ok=True)
 
     def saved() -> list[dict]:
-        return [row for row in read_results(suite, "libraries.jsonl") if row["model"] == model]
+        return [row for row in read_results(suite, "libraries.jsonl") if row["model"] == model and libraries.still_counts(row)]
 
     done, todo, crashed = {(row["request"], row["way"], row["run"]) for row in saved()}, libraries.order(runs), 0
     left = [(number, one, way) for number, one, way in todo if (one.id, way, number) not in done]

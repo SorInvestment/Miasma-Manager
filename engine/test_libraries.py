@@ -174,6 +174,9 @@ class Loading(unittest.TestCase):
             const star = kontra.Sprite({ name: 'star', x: 100, y: 50, width: 20, height: 20, color: 'red', dy: 1 });
             kontra.GameLoop({ update() { star.update(); }, render() { star.render(); } }).start();
         </script>""")
+        [wrong, plain] = use_pages([{"page": one, "steps": [{"do": "wait", "seconds": 0.2}, {"do": "drawn", "part": "moon"}]} for one in (page, "<canvas></canvas>")], BROWSER)
+        self.assertIn("It draws: star. Make it with kontra.Sprite({ name: 'moon', ... }), and call its render() in render().", wrong["problem"])
+        self.assertIn("Draw it with box('moon', ...).", plain["problem"])
         [result] = use_pages([{"page": page, "steps": [{"do": "wait", "seconds": 0.2}, {"do": "mark"}, {"do": "wait", "seconds": 0.5}, {"do": "moved", "part": "star", "way": "down", "why": "By itself"}]}], BROWSER)
         self.assertEqual((result["problem"], result["errors"]), (None, []))
 

@@ -279,6 +279,14 @@ REQUESTS = [
 ]
 
 
+# Tries from before a mistake in the measurement was corrected don't count, whatever came out. The other ones never met that mistake.
+CORRECTED = {("kontra", "with"): 2}
+
+
+def still_counts(row: dict) -> bool:
+    return row.get("corrected", 1) == CORRECTED.get((row["library"], row["way"]), 1)
+
+
 def requests_id() -> str:
     """Changes whenever a page, a request, a check, or the page of commands does, so old results are never mixed in."""
     parts = [[one.id, one.goal, one.says, one.shown, one.hidden, *(one.start(way).files for way in WAYS), LIBRARIES[one.library].commands] for one in REQUESTS]
@@ -308,7 +316,7 @@ def prove(name: str) -> list[str]:
 
 
 def try_request(one: Request, way: str, model: str, chat: Callable, number: int) -> dict:
-    about = {"request": one.id, "library": one.library, "way": way}
+    about = {"request": one.id, "library": one.library, "way": way, "corrected": CORRECTED.get((one.library, way), 1)}
     try:
         row = changes.try_change(Try(one, way), model, chat, number)
     except ModelError as error:

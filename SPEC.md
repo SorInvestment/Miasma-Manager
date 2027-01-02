@@ -961,6 +961,8 @@ All four ran in the app's own locked frame on the development computer, without 
 
 Whatever the missing tries would bring lies between these two, so skipping them can't change a decision. It only costs exact numbers: for a library that was stopped early, the report says how many tries were made and skipped, and why the decision was certain.
 
+**One mistake in the measurement, corrected while it ran:** if a game doesn't draw a part that the request names, the app tells the agent how to draw it. On the page with Kontra, it gave the advice for the page without it, `box('apple', ...)`, and that function doesn't exist there. This came up in a try on the development computer, before any result of the laptop for a game was known there. Now the advice fits the page. All tries with Kontra from before count as not made, whatever came out, and run again. All others stay, because their pages never get another text than before.
+
 What limits this measurement:
 
 - The requests, the short pages, and the checks come from the same hand, so they can suit the libraries better than a stranger's would. That is what the fresh requests are for.
