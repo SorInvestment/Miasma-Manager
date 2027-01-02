@@ -49,6 +49,8 @@ function makeRow(entry) {{
 }}
 ```
 I added a note."""
+SHOW = "FILE: script.js\n```javascript\nfunction show() {\n  showList();\n  showTotals();\n  say(total(entries) > 500 ? 'Over budget' : '');\n%s}\n```\nDone."
+CAREFUL = "entries.some((entry) => entry.amount > 200)"
 START, START_CHECKS = STARTS["tracker"].files, STARTS["tracker"].checks
 HTML = START["index.html"].replace("    <button>Add</button>", '    <label>Note <input id="note"></label>\n    <button>Add</button>')
 ADDS_NOTE = NOTE.format(html=HTML, needed="")
@@ -146,7 +148,8 @@ class Planning(PageCase):
         self.assertTrue(engine.approve_steps("money", [step]))
 
     def test_a_new_choice_gets_its_own_check(self) -> None:
-        engine = self.started(STEP, json.dumps({"kind": "choice"}), json.dumps({"field": "Category", "choice": '"Games"'}))
+        step = json.dumps({"steps": [{"title": "One more category", "kind": "change", "goal": "A person can choose Games as a category."}]})
+        engine = self.started(step, json.dumps({"kind": "choice"}), json.dumps({"field": "Category", "choice": '"Games"'}))
         [step], problems = engine.draft("money")
         self.assertEqual((problems, step["checks"][0]["choice"]), ([], "Games"))
 
@@ -159,7 +162,7 @@ class Planning(PageCase):
         written = lambda *goals: json.dumps({"steps": [{"title": "Count", "kind": "change", "goal": goal} for goal in goals]})
         reworded = "A count is next to the total amount."  # With this, the check would look for the amount.
         picked = (json.dumps({"kind": "result"}), json.dumps({"words": "expenses", "works_out": "the sum", "counts": "all of them", "number": "Amount", "choice_of": "Category"}))
-        engine = self.open(f"## Goal\nA page.\n\n## Features\n- {wish}\n\n## Done when\n- It works.", written(reworded), *picked, written(reworded), *picked, written("It counts.", "It greets."), *picked * 2)
+        engine = self.open(f"## Goal\nA page.\n\n## Features\n- {wish}\n\n## Done when\n- It works.", written(reworded), *picked, written(reworded), *picked, written("It counts the expenses.", "It greets me above the expenses."), *picked * 2)
         engine.start_project("Money")
         engine.brainstorm("money", "I want to track my expenses.")
         engine.approve_plan("money")
@@ -171,7 +174,7 @@ class Planning(PageCase):
         [step], _ = engine.draft("money", wish + " Nothing else.")
         self.assertEqual(step["goal"], wish + " Nothing else.")
         steps, _ = engine.draft("money", "Count them, and greet me.")  # Two steps for one wish are two parts of it.
-        self.assertEqual([step["goal"] for step in steps], ["It counts.", "It greets."])
+        self.assertEqual([step["goal"] for step in steps], ["It counts the expenses.", "It greets me above the expenses."])
 
     def test_the_manager_reads_what_it_can_choose_from(self) -> None:
         form = read_form(STARTS["tracker"].files)
@@ -237,7 +240,8 @@ class Planning(PageCase):
 
     def test_a_description_is_not_taken_for_words(self) -> None:
         long = json.dumps({"words": "The page shows the word expenses whenever there is at least one.", "when": "there are entries in the list"})
-        engine = self.started(STEP, json.dumps({"kind": "words"}), long, json.dumps({"kind": "words"}), json.dumps({"words": "Welcome back", "when": "there are entries in the list"}))
+        step = json.dumps({"steps": [{"title": "Greet me", "kind": "change", "goal": "The page shows Welcome back when there are expenses."}]})
+        engine = self.started(step, json.dumps({"kind": "words"}), long, json.dumps({"kind": "words"}), json.dumps({"words": "Welcome back", "when": "there are entries in the list"}))
         [step], problems = engine.draft("money")
         self.assertEqual((problems, step["checks"][0]["words"]), ([], "Welcome back"))
 
@@ -278,7 +282,7 @@ class Building(PageCase):
         self.assertIn("showTotals", task["result"]["script.js"])
         self.assertEqual(task["report"]["changes"]["changed"], ["script.js: say", "script.js: add", "script.js: makeRow"])
         self.assertEqual((task["report"]["untested"], {row["screen"] for row in task["report"]["checks"]}), ([], {""}))
-        self.assertEqual(len(task["report"]["checks"]), 1 + len(START_CHECKS) + 2)
+        self.assertEqual(len(task["report"]["checks"]), 1 + len(START_CHECKS) + 3)
         engine.accept(task["id"])
         self.assertIn('id="note"', engine.code("money").files()["index.html"])
         self.assertEqual(engine.projects()[0]["done"], 1)
@@ -337,6 +341,27 @@ class Building(PageCase):
         self.assertEqual((task["state"], task["report"]["verdict"]), ("needs you", "passed"))
         self.assertEqual([check["kind"] for check in task["checks"]], ["words", "total"])
         engine.accept(task["id"])
+
+    def warns_twice(self, goal: str, *replies: str) -> dict:
+        """A page that already says Over budget gets a second warning."""
+        engine, form, step = self.started(SHOW % "", *replies), read_form(START), {"title": "Warn me", "agent": "upgrader", "files": PAGE}
+        engine.allow("money")
+        engine.approve_steps("money", [step | {"goal": "Show Over budget above 500.", "checks": [make_check("words", form, words="Over budget", when="total", limit="500")]}])
+        engine.accept(engine.work("money")["id"])
+        engine.approve_steps("money", [step | {"goal": goal, "checks": [make_check("words", form, words="Careful", when="entry", limit="200")]}])
+        return engine.work("money")
+
+    def test_two_messages_in_one_place_go_back_to_the_agent(self) -> None:
+        """A real answer. Both warnings can be there, so the player isn't asked which one is right."""
+        html = START["index.html"].replace('<p id="message"></p>', '<p id="message"></p><p id="careful"></p>')
+        own = f"FILE: index.html\n```html\n{html}```\n\n" + SHOW % f"  find('careful').textContent = {CAREFUL} ? 'Careful' : '';\n"
+        task = self.warns_twice("Show Careful while one expense is above 200.", SHOW % f"  if ({CAREFUL}) say('Careful');\n", own)
+        self.assertEqual((task["state"], task["report"]["fixes"]), ("needs you", 1))
+        self.assertIn('"Careful" took its place. Give it an element of its own in index.html, such as <p id="over-budget"></p>.', self.model.asked[-1]["messages"][1]["content"])
+
+    def test_a_message_that_has_to_replace_another_is_a_question(self) -> None:
+        task = self.warns_twice("Show Careful instead of Over budget while one expense is above 200.", SHOW % f"  if ({CAREFUL}) say('Careful');\n")
+        self.assertEqual((task["state"], task["report"]["asks"]), ("stopped", True))
 
     def test_a_changed_page_needs_permission(self) -> None:
         engine = self.started(STEP, *PICKED)

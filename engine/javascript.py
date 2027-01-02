@@ -37,6 +37,25 @@ def blank(code: str) -> str | None:
     return "".join(out)
 
 
+def living(code: str) -> str:
+    """Like blank, but with the code that a text has inside ${ and }."""
+    out, place = list(blank(code)), 0
+    while place < len(code):
+        if out[place] != '"':
+            place += 1
+            continue
+        end, inner = text_end(code, place), place + 1
+        while code[place] == "`" and inner < end - 1:
+            if code.startswith("${", inner):
+                stop = bracket_end(code, inner + 1)
+                out[inner + 2:stop - 1] = living(code[inner + 2:stop - 1])
+                inner = stop
+            else:
+                inner += 1 + (code[inner] == "\\")
+        place = end
+    return "".join(out)
+
+
 def text_end(code: str, place: int) -> int | None:
     """Where a text or a pattern ends that starts here."""
     quote, place, group = code[place], place + 1, False
@@ -191,6 +210,41 @@ def never_works(code: str) -> list[str]:
             if name.isidentifier() and DEFINES.findall(plain).count(name) == 1 and not any(re.search(rf"(?<![\w$]){name}(?![\w$])", "".join(one)) for one in TAKES.findall(plain)):
                 found += [name] * bool(re.search(rf"(?:^|[\n{{;)>])\s*{name}\s*=(?![=>])", plain))
     return found
+
+
+def shorthand(before: str) -> bool:
+    """Whether a name stands alone in an object, as in { total }. There, it is also the name of a part."""
+    depth = 0
+    for letter in reversed(before):
+        depth += (letter in ")]}") - (letter in "([{")
+        if depth < 0:
+            return letter == "{" and before.rstrip()[-1] in "{,"
+    return False
+
+
+def own_names(code: str) -> str:
+    """Give a value another name if it hides the function that it comes from, as in const total = total(entries). That line always fails.
+
+    Small models write it often, and repeat it in every fix, because the error is about the order of the code. What is called stays the function.
+    """
+    functions = definitions(code)
+    if not functions:
+        return code
+    for name in filter(str.isidentifier, functions):
+        for found in reversed(list(re.finditer(rf"\b(?:const|let|var)\s+({re.escape(name)})\s*=(?!=)", blank(code)))):
+            plain, depth, end = blank(code), 0, found.end()
+            while end < len(plain) and depth >= 0:
+                depth += (plain[end] in "([{") - (plain[end] in ")]}")
+                end += 1
+            block = living(code)[found.start(1):end]
+            uses = [use for use in re.finditer(rf"(?<![\w$.]){re.escape(name)}(?![\w$])(?!\s*\()", block) if not (re.match(r"\s*:", block[use.end():]) and re.search(r"[{,]\s*$", block[:use.start()]))]
+            called, short = re.search(rf"(?<![\w$.]){re.escape(name)}\s*\(", block), any(shorthand(block[:use.start()]) for use in uses)
+            if depth >= 0 or not called or short or FUNCTION.match(plain[found.end() - 1:]):
+                continue
+            new = next(one for one in (f"{name}Value", *(f"{name}Value{number}" for number in range(2, 99))) if one not in code)
+            for use in reversed(uses):
+                code = code[:found.start(1) + use.start()] + new + code[found.start(1) + use.end():]
+    return code
 
 
 def is_function(statement: str) -> bool:

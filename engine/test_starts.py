@@ -8,10 +8,10 @@ from contextlib import redirect_stdout
 from unittest.mock import patch
 
 from . import __main__ as terminal
-from .features import describe_feature, make_check, payments_check, read_form, run_features, use_for
-from .kinds import MORE, dollars, make_payments, month_sums, monthly_payment, write_file
+from .features import describe_feature, make_check, payments_check, read_form, run_features, stays_check, use_for
+from .kinds import ALWAYS, MORE, NEEDS, NEVER, dollars, make_payments, month_sums, monthly_payment, write_file
 from .page import find_browsers
-from .pages import pick_more
+from .pages import a_text, made_up, pick_more, untested
 from .project import Refused
 from .starts import STARTS, TERMINAL, suggest
 from .test_engine import PLAN, EngineCase, FakeModel
@@ -187,6 +187,20 @@ class RealPages(unittest.TestCase):
             checks = [make_check(kind, [], **InWords.ABOUT.get(kind, {})) for kind in start.more if kind not in there]
             self.assertEqual(list(caught(FILES[name], checks)), [check["kind"] for check in checks], name)
 
+    def test_what_was_there_has_to_stay(self) -> None:
+        for start, old, new, gone in (
+            ("website", '<img alt="A picture of my place">', '<img alt="Me at work"><img alt="My dog">', 'the picture "A picture of my place"'),
+            ("website", '<a href="#offer">What I offer</a>', '<a href="#offer">Prices</a>', 'the menu item "What I offer"'),
+            ("game", 'id="stop"', 'id="stop" hidden', 'the button "Stop"'),
+        ):
+            files = FILES[start] | {"index.html": FILES[start]["index.html"].replace(old, new)}
+            self.assertNotEqual(files, FILES[start])
+            self.assertIn(f"the page had {gone}. It is gone now", caught(files, [stays_check(FILES[start])])["stays"])
+        longer = FILES["website"] | {"index.html": FILES["website"]["index.html"].replace("My website", "The bakery").replace("<h2>About</h2>", "<h2>About me</h2>")}
+        self.assertEqual(caught(longer, [stays_check(FILES["website"])]), {})
+        always = {start: [[check["kind"] for check in STARTS[start].always(files, [], replaces)] for replaces in (False, True)] for start, files in FILES.items() if start != "tracker"}
+        self.assertEqual(always, {"bank": [["payments", "stays"], ["payments"]], "website": [["stays"], []], "game": [["stays"], []]})
+
     def test_payments_from_before_have_to_survive(self) -> None:
         check = payments_check(FILES["bank"])
         self.assertEqual(caught(FILES["bank"], [check]), {})
@@ -242,6 +256,69 @@ class Building(EngineCase):
             model = FakeModel(json.dumps({"kind": kind}), json.dumps(answers))
             self.assertEqual(pick_more(model.ask, STARTS[start], wish, 1, []), (kind, expected))
 
+    def test_an_ordinary_word_is_no_text_to_look_for(self) -> None:
+        for words, wish, right in (
+            ("paddle", "The left paddle moves with the mouse.", False), ("most", "Show the day on which I spent the most.", False), ("who won", "The page shows who won.", False),
+            ("seconds", "The page shows how long the game has been going, in seconds.", False), ("The page", "The page shows the time.", False),
+            ("Game over", "With 10 points, it shows Game over.", True), ("open daily", "it should say open daily", True), ("i won", "It says: i won", True),
+            ("Time is up!", "After a minute, 'Time is up!' stands on the page.", True), ("Ana", "The names stand next to the score, such as Ana 0 : 0 Ben.", True),
+        ):
+            self.assertEqual(a_text(words, wish), right, wish)
+
+    def test_nothing_in_a_check_is_made_up(self) -> None:
+        for wish, kind, about, wrong in (
+            ("The page shows what I charge: Logo $1,150, Poster $40.", "pairs", {"pairs": ["Logo: $1,150", "Poster: $40"]}, False),
+            ("The page shows the word Sport and how much went out for payments with Gym in them.", "group", {"word": "Gym", "group": "Sport"}, False),
+            ("The page shows the word Sport and how much went out for payments with Gym in them.", "group", {"word": "Rent", "group": "Sport"}, True),
+            ("When more than $500 went out in a month, it says Careful.", "over", {"words": "Careful", "limit": "900"}, True),
+            ("The key P pauses the game.", "part", {"part": "pause button"}, True),
+            ("A button called Empty it removes all payments.", "file words", {"words": "Empty it"}, True),
+            ("The page says: Closed until May 4.", "says", {"words": "Closed until May 4"}, False),
+        ):
+            self.assertEqual(made_up(make_check(kind, [], **about), wish), wrong, wish)
+        for wish, words, limit, wrong in (
+            ("The page shows Over budget while everything is above 500.", "Over budget", "500", False), ("The page shows Over budget while everything is above 500.", "Over budget", "900", True),
+            ("It shows how many are late, such as Late: 2", "Late: 1", "", False), ("It shows how many are late, such as Late: 2", "Open: 1", "", True),
+        ):
+            self.assertEqual(made_up({"kind": "words", "words": words, "limit": limit}, wish), wrong, words)
+
+    def test_answers_that_the_wish_does_not_have_are_left_out(self) -> None:
+        for start, wish, kind, answers, expected in (
+            ("website", "The page shows two prices: Logo $150 and Poster $40.", "pairs", {"pairs": ["Haircut: $30", "Logo: $150", "Poster: $40"]}, {"pairs": ["Logo: $150", "Poster: $40"]}),
+            ("bank", "A button called Sort puts the payment that cost the most at the top.", "sorted", {"first": "money that came in", "button": "Sort"}, {"first": "money that went out", "button": "Sort"}),
+            ("game", "The game draws a part called wall.", "part", {"part": "wall part"}, {"part": "wall"}),
+        ):
+            model = FakeModel(json.dumps({"kind": kind}), json.dumps(answers))
+            self.assertEqual(pick_more(model.ask, STARTS[start], wish, 1, []), (kind, expected))
+
+    def test_a_kind_is_offered_only_if_the_wish_is_about_it(self) -> None:
+        for start, wish, kind, offered in (
+            ("game", "It beeps when a player gets a point.", "sound", False), ("game", "It beeps when the ball hits a paddle.", "sound", True),
+            ("bank", "A month says In the red if more went out than came in.", "bars", False), ("bank", "A chart shows what went out in each month.", "bars", True),
+            ("bank", "The page shows the shop that cost the most.", "group", False), ("bank", "Payments with Gym in them belong to Sport.", "group", True),
+            ("bank", "The list above the chart is gray.", "over", False), ("bank", "It warns me above $300 in a month.", "over", True),
+            ("website", "The contact part shows when I am there.", "opens", False), ("website", "A click on Hours shows when I am there.", "opens", True),
+            ("game", "With 7 points, the page shows the words Match point.", "part", False), ("game", "There is a wall in the middle.", "part", True),
+        ):
+            model = FakeModel(json.dumps({"kind": {"bank": "group", "website": "opens", "game": "part"}[start]}), "{}")
+            pick_more(model.ask, STARTS[start], wish, 1, [])
+            self.assertEqual(f"\n{kind}: " in model.asked[0]["messages"][0]["content"], offered, wish)
+            self.assertNotIn("such as", model.asked[1]["messages"][-1]["content"])  # A small model answers with the example.
+        self.assertLessEqual(NEVER.keys(), MORE.keys())
+        self.assertEqual(MORE.keys() - NEEDS.keys(), ALWAYS)
+
+    def test_it_says_what_no_check_looks_at(self) -> None:
+        for wish, kind, about, left in (
+            ("After 45 seconds, the page shows Half time.", "later", {"words": "Half time"}, ["After 45 seconds"]),
+            ("When more than $1,500 went out in a month, it says Too much.", "over", {"words": "Too much", "limit": "1500"}, []),
+            ("The page says: Closed until May 4.", "says", {"words": "Closed until May 4"}, []),
+            ("The page shows 3 prices: Logo $150, Poster $40, and Flyer $15.", "pairs", {"pairs": ["Logo: $150", "Poster: $40"]}, ["3", "$15"]),
+            ("The page shows 2 prices: Logo $150 and Poster $40.", "pairs", {"pairs": ["Logo: $150", "Poster: $40"]}, []),
+            ("It gets faster, and after 20 points, it stops.", "faster", {}, ["20 points"]),
+        ):
+            self.assertEqual(untested(wish, [make_check(kind, [], **about)]), left, wish)
+        self.assertEqual(untested("The page shows Late if 2 tasks are late.", []), ["2"])
+
     def test_a_button_is_asked_for_only_if_there_is_one(self) -> None:
         answers = {"amount": "Loan", "rate": "Rate", "months": "Months"}
         for wish, button in (("It works out a loan from Loan, Rate, and Months, after a click on a button that says Go.", {"button": "Go"}), ("It works out a loan from Loan, Rate, and Months.", {})):
@@ -260,9 +337,16 @@ class Building(EngineCase):
         task = engine.work("mine")
         self.assertEqual(task["state"], "needs you", task["report"]["problems"])
         self.assertEqual({key: task["checks"][0][key] for key in ("words", "limit")}, {"words": "Too much", "limit": "900"})
-        self.assertEqual(task["report"]["checks"][-1]["name"], describe_feature({"kind": "payments"}))
+        self.assertEqual([row["name"] for row in task["report"]["checks"][-2:]], [describe_feature({"kind": kind}) for kind in ("payments", "stays")])
         engine.accept(task["id"])
         self.assertEqual(engine.projects()[0]["done"], 1)
+
+    def test_a_finished_step_says_what_to_try(self) -> None:
+        says = 'FILE: script.js\n```javascript\nconst note = document.createElement("p");\nnote.textContent = "We are closed";\ndocument.querySelector("main").append(note);\n```\nDone.'
+        engine = self.working("A website for my shop", "When it is Monday, the page says 'We are closed'.", '{"kind": "says"}', '{"words": "We are closed"}', says)
+        task = engine.work("mine")
+        self.assertEqual((task["state"], task["report"]["untested"]), ("needs you", ["When it is Monday"]))
+        self.assertIn("none of them looked at this: When it is Monday. Try it yourself.", " ".join(row["text"] for row in engine.history("mine")))
 
     def test_a_computer_player_replaces_the_keys(self) -> None:
         picked = json.dumps({"kind": "alone"}), json.dumps({"part": "right paddle"})

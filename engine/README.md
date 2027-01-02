@@ -51,6 +51,15 @@ python -m engine.try_features
 
 If an agent is still stuck after 3 fixes, it stops, keeps its best version, and shows what failed. It also points out checks that failed every time, because the check may be the mistake. You can split the task into smaller ones, remove a check that is wrong or out of date, or leave the task out.
 
+## Big plans, and working while you are away
+
+This works for projects with a page.
+
+- **A plan with more than 4 features is built in parts.** Each part ends with something you can use. Only the next part is planned step by step, from what the page really is by then.
+- **A stuck step doesn't stop the others.** The Manager splits it in two once, without asking. If that doesn't help, the team goes on with the steps that don't need it. Plain code decides which ones do, from the names that each step adds.
+- **The team can work alone,** on up to 10 steps. Type `alone` when the steps are on the screen. Every step needs a check, because nobody is there to look. Plug the laptop in and leave it open: the app asks the computer to stay awake until the work is done.
+- **Nothing in your project changes meanwhile.** When you are back, you go through the steps one at a time. If you throw one away, the steps that need it go too. If the app was closed in between, it goes on after the last finished step.
+
 ## Projects with a page
 
 A project can run as a page instead of in the terminal. Then it starts from a page that works already, and the agents add one feature at a time to its three files: `index.html`, `style.css`, and `script.js`.
@@ -65,6 +74,7 @@ A project can run as a page instead of in the terminal. Then it starts from a pa
 The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan. Before that, the app says how often changes to this page worked in our tests. [The numbers](../SPEC.md#build-3-starting-points)
 
 - **A step keeps your words.** When each wish gets its own step, the step says exactly what you approved, and the Manager only adds a title. A small model that says it again leaves out half of it, or adds a word that changes the check.
+- **Some mistakes are repaired or explained without the AI.** A value that hides its own function, as in `const total = total(entries)`, gets another name. And if a page writes the right words but something else replaces them, the agent is told what took their place.
 - **The AI picks the check, and plain code does it.** The Manager only says what kind of feature it is. Plain code uses the page the way a person does, and works out the right result itself. You can pick another kind of check. For a list, it makes up three entries:
 
   | Kind | What has to happen after the three entries |
@@ -109,6 +119,8 @@ To use the page with your own data, open it in the office. Without Edge, Chrome,
 | `core.py` | The task queue, the agent loop, the event log, and your decisions |
 | `manager.py` | Turns an idea into a plan and steps, and checks both with plain code |
 | `agent.py` | What each agent is told, how its reply is read, and what is kept from the old file |
+| `shift.py` | Which step can be next, which ones need each other, and how a big plan is split into parts |
+| `awake.py` | Keeps the computer awake while the team works alone |
 | `pages.py` | The Manager's part for pages: which steps an idea needs, and what kind of check fits each one |
 | `starts.py` | The pages that a project can start from, and which one fits an idea |
 | `features.py` | Turns a kind of check for a list into steps on the page, and works out the right result |

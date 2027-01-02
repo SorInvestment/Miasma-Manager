@@ -1,3 +1,4 @@
+import contextlib
 import json
 import tempfile
 import threading
@@ -56,7 +57,7 @@ class TeamCase(unittest.TestCase):
         return reply
 
     def wait(self) -> None:
-        end = time.monotonic() + 20
+        end = time.monotonic() + 120  # A step on a page opens the browser several times, and a laptop that does more than that takes long.
         while self.team.job:
             self.assertLess(time.monotonic(), end, "nobody finished")
             time.sleep(0.005)
@@ -106,6 +107,48 @@ class Flow(TeamCase):
         self.do("undo")
         self.assertEqual((self.states(), self.project["undo"]), (["done", "undone"], "Add two numbers"))
         self.assertEqual(self.project["history"][0]["text"], "You undid: Ask for two numbers")
+
+    def test_the_team_works_alone_until_the_player_is_back(self) -> None:
+        team = self.open(PLAN, STEPS, *CHECKS, answer(GOOD), answer(PROGRAM))
+        self.do("new", title="Calc", text="a calculator")
+        self.do("approve")
+        self.do("build", alone=True)
+        self.assertEqual((self.states(), self.project["shift"]), (["waiting", "waiting"], False))
+        with mock.patch("office.team.awake", wraps=contextlib.nullcontext) as awake:
+            self.do("allow", alone=True)
+        awake.assert_called_once()
+        self.assertEqual((self.states(), self.project["shift"], self.project["current"]), (["needs you", "needs you"], False, 1))
+        self.assertEqual(team.engine.code("calc").files(), {})
+        self.do("decide", task=1, choice="accept")
+        self.assertEqual((self.states(), self.project["current"]), (["done", "needs you"], 2))
+        self.do("decide", task=2, choice="accept")
+        self.assertEqual(self.states(), ["done", "done"])
+
+    def test_a_shift_that_was_cut_off_goes_on_when_the_office_opens(self) -> None:
+        self.open(PLAN, STEPS, *CHECKS, answer(GOOD), ModelError("Ollama stopped answering."))
+        self.do("new", title="Calc", text="a calculator")
+        self.do("approve")
+        self.do("build")
+        self.do("allow", alone=True)
+        self.assertEqual((self.states(), self.project["shift"], self.team.trouble), (["needs you", "waiting"], True, "Ollama stopped answering."))
+        self.open(answer(PROGRAM))
+        self.wait()
+        self.assertEqual((self.states(), self.project["shift"]), (["needs you", "needs you"], False))
+
+    def test_stopping_ends_a_shift(self) -> None:
+        hold = threading.Event()
+        team = self.open(PLAN, STEPS, *CHECKS, answer(GOOD), hold, answer(PROGRAM))
+        self.do("new", title="Calc", text="a calculator")
+        self.do("approve")
+        self.do("build")
+        team.do("allow", {"project": "calc", "alone": True})
+        while self.states() != ["needs you", "working"]:
+            time.sleep(0.005)
+        team.do("stop", {})
+        hold.set()
+        self.wait()
+        self.assertEqual((self.states(), self.project["shift"]), (["needs you", "waiting"], False))
+        self.assertIn("You stopped the shift. 1 finished, 0 stuck, and 1 not started.", [event["text"] for event in self.project["history"]])
 
     def test_no_code_runs_before_the_player_allows_it(self) -> None:
         self.open(PLAN, STEPS, *CHECKS, answer(GOOD))

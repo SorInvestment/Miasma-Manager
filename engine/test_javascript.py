@@ -1,8 +1,8 @@
 import unittest
 from pathlib import Path
 
-from .agent import read_reply
-from .javascript import blank, definitions, keep_rest, names, never_used, never_works, outside, rules, selector, split
+from .agent import keep_rest as merge, read_reply
+from .javascript import blank, definitions, keep_rest, names, never_used, never_works, outside, own_names, rules, selector, split
 from .project import PAGE
 from .review import compare, false_claims
 
@@ -125,6 +125,25 @@ class NeverWorks(unittest.TestCase):
             self.assertEqual(never_works(f"const tasks = [];\n{code}\n"), [], code)
         self.assertEqual(never_works("let tasks = [];\ntasks = [1];\n"), [])
         self.assertEqual(never_works("const tasks = ["), [])
+
+
+class OwnNames(unittest.TestCase):
+    TOTAL = "function total(list) { return list.length; }\n"
+
+    def test_a_value_that_hides_its_function(self) -> None:
+        for before, after in (
+            ("function check() {\n  const total = total(entries);\n  if (total > 5) say(`${total} is more than total`);\n}", "function check() {\n  const totalValue = total(entries);\n  if (totalValue > 5) say(`${totalValue} is more than total`);\n}"),
+            ("find('x').onclick = () => { let total = 1 + total(a); say('total', all.total, { total: total }); };", "find('x').onclick = () => { let totalValue = 1 + total(a); say('total', all.total, { total: totalValue }); };"),
+            ("function f() { if (a) { const total = total(a); } return total(b); }", "function f() { if (a) { const totalValue = total(a); } return total(b); }"),
+            ("const totalValue = 1;\nfunction f() { const total = total(a); return total; }", "const totalValue = 1;\nfunction f() { const totalValue2 = total(a); return totalValue2; }"),
+        ):
+            self.assertEqual(own_names(self.TOTAL + before), self.TOTAL + after)
+        self.assertIn("const totalValue = total(entries);", merge(self.TOTAL, "function f() { const total = total(entries); return total; }", "script.js")[0])
+
+    def test_everything_else_stays(self) -> None:
+        for code in ("function f() { const total = 5; return total; }", "function f() { const total = (x) => x; return total(1); }", "function f() { const sum = total(a); return sum; }", "// const total = total(a)\nsay('const total = total(a)');",
+                     "function f() { const total = total(a); return { total }; }", "function f() { const total = total(a); return { a, total, b }; }", "function f() {"):
+            self.assertEqual(own_names(self.TOTAL + code), self.TOTAL + code)
 
 
 class Replies(unittest.TestCase):

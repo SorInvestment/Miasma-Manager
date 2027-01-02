@@ -327,10 +327,12 @@ class RealPages(unittest.TestCase):
         sort, only = {"field": "Amount", "first": "low"}, {"field": "Category", "choice": "Food"}
         for name, does, about, right, wrong, why in [
             ("Sort", "sort", sort, "find('list').replaceChildren(...[...entries].sort((a, b) => a.amount - b.amount).map(makeRow));", "entries.sort((a, b) => a.amount - b.amount); show();", "The order is"),
-            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.map(makeRow));", "It still shows"),
+            ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.map(makeRow).reverse());", "It still shows"),
             ("Only Food", "only", only, "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();", "find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow));", "also when something is added then"),
             ("Start over", "clear", {}, "entries.length = 0; save();", "entries.length = 0; show();", "but the page still shows"),  # It never saves that.
             ("Undo", "undo", {}, "entries.push(last); save();", "say('It is back.');", "the entry that was deleted"),
+            ("Undo", "undo", {}, "entries.push(last); save();", "return last;", 'Nothing on the page changes after a click on "Undo"'),
+            ("Start over", "clear", {}, "entries.length = 0; save();", "return last;", 'Nothing on the page changes after a click on "Start over"'),
             ("Dark", "change", {}, "document.body.style.background = 'black';", "document.title = 'Dark';", 'Nothing on the page changes after a click on "Dark".'),
         ]:
             with self.subTest(name):
@@ -379,6 +381,14 @@ class RealPages(unittest.TestCase):
                     self.assertIn("the day of the week of its date", self.caught(shows("new Date(entry.date)"), [weekday])["result"])
                 if zone in ("America/New_York", "Asia/Tokyo") or not zone and time.timezone:
                     self.assertIn("Today", self.caught(spent("new Date().toISOString().slice(0, 10)"), [today])["result"])
+
+    def test_a_message_that_something_else_replaces(self) -> None:
+        """A page has one line for messages. Two steps that both use it lose the first one, and nobody sees why."""
+        check = make_check("result", FORM, label="Biggest", works="high", field="Amount", counts="all")
+        biggest = "  showTotals();\n  say(`Biggest: ${money(Math.max(0, ...entries.map((entry) => entry.amount)))}`);"
+        for then, why in ((" say('Saved');", '"Saved" took its place'), (" say('');", "that was emptied again")):
+            self.assertRegex(self.caught(without("  showTotals();\n}", f"{biggest}{then}\n}}"), [check])["result"], rf'It wrote "Biggest: .+" into <p id="message".*>, but then {why}')
+        self.assertNotIn("It wrote", self.caught(FILES, [check])["result"])
 
     def test_the_same_again_is_refused(self) -> None:
         check = make_check("refuse", FORM, field="Amount", wrong=SAME)

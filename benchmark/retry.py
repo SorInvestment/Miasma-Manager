@@ -52,6 +52,7 @@ def practice(task: Task, files: dict[str, str]) -> str | None:
     output = result.stderr
     if result.returncode == 0 and re.search(r"^Ran [1-9]\d* tests?.*^OK", output, re.MULTILINE | re.DOTALL):
         return None
+    output = re.sub(r"^(Ran \d+ tests?) in .*$", r"\1", output, flags=re.MULTILINE)  # The time is another one in every run, and the same question should get the same answer.
     for place in sorted(places, key=len, reverse=True):
         output = output.replace(place, "").replace('File "/', 'File "').replace('File "\\', 'File "')
     # Keep each failure, without the progress line, separators, and pointer marks.

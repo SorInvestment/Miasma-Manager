@@ -7,7 +7,12 @@ const IDLE = { builder: "idle", fixer: "idle", upgrader: "idle", manager: "idle"
 const PASSED = { verdict: "passed", checks: [{ name: "a", problem: null }], still: 1 };
 const ASKS = { verdict: "failed", asks: true, checks: [{ name: "a", problem: "no", earlier: true }], still: 1 };
 const task = (state, changes) => ({ id: 1, title: "Add", agent: "builder", state, draft: null, report: PASSED, ...changes });
-const team = (project, busy = null) => ({ busy, open: { title: "Calc", plan: "x", approved: true, allowed: true, draft: null, tasks: [], people: IDLE, history: [{ who: "Builder", text: "Started: Add" }], ...project } });
+const OPEN = ["waiting", "needs you", "stopped", "working", "fixing", "in review"];
+const numbered = (project) => {
+  const tasks = (project.tasks ?? []).map((one, i) => ({ ...one, id: i + 1 }));
+  return { ...project, tasks, current: tasks.find((one) => OPEN.includes(one.state))?.id };
+};
+const team = (project, busy = null) => ({ busy, open: { title: "Calc", plan: "x", approved: true, allowed: true, draft: null, tasks: [], people: IDLE, history: [{ who: "Builder", text: "Started: Add" }], ...numbered(project) } });
 const text = (project) => now(team(project))?.text;
 
 test("the player always knows what is next in a project", () => {
@@ -120,7 +125,14 @@ test("the board shows where a project stands", () => {
   assert.deepEqual(names(["done", "done", "done", "done", "done", "needs you"]), [2, 3, 4, 5]);
 });
 
-test("the first open step is the one that counts", () => {
-  assert.equal(openTask({ tasks: [task("done"), task("undone"), task("fixing", { id: 3 }), task("waiting")] }).id, 3);
-  assert.equal(openTask({ tasks: [task("skipped")] }), undefined);
+test("the engine says which step counts", () => {
+  const tasks = [task("stopped"), task("needs you", { id: 3, title: "Ask" }), task("waiting", { id: 4 })];
+  assert.equal(openTask({ tasks, current: 3 }).title, "Ask");
+  assert.equal(openTask({ tasks: [task("skipped")], current: null }), undefined);
+});
+
+test("a plan with more parts is not finished after the first one", () => {
+  const part = { features: ["Shops"], number: 2, of: 3 };
+  assert.equal(text({ tasks: [task("done")], part }), "Plan the next part");
+  assert.equal(text({ tasks: [task("start")], part: { ...part, number: 1 } }), "Ask the Manager for the steps");
 });

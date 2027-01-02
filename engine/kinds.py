@@ -16,6 +16,23 @@ LAYOUTS = ("one column for the amount", "separate columns for money out and mone
 WAYS = ("up", "down", "left", "right")
 PLAYERS = [{"part": "left paddle", "up": "w", "down": "s"}, {"part": "right paddle", "up": "ArrowUp", "down": "ArrowDown"}]
 MONTHS = ("2025-11", "2025-12", "2026-01")
+# A small model picks the nearest kind, even if nothing fits. So a kind is offered only if the wish has one of these words. The last kind of each page has none.
+NEEDS = {kind: rf"\b(?:{words})\b" for kind, words in {
+    "months": r"months?|monthly", "layouts": r"banks?|columns?|files?|formats?|layouts?", "odd": r"lines?|rows?|empty|missing|without|broken", "unreadable": r"read|opens?|wrong|empty|files?",
+    "group": r"belongs?|groups?|grouped|categor(?:y|ies)|counts? (?:as|for|towards?)|goes (?:to|into|under)|together|in total|all of them",
+    "over": r"(?:more than|over|above)\W+\d\S*|limits?|exceeds?|too much|at most|budget", "loan": r"loans?|mortgages?|borrow\w*|credit",
+    "find": r"search\w*|finds?|look\w* (?:for|up)|types?|typing|filters?", "sorted": r"sort\w*|order\w*|top|first", "bars": r"bars?|charts?|graphs?|diagrams?",
+    "menu": r"menu|links?|leads?", "phone": r"phones?|mobile|small screens?", "described": r"descri\w+|blind|alt|screen readers?", "section": r"parts?|sections?|areas?|chapters?|menu",
+    "pairs": r"\S*\d\S*|prices?|costs?|hours|next to", "gallery": r"pictures?|photos?|images?|gallery", "opens": r"click\w*|press\w*|taps?|opens?|buttons?|questions?|unfolds?",
+    "keys": r"keys?|keyboard|press\w*|arrows?|letters?", "bounce": r"bounc\w+|comes? back|hits?", "stop": r"stops?|pauses?|paused", "restart": r"restarts?|again|starts? over|new game|resets?",
+    "alone": r"computer|alone|by itself|on its own", "faster": r"fast\w*|speed\w*|quick\w*|slow\w*", "sound": r"sounds?|beeps?|hear|noises?|music|clicks?|pings?",
+    "part": r"draws?|called|named|new|more|another|extra|second|adds?|walls?",
+}.items()}
+NEVER = {
+    "sound": r"\b(?:points?|scores?|miss(?:es)?|wins?|loses?)\b",  # It only listens when the ball hits a paddle.
+    "part": r"\b(?:words?|says?)\b",
+}
+ALWAYS = {"file words", "says", "later"}  # They look for a text on the page, so they stay for every wish.
 LINES, NUMBER, WORDS = "lines", "number", "words"  # What an answer is. A list of words means that it is one of them.
 
 
@@ -227,7 +244,7 @@ SITE = {
         {"item": ("What is the new menu item called?", WORDS), "texts": ("Which words does that part show? Take a few that matter, separated by commas", LINES)}),
     "pairs": Kind("It shows things next to each other, such as prices", "a list of prices or opening hours", lambda check, luck: [{"do": "pairs", "pairs": [split_pair(line) for line in check["pairs"]]}],
         lambda check: f"The page must show these next to each other: {', '.join(check['pairs'])}.",
-        {"pairs": ("Which ones? Write each as Haircut: $30, separated by commas", LINES)}),
+        {"pairs": ("Which ones? Write each pair with a colon, separated by commas", LINES)}),
     "gallery": Kind("It has more pictures", "the page shows new pictures", lambda check, luck: [{"do": "pictures", "names": check["names"]}, {"do": "described"}],
         lambda check: f"The page must show pictures with these descriptions: {', '.join(check['names'])}.",
         {"names": ("What do the pictures show? Separate them by commas", LINES)}),
@@ -304,7 +321,7 @@ GAME = {
         lambda check: "Play for 5 seconds and hit the ball. There must be a sound."),
     "part": Kind("It has one more part", "the game draws something new, such as a wall", check_part,
         lambda check: f"Start the game. It must draw a part called {check['part']!r}{', and the ball must bounce off it' if check.get('ball') == BOUNCES else ''}.",
-        {"part": ("What is the new part called, such as wall?", WORDS), "ball": ("What does the ball do when it gets there?", [GOES_ON, BOUNCES])}, ("ball",)),
+        {"part": ("What is the new part called?", WORDS), "ball": ("What does the ball do when it gets there?", [GOES_ON, BOUNCES])}, ("ball",)),
     "later": Kind("It shows certain words during the game", "the game says who won, or shows a level", check_later,
         lambda check: f"Play until the page shows {check['words']!r}. {'The ball must stand still then. ' if check.get('then') == STOPS else ''}It must not show that at the start or after Restart.",
         {"words": ("Which words?", WORDS), "then": ("What does the game do then?", [GOES_ON, STOPS])}, ("then",)),
@@ -313,6 +330,11 @@ MORE = BANK | SITE | GAME
 
 
 # ---------- what every kind has in common ----------
+
+def fits(kind: str, wish: str) -> bool:
+    """Whether a wish can mean this kind at all."""
+    return bool(re.search(NEEDS.get(kind, ""), wish, re.IGNORECASE)) and not (kind in NEVER and re.search(NEVER[kind], wish, re.IGNORECASE))
+
 
 def make_more(kind: str, luck: random.Random, about: dict) -> dict:
     """Turn the choice of one of these kinds into a check. Answers that it doesn't ask for are left out."""
@@ -331,7 +353,7 @@ def make_more(kind: str, luck: random.Random, about: dict) -> dict:
             raise Refused("Write down the limit as a number above zero.")
         given |= {name: text} if text else {}
     if kind == "pairs" and not all(all(split_pair(line)) for line in given["pairs"]):
-        raise Refused("Write each pair with a colon, such as Haircut: $30.")
+        raise Refused("Write each pair with a colon, as in name: price.")
     if kind == "opens" and given["words"].lower().strip(".?!") in given["button"].lower():
         raise Refused("Write down what the page shows after the click, and not what is on the button.")
     return {"kind": kind, **given, "luck": luck.randrange(10 ** 6)}

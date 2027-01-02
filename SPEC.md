@@ -105,7 +105,7 @@ Agents may share the same AI model with different instructions. The Secretary sa
 
 ### P0: must have
 
-**R1. Setup and model recommendation**
+**R1. Setup and model recommendation** (planned as phase 12, in section 15)
 - [ ] Starts from a double-click, with no terminal commands
 - [ ] Recommends one model and explains why in plain language
 - [ ] Shows download size and checks disk space before downloading
@@ -268,6 +268,7 @@ These thresholds are starting assumptions, not industry standards.
 | 4. The office | R9, R10, R12 | Beginner test in section 11 passes |
 | 5. Expand | The four builds in section 14. After them, developer mode, more agents and quests, then terminal | Testers return in week two |
 | 6 to 11. Bigger projects | Section 15 | Section 15 has one for each phase |
+| 12. Easy setup | R1, as planned in section 15 | Section 15 has it |
 
 **The portfolio release is the end of phase 4**, with a 2-minute demo video, published benchmark results, and a README explaining the design decisions.
 
@@ -383,7 +384,7 @@ Section 14 names the three biggest risks of the next builds.
 
 ## 14. The next four builds
 
-Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 is finished too, except for one check that was missed by one answer and moved to build 4. Build 3 has begun. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 is finished too, except for one check that was missed by one answer and moved to build 4. Build 3 is done, with a smaller promise than planned. Build 4 is written, and two of its boxes were missed, so it promises less too. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -620,7 +621,7 @@ On the laptop, the peak was 5.5 GB, so unloading after 10 questions stays. Above
 - **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 14 right and 10 wrongly marked done with it, 14 and 11 without it. So it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
-- **Missed by one, and moved to build 4, still open:** in the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaced the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left were all one task, `format_duration`. Fixing that one would be tuning to the benchmark. The last run on the target laptop got 75, and no right answer was broken. The question isn't the same each time, because the errors shown to the model say how many seconds the tests took. That probably explains the one answer more or less, but it isn't proven. So the 76 before was partly luck. This benchmark also has its own loop for fixes, so it never showed whether build 2 kept the coding steps of the app working
+- **Missed by one, moved to build 4, and missed there too, with 74:** in the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaced the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left were all one task, `format_duration`. Fixing that one would be tuning to the benchmark. The last run on the target laptop got 75, and no right answer was broken. The question isn't the same each time, because the errors shown to the model say how many seconds the tests took. That probably explains the one answer more or less, but it isn't proven. So the 76 before was partly luck. This benchmark also has its own loop for fixes, so it never showed whether build 2 kept the coding steps of the app working
 - [x] The fixed engine, best of 3, and the second model are each kept only if they get more of the fresh changes right, without more wrong ones marked as done. Right, wrongly marked done, and stuck are reported separately
 - [x] The last test on the target laptop shows the time per step with and without best of 3. If it is too slow there, best of 3 is turned off. It isn't: 88 s with it and 89 s without, for a typical step
 - [x] Without the second model, everything works as before. It is off, and a step that gets stuck stops where it did
@@ -757,30 +758,130 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 4. In the morning, the player goes through the steps one at a time, sees each change and its checks, and accepts or rejects it. Rejecting a step also drops the ones that need it. There is no "accept all" (principle 4).
 5. The app asks the computer to stay awake until the work is done, and says up front that the laptop has to be plugged in and open.
 
-**What changes:** a new table for milestones, and two new columns for steps: their milestone and what they need. In `core.py`, `work()` no longer stops at the first stuck step. The copy is a second Git folder of the same project.
+**What changes:** a new table for milestones, and new columns for steps: their milestone, what they need, and whether they were split. In `core.py`, the work no longer stops at the first stuck step. A new file, `shift.py`, decides which step can be next, and `awake.py` keeps the computer awake. A second Git folder was planned for the copy, but isn't needed: every finished step already waits in the database, and each one builds on the finished ones before it. The project's folder changes only when the player accepts one. If that changes the lines that a later step stands on, the later step is done again.
+
+**What the first big projects showed**
+
+On the development computer, the big project with twelve things was stopped after 2 hours, in the middle of its second part of three. Four things had passed their checks, and two were stuck, also after they had been split. Two causes stood behind most of it, and neither was about what the step asked for:
+
+- **A value hides the function that it comes from,** as in `const total = total(entries)`. That line always fails, and the error only says "before initialization", so the agent moved the function around and sent the same line again. It is in 105 of 1,062 saved answers. The app now gives the value another name itself. In the project, that alone makes 10 of the 11 answers with it pass their check. Of all the saved pages that were accepted, it changes none.
+- **The page has one line for messages, and every step wants it.** The agent wrote "Biggest: $724.50" there, and the count of the step before replaced it at once. The app only said that the page doesn't show "Biggest". Now it says what the page wrote, where, and what took its place. Whether the agent gets further with that is not measured yet.
+
+The second run, with both fixes, got past the two steps that had been stuck. It showed two more mistakes of the app:
+
+- **A button that isn't connected to anything** looked as if it did the wrong thing. The app said "Every entry was deleted, but the page still shows 161" although the click had done nothing, and the agent corrected the wrong place three times. Now the app says that nothing on the page changes after a click, and what the button needs.
+- **A new warning took the place of an older one.** The app asked the player which of them is right. But both can be there, so now the step goes back to the agent, unless the wish says that one replaces the other.
+
+In the third run, here and on the target laptop, the wish for a button called Oldest first got lost, in two different places:
+
+- **On the laptop, the plan had 11 features instead of 12.** The line was missing, and nothing said so.
+- **Here, the plan had all 12, but without the name of the button.** It only said "a toggle button", so there was no name that a check could click on. This command leaves out a step without a check, and it didn't say so either. In the app, the player would have been asked to choose a check.
+
+**Planned, not built yet, and first in the pull request for phase 6:** if an idea is already a list, its lines become the features word for word, as steps already keep the words that the player approved. For any other idea, the app compares the names and numbers in it with the plan, and shows the player which ones are missing before they approve it. The command says which wishes it leaves out.
+
+**What the coding tasks showed before they were measured**
+
+The laptop's run stopped after 4 of 80 answers, because the 8 tasks that start from code crashed. Running all 16 tasks through the app with their own right answers then showed that one could never pass: the app puts back every function that an answer leaves out, so renaming one was impossible. That would have cost 5 of the 80 answers. Now a part isn't put back if the wish says to rename, remove, or replace exactly that one. The checks, the tasks, and the hidden tests stay as they were, and so do the 4 answers, because nothing changed for tasks without starting code.
+
+**What build 3's second round led to**
+
+In 10 of its 11 misses, the check didn't test the wish. These rules are general, and none was made for one of those 15 requests:
+
+- **A check can only ask for what the wish says.** Every name, number, and text in it has to be in the wish. Otherwise the Manager picks again, and if nothing fits, the app says that it found no check. The model no longer reads examples such as "Haircut: $30", because it answered with them.
+- **A kind of check is offered only if the wish can mean it.** The one for a bar chart needs a word such as "chart" or "bar" in the wish. Only the three kinds that look for words on the page are always offered.
+- **The app says what no check looked at.** That is a number in the wish that no check uses, or a condition such as "After 45 seconds" when the check only looks for words. The step isn't simply done then: the app asks the player to try that part.
+- **What was on the page stays.** After every step on a bank file, a website, or a game, the parts, menu items, buttons, and pictures from before must still be there, unless the wish says to replace or remove something. It refuses none of 65 accepted pages from real models, and none of 65 right answers written by hand.
+
+Measured with the real model on three sets of 15 wishes. Each set was written down before the rule that it tests. "Right" means a fitting check, or no check if the app has no kind for the wish, or if the page already does what it asks:
+
+| Set | Code | Right | of them: fitting check | Wrong check | Fitting check missing |
+|---|---|---|---|---|---|
+| 1 | before | 7 | 7 | 7 | 1 |
+| 1 | only words from the wish, and 7 kinds need a certain word | 10 | 7 | 5 | 0 |
+| 2 | before | 10 | 10 | 5 | 0 |
+| 2 | the same rules as in set 1 | 11 | 9 | 4 | 0 |
+| 2 | every kind needs a certain word | 11 | 10 | 4 | 0 |
+| 3 | before | 9 | 9 | 6 | 0 |
+| 3 | every kind needs a certain word, and a text to look for has to be given in the wish | 12 | 7 | 2 | 1 |
+
+The last row counts, because nothing was changed after it. Wrong checks went from 6 to 2, and that cost 2 of 9 fitting ones:
+
+- "payments with amazon in them are shopping" has none of the words for a group, so a weaker check took its place.
+- For "show Left is the champion", the model answered only "champion", which isn't a text that the wish gives.
+
+If a fitting check is missing, the app says so, and the player picks one or tries the page without it. A wrong check says "passed", so it is worse. But 2 of 15 still get through, and the promise of build 3 stays as small as it is.
+
+What the rules can't see is a wish whose words are all in the check, but with another meaning.
 
 **Done when**
 
-- [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop
-- [ ] When one step is made to get stuck, every step that doesn't need it still gets done
-- [ ] After a night, the real project is unchanged until the player accepts a step
-- [ ] Rejecting a step removes the ones that need it, and the checks of the rest still pass
-- [ ] If the app closes or the laptop sleeps, the shift goes on from the last finished step
-- [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says
+- [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop. **Missed: all 3 parts ran to the end, but 9 steps were accepted.** The promise is smaller now, see below
+- [x] When one step is made to get stuck, every step that doesn't need it still gets done
+- [x] After a night, the real project is unchanged until the player accepts a step
+- [x] Rejecting a step removes the ones that need it, and the checks of the rest still pass
+- [x] If the app closes or the laptop sleeps, the shift goes on from the last finished step
+- [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says. **Missed: 74 of 80.** The other half is met: no right answer got broken. The promise is smaller now, see below
+
+**The big project was missed by one step, and the promise is smaller**
+
+One run on the target laptop at commit `d27a151`: one long wish with twelve things, all 3 parts to the end, 91 minutes, with nobody there.
+
+| Step | Result | Answers |
+|---|---|---|
+| Nothing here yet | Accepted | 1 |
+| Count | Accepted | 1 |
+| Games | Accepted | 1 |
+| Over budget | Skipped | 11 |
+| Biggest expense | Accepted | 4 |
+| Average, first half | Accepted | 14 |
+| Average, second half | Changed nothing | 0 |
+| Careful | Accepted | 4 |
+| Start over | Accepted | 2 |
+| Undo, first half | Skipped | 12 |
+| Undo, second half | Left out, because it needs the first half | 0 |
+| Only Food | Accepted, but wrong | 4 |
+| Note | Accepted | 1 |
+
+- **9 steps were accepted.** The command's own report says 10, because it also counts the second half of the average, which had nothing left to do.
+- **8 of the 12 things really work,** by checks that the agents never see. Over budget and Undo were skipped, Oldest first was never in the plan, and Only Food is wrong.
+- **So 1 of 9 accepted steps was wrong.** Only Food passed its own check, but it changes the totals, and the wish says that they stay the same.
+- Over budget and Undo took about 32 minutes of the AI's time and ended with nothing.
+
+There is no second run for a better number. **The promise is now: the team works through a project in 3 parts alone, to its end, and doesn't get held up by a stuck step. Of twelve things, 8 worked on the target laptop. An accepted step can still be wrong, so the player has to try each one.** A run with the same code on the development computer wasn't finished when this was written. Its numbers follow with phase 6.
+
+**Planned for phase 6:** the command counts steps that changed nothing separately.
+
+**The coding goal was missed, and the promise is smaller**
+
+One run on the target laptop, `qwen3.5:4b` without the graphics chip, 16 tasks with 5 answers each, through the app's real engine. Answers 1 to 4 ran at commit `ea1e90a` and the other 76 at `1a0ce13`, after the crash described above was fixed. Part of the run was on battery.
+
+| | Result |
+|---|---|
+| Right at the first try | 59 of 80 |
+| Right with up to 3 fixes | 74 of 80 (8 needed one fix, 4 needed two, 3 needed three) |
+| Right answers broken | 0 |
+| Wrong answers accepted | 0 |
+| Stuck | 6: `format_duration` twice, `expenses` twice, `low_stock` twice |
+| Functions, bugs, scripts, two files | 18, 20, 18, and 18 of 20 |
+| Time per answer | Median 44 seconds, longest 427 seconds, 100 minutes in total |
+
+All 24 answers to the six stuck ones were graded with the hidden tests too, and every one is wrong. So no check refused a right answer.
+
+The goal was 76. There is no second run, and no fix for one of these tasks, because that would be tuning to the benchmark. **The promise is now: about 9 of 10 small Python tasks like these pass with up to 3 fixes, and the app says so when one is stuck.** These 16 tasks were also used while the app was improved, so for new tasks the number may be lower.
 
 **Left out:** several agents at the same time, and work that starts by itself.
 
-## 15. After the four builds: phases 6 to 11
+## 15. After the four builds: phases 6 to 12
 
-Planned in January 2027. The goal is a free, local app in which AI agents reliably build small, working projects for beginners. From there, it grows toward spreadsheets, data tools, data science, and strategy games. It gets there by extending starting points that already work, not by writing big apps from scratch.
+Planned in January 2027. The goal is a free, local app in which AI agents reliably build small, working projects for beginners. From there, it grows toward spreadsheets, data tools, data science, and strategy games. It gets there by extending starting points that already work, not by writing big apps from scratch. Phase 12 was added at the end, because a beginner can't be asked to install three programs in a terminal first.
 
 The rules of section 14 apply here too: one pull request for each phase, every box checked before the next one starts, and a phase that misses its numbers gets smaller. Everything stays free, works offline, and runs on a 16 GB laptop. The details of a phase are planned when it is next, with what the ones before it have shown.
 
 | Target | Today | Goal |
 |---|---|---|
-| Coding answers in the benchmark that pass, with fixes | 95% | 95 to 97% |
-| Projects with 5 steps and no stuck one | 77%, calculated from that | 75 to 85% |
-| Longest finished project | 5 steps | 30 or more, in modules |
+| Coding answers in the benchmark that pass, with fixes | 92% (74 of 80, through the app's engine) | 95 to 97% |
+| Projects with 5 steps and no stuck one | 68%, calculated from that | 75 to 85% |
+| Longest finished project | 9 accepted steps, and 8 of 12 things that work | 30 or more, in modules |
 
 ### Phase 6: Libraries stored locally
 
@@ -849,6 +950,32 @@ Four or five libraries come with the app: one for charts, a spreadsheet grid, SQ
 **Done when**
 
 - [ ] A project with 30 or more steps is finished on the target laptop
+
+### Phase 12: Easy setup
+
+**Goal:** a download that starts with a double-click. Python, Git, and Ollama are included, and nothing has to be installed. It meets the must-have R1, which no other phase covers.
+
+- The package is one folder. It also runs from a USB stick.
+- The setup downloads the model (3.3 GB), or takes it from the folder if it is already there.
+- A simple chat answers questions that have nothing to do with a project.
+
+**Done when**
+
+- [ ] On a Windows computer without Python, Git, or Ollama, a double-click starts Homegrown, with no terminal commands and no administrator rights
+- [ ] The setup recommends one model and says why, shows the size of the download, checks the free disk space first, and goes on after an interruption. If no model fits, it says so and stops. Those are the other boxes of R1
+- [ ] A person who has never seen the app gets from the download to their first accepted step without help. The time is written down, and the download of the model is counted separately
+- [ ] The same folder runs from a USB stick on a second computer. A test compares the computer before and after. Either nothing is left outside the folder, or the app lists exactly what is
+- [ ] With the network off, everything works after the first setup. A test watches every connection of the app and of the programs it starts, Ollama included, and sees only 127.0.0.1. Programs that the AI wrote are not part of that promise
+- [ ] The chat can't run code, read or change a project, or use any tool. A test shows that, and that its answers are only shown through `textContent`
+- [ ] The full tests pass with the Python and Git from the package, on a computer that has neither
+
+**Limits**
+
+- **Licenses first.** Python, Git, Ollama, and the model are checked before anything is included, and the package has the text of each license. Git is under the GPL, so its source code has to be offered as well.
+- **Windows will warn.** It does that for programs from unknown makers, and a certificate usually costs money. So the free version keeps the warning. The download page says so before the download, with checksums, because an app that gets blocked can't say anything. Some computers won't start it at all. Nobody is ever told to turn off protection, or to get around the rules of a school or a company.
+- **Size first.** The target laptop has about 13 GB free. The size of the package, unpacked and with the model, is written down here before it is built.
+- **A USB stick is slow,** and one in the FAT32 format can't hold a file over 4 GB. The biggest file of `qwen3.5:4b` has 2.6 GB. The time until the first answer is measured from a stick too.
+- **Nothing of this is built before phase 11 is done.**
 
 ### Three ways this can fail
 

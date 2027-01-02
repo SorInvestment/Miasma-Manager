@@ -7,14 +7,18 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from engine.ollama import Reply
+from engine.ollama import ModelError, Reply
 from engine.page import find_browsers
+from engine.review import run_checks
+from engine.test_engine import FakeModel
 
 from . import __main__ as command
 from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
+from .coding import CHECKS, checks_for, coding_report, try_task
 from .grade import extract_files, grade
 from .memory import Peak, read_tasklist
+from .project import IDEA, WISHES, build, project_report
 from .report import build_chip_report, build_page_report, build_report, build_retry_report, is_chip_better
 from .retry import MAX_FIXES, practice, retry
 from .tasks import load_tasks
@@ -154,6 +158,11 @@ class Retry(unittest.TestCase):
         self.assertIn("nothing_here", feedback)
         self.assertNotIn("/tmp", feedback)
 
+    def test_the_same_mistake_gets_the_same_words(self):
+        errors = practice(self.task, {"vowels.py": "def count_vowels(text):\n    return 99\n"})
+        self.assertIn("Ran 4 tests", errors)
+        self.assertNotRegex(errors, r"\d\.\d+s")
+
     def test_no_practice_case_is_copied_from_hidden_tests(self):
         for task in TASKS.values():
             if task.group == "plan":
@@ -164,6 +173,43 @@ class Retry(unittest.TestCase):
             ]
             shared = {line for line in cases[0] & cases[1] if "returncode" not in line}
             self.assertFalse(shared, task.id)
+
+
+class Coding(unittest.TestCase):
+    def go(self, name: str, *replies: str) -> dict:
+        replies = list(replies)
+        return try_task(TASKS[name], "fake", lambda model, messages, **options: Reply(replies.pop(0), False), 1)
+
+    def test_every_solution_passes_and_no_start_does(self):
+        self.assertEqual(set(CHECKS), {name for name, task in TASKS.items() if task.group != "plan"})
+        for name, task in TASKS.items():
+            if task.group != "plan":
+                with self.subTest(name):
+                    self.assertEqual([result["problem"] for result in run_checks(task.solution, [check | {"files": list(task.solution)} for check in checks_for(task)]) if result["problem"]], [])
+                    if task.start:
+                        self.assertTrue(any(result["problem"] for result in run_checks(task.start, [check | {"files": list(task.solution)} for check in checks_for(task)])))
+
+    def test_the_app_can_do_every_task(self):
+        """The same way as on the laptop, with the right answer as the reply."""
+        for name, task in TASKS.items():
+            if task.group != "plan":
+                with self.subTest(name):
+                    row = self.go(name, "\n".join(f"FILE: {file}\n```python\n{code}```" for file, code in task.solution.items()))
+                    self.assertEqual((row["first_passed"], row["passed"], row["fixes"], row["detail"]), (True, True, 0, "passed"))
+
+    def test_a_file_that_stays_the_same_still_counts(self):
+        task = TASKS["two_file/member_discount"]
+        for name, code in task.solution.items():
+            self.assertNotEqual(code, task.start[name])
+        half = self.go(task.id, *["\n".join(f"FILE: {name}\n```python\n{code}```" for name, code in task.solution.items() if name == only) for only in task.solution])
+        self.assertEqual((half["first_passed"], half["passed"], half["fixes"]), (False, True, 1))
+
+    def test_right_wrong_and_stuck(self):
+        reply = "FILE: vowels.py\n```python\ndef count_vowels(text):\n    return %s\n```"
+        right, cheat, bad = reply % "sum(c in 'aeiou' for c in text.lower())", reply % "{'banana': 3, 'IDEA': 3, 'yes': 1}.get(text, 0)", reply % 99
+        rows = [self.go("function/count_vowels", *replies) for replies in ([right], [bad, right], [cheat], [bad] * 4)]
+        self.assertEqual([(row["first_passed"], row["passed"], row["accepted"], row["fixes"]) for row in rows], [(True, True, True, 0), (False, True, True, 1), (False, False, True, 0), (False, False, False, 3)])
+        self.assertIn("| fake | 1 of 4 | 2 of 4 | 1 | 1 | 0 |", coding_report(rows))
 
 
 class Report(unittest.TestCase):
@@ -324,6 +370,38 @@ class Pages(unittest.TestCase):
         self.assertIn("| Change a web page | Not measured yet |", build_report([row]))
         pages = [{"model": "m", "passed": passed} for passed in (True, True, False)]
         self.assertIn("| Change a web page | Shaky (67%) |", build_report([row], pages=pages))
+
+
+@unittest.skipUnless(find_browsers(), "needs a browser")
+class BigProject(unittest.TestCase):
+    PLAN = "## Goal\nA page for your expenses.\n\n## Features\n- A text for an empty list\n- A warning about the budget\n- A note\n- A shop\n- A second list\n\n## Done when\n- You add an expense."
+
+    def steps(self, title: str, goal: str, words: str, when: str) -> list[str]:
+        return [json.dumps({"steps": [{"title": title, "kind": "change", "goal": goal}]}), json.dumps({"kind": "words"}), json.dumps({"words": words, "when": when})]
+
+    def test_it_is_built_in_parts_and_goes_on_after_a_stop(self) -> None:
+        empty = self.steps("Say when it is empty", "When the list is empty, the page says 'Nothing here yet'.", "Nothing here yet", "the list is empty")
+        budget = self.steps("Warn", "When the total is above $500, the page says 'Over budget'.", "Over budget", "there are entries in the list")
+        solved = [(WEB / "solutions" / f"tracker-{name}.md").read_text(encoding="utf-8") for name in ("empty", "budget")]
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            with self.assertRaises(ModelError):
+                build(Path(folder), "test", FakeModel(self.PLAN, *empty, ModelError("Ollama stopped answering.")))
+            model = FakeModel(solved[0], *budget, solved[1].replace("  showTotals();", "  showTotals();\n  find('empty').hidden = entries.length > 0;").replace('<p id="budget"', '<p id="empty">Nothing here yet</p>\n  <p id="budget"'))
+            result = build(Path(folder), "test", model)
+            self.assertEqual(build(Path(folder), "test", FakeModel())["wishes"], result["wishes"])
+        self.assertEqual((model.replies, result["parts"], [step["state"] for step in result["steps"]]), ([], 2, ["done", "done"]))
+        self.assertEqual([wish for wish, problem in result["wishes"].items() if not problem], ["tracker-empty", "tracker-budget"])
+        self.assertIn("| 2 | 2 | 2 | 0 | 2 of 12 |", project_report(result))
+
+    def test_the_command_shows_what_happens(self) -> None:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, contextlib.redirect_stdout(io.StringIO()) as screen:
+            with mock.patch.object(command, "FOLDER", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command.ollama, "chat", FakeModel(self.PLAN, ModelError("Ollama stopped answering."))):
+                with self.assertRaises(ModelError):
+                    command.run_project("test", 1)
+        self.assertIn("Manager: Started the project Project.", screen.getvalue())
+
+    def test_every_wish_is_in_the_idea(self) -> None:
+        self.assertEqual(IDEA.count("\n- "), len(WISHES))
 
 
 if __name__ == "__main__":

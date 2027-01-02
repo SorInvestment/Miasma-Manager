@@ -553,8 +553,10 @@ def try_request(engine: Engine, name: str, change: Change) -> tuple[bool, str, l
     if problems:
         return False, f"The Manager found no check: {problems[0]}", []
     accepted, trouble, tasks = True, "", []
-    for number in engine.approve_steps(name, steps):
+    engine.approve_steps(name, steps)
+    while engine.next_step(name):
         task = engine.work(name)
+        number = task["id"]
         if task["report"]["asks"]:  # Answer the way the person who asked for this would.
             (engine.replace if change.replaces else engine.again)(number)
             task = engine.task(number) if change.replaces else engine.work(name)

@@ -80,6 +80,22 @@ The set `starts2` has five others for each. They were written before the engine 
 python -m benchmark pages --set starts2 --runs 1
 ```
 
+One big project tests building in parts, with the team working alone. It starts from a long wish with twelve things:
+
+```bash
+python -m benchmark project
+```
+
+The report says how many steps were finished, got stuck, or were left out, and which of the twelve things the page really does. The page itself is saved beside it, in `my_office/tries/`. Ctrl+C and the same command work here too.
+
+### The coding tasks, done by the app itself
+
+```bash
+python -m benchmark coding
+```
+
+The main test asks the model directly. This one gives the 16 coding tasks to the app's own engine, as steps with checks, five times each. As in the app, the agent sees the checks before its first answer. So the two results can't be compared one to one.
+
 `python -m benchmark check` proves that all 80 changes can be done: a finished answer passes, and the unfinished page doesn't.
 
 ### The graphics chip and newer models

@@ -863,6 +863,16 @@ class Building(EngineCase):
         self.assertEqual(keep_rest('"""A game."""\nX = 1\n', "import random\n")[0], '"""A game."""\nimport random\nX = 1\n')
         self.assertEqual(keep_rest(old, "def broken(:\n"), ("def broken(:\n", []))
 
+    def test_what_the_wish_renames_or_removes_is_not_put_back(self) -> None:
+        prices = "TAX = 0.07\n\n\ndef final_price(price):\n    return price * (1 + TAX)\n"
+        for wish, old, kept in (
+            ("In `pricing.py`, rename `final_price` to `price_with_tax`.", prices, ["TAX"]), ("Rename the function final_price.", prices, ["TAX"]),
+            ("Remove the old function final_price(price).", prices, ["TAX"]), ("Use the new name.", prices, ["TAX", "final_price"]),
+            ("Rename `final` to `last`.", prices, ["TAX", "final_price"]), ("Remove the word final_price from the screen.", prices, ["TAX", "final_price"]),
+            ("Rename `final_price` to `price_with_tax`.", "from pricing import final_price\n", []), ("Use the new name.", "from pricing import final_price\n", ["from pricing import final_price"]),
+        ):
+            self.assertEqual(keep_rest(old, "def price_with_tax(price):\n    return price\n", "pricing.py", wish)[1], kept, wish)
+
     def test_work_that_is_already_done_costs_nothing(self) -> None:
         engine = self.ready(steps=[ADD])
         (engine.code("calc").root / "calc.py").write_text(GOOD, encoding="utf-8")
@@ -1370,6 +1380,11 @@ class Checks(unittest.TestCase):
         for gives in ("[(5, 'Food'), (2, 'Pets')]", "[[5, 'Food'], [2, 'Pets']]", "[5, 'Food'], [2, 'Pets']"):
             self.assertIsNone(self.run_one(code, call="load('a')", gives=gives))
         self.assertIsNotNone(self.run_one(code, call="load('a')", gives="[(5, 'Food')]"))
+
+    def test_a_check_can_start_the_program_itself(self) -> None:
+        start = "import subprocess, sys; subprocess.run([sys.executable, 'calc.py', '%s'], capture_output=True, text=True).stdout"
+        self.assertIsNone(self.run_one("import sys\nprint(int(sys.argv[1]) * 2)\n", call=start % 21, gives="'42\\n'"))
+        self.assertIsNone(self.run_one("def f():\n    return [1]\n", call="import json; json.dumps(f())", gives="'[1]'"))
 
     def test_a_check_can_do_something_first(self) -> None:
         code = "def save(name, items):\n    open(name, 'w').write(' '.join(items))\n\n\ndef load(name):\n    return open(name).read().split()\n"

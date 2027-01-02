@@ -278,8 +278,8 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
         ]
     if kind == "button":
         if check["does"] == "only" and turn:  # What is added later must not bring back what the button hides.
-            press, only = after_click(check, entries, keys)
-            return [*adds[:2], press, adds[2], only]
+            *press, only = after_click(check, entries, keys)
+            return [*adds[:2], *press, adds[2], only]
         return [*adds, *after_click(check, entries, keys)]
     if kind == "order":
         return [*adds, {"do": "order", "texts": in_order(check, entries)}]
@@ -318,22 +318,24 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
 
 def after_click(check: dict, entries: list[dict], keys: list[str]) -> list[dict]:
     """Click the new button, and look at what it has to do. What changes the entries has to be saved too."""
-    press, does, number = {"do": "press", "on": check["button"], "near": keys[0]}, check["does"], next((field["name"] for field in check["form"] if field["type"] == "number"), None)
+    click = {"do": "press", "on": check["button"], "near": keys[0]}
+    press = [{"do": "notice"}, click, {"do": "changed", "on": check["button"]}]  # Otherwise, a button that does nothing looks as if it did the wrong thing.
+    does, number = check["does"], next((field["name"] for field in check["form"] if field["type"] == "number"), None)
     if does == "sort":
-        return [press, {"do": "order", "texts": in_order(check, entries)}]
+        return [click, {"do": "order", "texts": in_order(check, entries)}]
     if does == "only":
-        return [press, {"do": "only", "texts": [keys[0], keys[2]], "gone": keys[1], "why": f"After a click on \"{check['button']}\", the list must show only those with {check['field']} {check['choice']}, also when something is added then"}]
+        return [*press, {"do": "only", "texts": [keys[0], keys[2]], "gone": keys[1], "why": f"After a click on \"{check['button']}\", the list must show only those with {check['field']} {check['choice']}, also when something is added then"}]
     if does == "clear":
         empty = {"do": "empty", "texts": [*keys, *([added_up(entries, number)] if number else [])]}
-        return [press, empty, {"do": "reload"}, empty]
+        return [*press, empty, {"do": "reload"}, empty]
     if does == "copy":  # A total can show the same number, but not the whole entry.
         more = {"do": "more", "on": check["button"], "texts": [entries[0][field["name"]] for field in check["form"] if field["type"] != "choice"]}
-        return [more | {"do": "notice"}, press, more, {"do": "reload"}, more]
+        return [more | {"do": "notice"}, click, more, {"do": "reload"}, more]
     if does == "undo":
         back = {"do": "see", "text": keys[1], "what": "the entry that was deleted"}
-        return [{"do": "remove", "text": keys[1]}, press, back, {"do": "reload"}, back]
+        return [{"do": "remove", "text": keys[1]}, *press, back, {"do": "reload"}, back]
     # A second click and opening the page again show what the first click left behind. The button can have another name by then.
-    return [{"do": "tick", "near": keys[0]}, {"do": "notice"}, press, {"do": "changed", "on": check["button"]}, {"do": "reload"}, press | {"near": keys[1], "maybe": True}]
+    return [{"do": "tick", "near": keys[0]}, *press, {"do": "reload"}, click | {"near": keys[1], "maybe": True}]
 
 
 def in_order(check: dict, entries: list[dict]) -> list[str]:
@@ -348,6 +350,8 @@ def use_for(check: dict, luck: random.Random = random) -> dict:
         return use_more(check)
     if check["kind"] == "payments":
         return keeps_payments(check["before"], check["luck"])
+    if check["kind"] == "stays":
+        return {"before": check["before"], "steps": [{"do": "remember"}, {"do": "update"}, {"do": "stays"}]}
     if check["kind"] == "update":
         entries, name = make_entries(check["form"], False, luck), key(check["form"])
         still = [{"do": "see", "text": entry[name], "what": "an entry from before this change"} for entry in entries]
@@ -377,6 +381,8 @@ def describe_feature(check: dict) -> str:
         return MORE[kind].says(check)
     if kind == "payments":
         return "Open a bank file on the page from before this change, then open the page with the change. The payments must still be there."
+    if kind == "stays":
+        return "Compare the page with the one from before this change. Every part, menu item, button, and picture must still be there."
     if kind == "update":
         return "Add three entries to the page from before this change, then open it with the change. They must still be there."
     if kind == "own":
@@ -482,6 +488,11 @@ def payments_check(before: dict[str, str]) -> dict:
     return {"kind": "payments", "before": one_file(before), "luck": random.randrange(10 ** 6)}
 
 
+def stays_check(before: dict[str, str]) -> dict:
+    """A new picture can take the place of an old one, and the check for the new one doesn't notice."""
+    return {"kind": "stays", "before": one_file(before)}
+
+
 def empty_check(form: list[dict]) -> dict:
     """A page can work until its last entry is deleted, and then still show it."""
     return make_check("empty", form)
@@ -535,5 +546,5 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
         **check, "name": describe_feature(check), "used": [], "screen": result["screen"],
         "problem": "\n".join([place(error) for error in result["errors"]] + [result["problem"]] * bool(result["problem"])) or None,
         # A page that works but shows something else can be meant that way. An error never is.
-        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty", "payments") else None,
+        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty", "payments", "stays") else None,
     } for check, result in zip(checks, results)]
