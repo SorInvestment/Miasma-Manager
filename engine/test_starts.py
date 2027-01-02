@@ -1,9 +1,13 @@
 """The starting points: every one works, its checks catch planted mistakes, and every kind of check can pass and fail."""
+import io
 import json
 import random
 import re
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 
+from . import __main__ as terminal
 from .features import describe_feature, make_check, payments_check, read_form, run_features, stays_check, use_for
 from .kinds import MORE, NEEDS, NEVER, dollars, make_payments, month_sums, monthly_payment, write_file
 from .page import find_browsers
@@ -350,6 +354,16 @@ class Building(EngineCase):
             self.assertEqual(engine.start("mine"), name)
         with self.assertRaisesRegex(Refused, "no such starting point"):
             engine.switch("mine", "rocket")
+
+    def test_every_start_says_how_well_changes_work(self) -> None:
+        engine = self.open(*[PLAN] * 5)
+        engine.start_project("Mine")
+        engine.brainstorm("mine", "Something for my friends")
+        with patch("builtins.input", side_effect=[*(f"switch {name}" for name in STARTS), "yes"]), redirect_stdout(io.StringIO()) as shown:
+            terminal.plan(engine, "mine")
+        for start, text in zip(STARTS.values(), shown.getvalue().split("It starts from ")[1:], strict=True):
+            self.assertIn(f"Before you start: {start.careful}", text)
+            self.assertRegex(start.careful, "^In our tests, ")
 
 
 if __name__ == "__main__":

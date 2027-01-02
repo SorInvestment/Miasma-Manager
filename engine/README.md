@@ -67,11 +67,11 @@ A project can run as a page instead of in the terminal. Then it starts from a pa
 | It starts from | What works already |
 |---|---|
 | **A list that you fill in** | Adds, deletes, sorts, and adds up expenses, and keeps them |
-| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left |
+| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left. |
 | **A website** | Three parts and a menu, and it fits on a phone |
 | **A game** | Two paddles, a ball, a score, and buttons for Start, Stop, and Restart |
 
-The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan.
+The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan. Before that, the app says how often changes to this page worked in our tests. [The numbers](../SPEC.md#build-3-starting-points)
 
 - **A step keeps your words.** When each wish gets its own step, the step says exactly what you approved, and the Manager only adds a title. A small model that says it again leaves out half of it, or adds a word that changes the check.
 - **Some mistakes are repaired or explained without the AI.** A value that hides its own function, as in `const total = total(entries)`, gets another name. And if a page writes the right words but something else replaces them, the agent is told what took their place.

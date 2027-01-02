@@ -64,7 +64,7 @@ The [office guide](office/README.md) explains the controls and how to build some
 | [`benchmark/`](benchmark/README.md) | 20 beginner tasks and 65 changes to web pages that measure how well local models do |
 | [`SPEC.md`](SPEC.md) | What version 1 has to do, and what we learned while building it |
 
-409 Python tests and 36 JavaScript tests cover all of it, and they need no AI.
+410 Python tests and 36 JavaScript tests cover all of it, and they need no AI.
 
 ## Where it stands
 
@@ -73,6 +73,7 @@ This is an early preview.
 - **No real beginner has tried it yet.** So we can't say yet how well one gets along with it.
 - **Python programs are not in a sandbox.** Code written by the AI runs with your own permissions. The app asks first for each project, and stops code that takes too long. Pages are locked in.
 - **It builds small programs for the terminal, and pages that grow out of one of four starting points:** a tracker, a page for your bank file, a small website, and a game with two paddles. Bigger projects are [planned next](SPEC.md#14-the-next-four-builds).
+- **Changes to the four pages often fail.** What each page does from the start is tested. Of 10 changes each, 6 worked for a tracker and 7 for the website, but only 2 each for the bank file and the game. Some were wrong although the app said that they were done. It tells you the numbers before you start.
 - **The AI makes mistakes.** Before it builds a program, it writes a sample of the screen for you to read. In our last check, 2 of 10 samples had a wrong line.
 - **It has run on Windows and Linux.** Nobody has tried it on a Mac.
 

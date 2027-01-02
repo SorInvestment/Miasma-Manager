@@ -20,8 +20,8 @@ ANYTIME = ("look", "agent", "stop", "save_page")
 IN_TURN = ("open", "new", "plan", "approve", "steps", "change", "rewrite", "drop", "build", "allow", "work", "decide", "wrong", "problem", "prove", "send", "forget", "undo", "try_out", "switch", "pick", "open_page", "show_wrong", "export", "part", "skip_part")
 CHOICES = ("accept", "reject", "again", "replace", "skip", "smaller")
 START_LIST = {
-    name: {"title": start.title, "already": start.already, "kinds": start.kinds, "asks": {kind: {part: list(ask) for part, ask in more.asks.items()} for kind, more in start.more.items()}} for name, start in STARTS.items()
-} | {TERMINAL: {"title": "a program in a terminal window", "already": [], "kinds": {}, "asks": {}}}
+    name: {"title": start.title, "already": start.already, "careful": start.careful, "kinds": start.kinds, "asks": {kind: {part: list(ask) for part, ask in more.asks.items()} for kind, more in start.more.items()}} for name, start in STARTS.items()
+} | {TERMINAL: {"title": "a program in a terminal window", "already": [], "careful": "", "kinds": {}, "asks": {}}}
 
 
 class Stopped(Exception):

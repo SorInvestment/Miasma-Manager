@@ -22,7 +22,7 @@ ollama pull qwen3.5:4b
 
 ## Build something with your AI team
 
-Tell the Manager your idea, or open **Build** on the office computer. Small programs that ask questions and show answers in a terminal window work best, and so do pages that grow out of one of the four starting points: a tracker, a page for your bank file, a small website, and a game with two paddles. Bigger ones, and programs with their own windows, are not possible yet.
+Tell the Manager your idea, or open **Build** on the office computer. Small programs that ask questions and show answers in a terminal window work best. Pages grow out of one of four starting points: a tracker, a page for your bank file, a small website, and a game with two paddles. Changes to them often fail, and the office tells you how often before you start. Bigger ones, and programs with their own windows, are not possible yet.
 
 1. **Read the plan.** Approve it, or say what to change. It also says what the project starts from: a program in the terminal, or a page that works already. You can switch.
 2. **Read the steps.** Each one shows the checks, or a sample of the screen, that decide whether it is done. The AI worked them out and can be wrong, so look for mistakes. You can correct them yourself, ask the Manager to change a step, or leave a step out. For a page, you pick the kind of check from a list.

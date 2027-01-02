@@ -75,6 +75,19 @@ On the laptop, half of the changes were wrong although the app said they were do
 
 Most of what failed began with the check that the Manager picked, and not with the code. [SPEC.md](../SPEC.md) says under build 3 what changed because of that. These 15 requests led to those changes, so they are no fair test anymore. 15 fresh ones were written down before, as the set `starts2`.
 
+**The second round:** `starts2` on the laptop, one run, at commit e10024b. The median was 189 seconds for each request, with at most 5.2 GB of memory. Again, **none reached 4 of 5**.
+
+| Starting point | Right | Wrong, but marked as done | Stuck |
+|---|---|---|---|
+| Bank file | 1 of 5 | 0 | 4 |
+| Website | 3 of 5 | 2 | 0 |
+| Game | 0 of 5 | 4 | 1 |
+| Together | **4 of 15** | **6** | 5 |
+
+So what changed after the first round didn't help on fresh requests. In 10 of the 11 misses, the check that the Manager picked didn't test what was asked for. For one game, it looked for a drawn part called "player name", while the two names were missing when the game opened. There is no third round: the app now promises less, and shows these numbers before a project starts.
+
+Both rounds together, with the corrected check: bank file 2 of 10, website 7 of 10, and game 2 of 10.
+
 The fifth set has ten changes to the expense tracker and the to-do list, with checks written by hand:
 
 | Set | Tries | Right | Wrong, but marked as done | Stuck | Median time | Peak memory |
