@@ -11,8 +11,9 @@ from . import __main__ as terminal, pages
 from .agent import task_messages
 from .core import Engine
 from .features import KINDS, describe_feature, make_check, read_form
+from .libraries import LIBRARIES
 from .manager import plan_problems
-from .page import find_browsers
+from .page import find_browsers, use_pages
 from .project import PAGE, SAVED, Refused
 from .starts import STARTS, TERMINAL, suggest
 from .test_engine import PLAN, EngineCase, FakeModel
@@ -421,6 +422,24 @@ class Using(PageCase):
         self.assertIn("function showTotals", page)
         self.assertNotIn('src="script.js"', page)
         self.assertEqual(engine.code("money").git("status", "--porcelain"), "")
+
+    def test_one_file_with_a_library_has_its_license(self) -> None:
+        engine = self.started()
+        engine.allow("money")
+        for name, library in LIBRARIES.items():
+            with self.subTest(name):
+                files = START | {"index.html": START["index.html"].replace('<script src="script.js">', f'{library.tag}\n  <script src="script.js">')}
+                engine.code("money").apply({"index.html": files["index.html"]}, "Use a library", ("Test", "test@localhost"))
+                page = engine.export("money").read_text(encoding="utf-8")
+                self.assertNotIn(library.tag, page)
+                comment = page[page.rindex("<!--"):]
+                self.assertIn(f"This page contains {library.version}.", comment)
+                self.assertIn('THE SOFTWARE IS PROVIDED "AS IS"', comment.upper())
+                self.assertEqual(comment.count("-->"), 1)
+                # It opens in the locked frame, so it needs nothing from the internet.
+                [result] = use_pages([{"page": page, "steps": [{"do": "see", "text": "My expenses"}]}], next(iter(find_browsers())))
+                self.assertEqual((result["problem"], result["errors"]), (None, []))
+                self.assertNotIn("Its license", result["screen"])
 
     def test_a_mistake_the_player_shows_becomes_a_check(self) -> None:
         engine = self.started()

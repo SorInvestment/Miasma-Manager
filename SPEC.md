@@ -927,7 +927,7 @@ All four ran in the app's own locked frame on the development computer, without 
 - **The library isn't part of the project's files.** The AI can't change it, doesn't read it, and only gets a short page with the few commands that it may use. All of its 455 KB would never fit into the model's memory.
 - **Short helper functions stand between the page and the library,** as in the game of build 3. One of them draws a chart from names and numbers, and one saves the database.
 - **Three of them have web addresses in their text:** in comments, in a message for programmers, and in a name that only looks like an address. The test that forbids addresses gets a list of exactly these, and a fingerprint for each library file. Any other file or address fails.
-- **"Save as one file" puts the library into the file too,** with its license.
+- **"Save as one file" puts the library into the file too,** with its license in a comment at the end. Built: a test opens such a file for each of the four in the locked frame, where nothing can be loaded.
 
 **Mistakes that the checks have to catch**
 

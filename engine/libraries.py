@@ -74,6 +74,14 @@ def put_in(page: str) -> str:
     return TAG.sub(lambda found: LIBRARIES[found[1].lower()].code, page, count=1)
 
 
+def license_for(files: dict[str, str]) -> str:
+    """A comment for the end of a page that leaves this app. Whoever gets a copy of a library has to get its license too."""
+    if not (library := used(files)):
+        return ""
+    text = (FOLDER / library.name / "LICENSE").read_text(encoding="utf-8").strip()
+    return f"\n<!--\nThis page contains {library.version}. Its license:\n\n{text.replace('--', '- -')}\n-->\n"
+
+
 def keep_tag(old: str, new: str) -> str:
     """A model that writes index.html again can forget the line with the library."""
     found = used({"index.html": old})

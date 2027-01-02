@@ -17,6 +17,7 @@ from . import ollama, pages, shift
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
 from .features import can_repeat, describe_feature, make_check, one_file, page_problem, read_form, remake
 from .javascript import never_used, never_works
+from .libraries import license_for
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, merge, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
@@ -787,7 +788,7 @@ class Engine:
         path = code.root / f"my-{name}.html"
         if path.is_symlink():
             raise Refused(f"{path} leads somewhere else, so nothing was saved.")
-        path.write_text(one_file(files), encoding="utf-8", newline="\n")
+        path.write_text(one_file(files) + license_for(files), encoding="utf-8", newline="\n")
         return path
 
     def accept(self, number: int) -> None:
