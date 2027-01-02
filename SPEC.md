@@ -738,7 +738,7 @@ Even at 98%, a long project gets stuck sooner or later. So one stuck step must n
 
 **What the first big projects showed**
 
-On the development computer, the big project with twelve things got stuck early. Two causes stood behind most of it, and neither was about what the step asked for:
+On the development computer, the big project with twelve things was stopped after 2 hours, in the middle of its second part of three. Four things had passed their checks, and two were stuck, also after they had been split. Two causes stood behind most of it, and neither was about what the step asked for:
 
 - **A value hides the function that it comes from,** as in `const total = total(entries)`. That line always fails, and the error only says "before initialization", so the agent moved the function around and sent the same line again. It is in 105 of 1,062 saved answers. The app now gives the value another name itself. In the project, that alone makes 10 of the 11 answers with it pass their check. Of all the saved pages that were accepted, it changes none.
 - **The page has one line for messages, and every step wants it.** The agent wrote "Biggest: $724.50" there, and the count of the step before replaced it at once. The app only said that the page doesn't show "Biggest". Now it says what the page wrote, where, and what took its place. Whether the agent gets further with that is not measured yet.
