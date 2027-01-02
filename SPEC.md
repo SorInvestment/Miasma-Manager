@@ -954,6 +954,13 @@ All four ran in the app's own locked frame on the development computer, without 
 - At least **9 of 15** are right. Step 5 wants 4 of 5, and the helper functions of step 3 can't make up for more than that.
 - **No more pages are wrong but passed** than without it.
 
+**Added after 4 of the 120 tries: the command skips tries that can't change the decision.** At the laptop's pace, all of them would take about 17 hours. The rule, the order, the requests, the checks, and the number of fixes stayed as they were. Before every try, the command looks at the best and the worst case for that library:
+
+- **Dropped for certain:** even if every missing try with the library is right, and every one without it is wrong but passed, the library still misses a part of the rule.
+- **Stays for certain:** even if every missing try with the library is wrong but passed, and every one without it is right, all three parts are still true.
+
+Whatever the missing tries would bring lies between these two, so skipping them can't change a decision. It only costs exact numbers: for a library that was stopped early, the report says how many tries were made and skipped, and why the decision was certain.
+
 What limits this measurement:
 
 - The requests, the short pages, and the checks come from the same hand, so they can suit the libraries better than a stranger's would. That is what the fresh requests are for.

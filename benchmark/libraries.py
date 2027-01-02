@@ -358,13 +358,41 @@ def library_report(rows: list[dict], runs: int = RUNS) -> str:
     return "\n".join(lines) + "\n"
 
 
+def count(rows: list[dict]) -> tuple[dict, dict, dict]:
+    """For one library, with it and without it: how many tries are right, wrong but passed, and still missing."""
+    by_way = {way: [row for row in rows if row["way"] == way] for way in WAYS}
+    return tuple({way: number(found) for way, found in by_way.items()} for number in (
+        lambda found: sum(row["passed"] for row in found), lambda found: sum(row["accepted"] and not row["passed"] for row in found), lambda found: 5 * RUNS - len(found)))
+
+
+def settled(rows: list[dict]) -> str | None:
+    """What the rule will say about one library, if the missing tries can't change it anymore. Then they don't have to be made.
+
+    The best case for a library: every missing try with it is right, and every one without it is wrong but passed. The worst case is the other way around.
+    """
+    right, wrong, left = count(rows)
+    most, ahead, allowed = right["with"] + left["with"], right["with"] + left["with"] - right["without"], wrong["without"] + left["without"]
+    why = [
+        *([f"it can get at most {most} right, and needs {LEAST_RIGHT}"] if most < LEAST_RIGHT else []),
+        *([f"it can get at most {ahead} more right than without it, and needs {MORE_RIGHT}" if ahead > 0 else f"it can't get more right than without it, and needs {MORE_RIGHT} more"] if ahead < MORE_RIGHT else []),
+        *([f"{wrong['with']} are wrong but passed, and without it there can be at most {allowed}"] if wrong["with"] > allowed else []),
+    ]
+    if why:
+        return f"dropped for certain: {', and '.join(why)}."
+    ahead = right["with"] - right["without"] - left["without"]
+    if right["with"] >= LEAST_RIGHT and ahead >= MORE_RIGHT and wrong["with"] + left["with"] <= wrong["without"]:
+        return f"stays for certain: even in the worst case, it gets {right['with']} right, {ahead} more than without it, and no more that are wrong but passed."
+    return None
+
+
 def decide(rows: list[dict], runs: int) -> str:
     """What the rule says about one library."""
-    by_way = {way: [row for row in rows if row["way"] == way] for way in WAYS}
-    if any(len(found) < 5 * runs for found in by_way.values()) or runs != RUNS:
+    right, wrong, left = count(rows)
+    if runs != RUNS:
         return "not decided yet, because some tries are missing."
-    right = {way: sum(row["passed"] for row in found) for way, found in by_way.items()}
-    wrong = {way: sum(row["accepted"] and not row["passed"] for row in found) for way, found in by_way.items()}
+    if any(left.values()):
+        certain = settled(rows)
+        return f"{certain} {len(rows)} tries were made, and {sum(left.values())} were skipped." if certain else "not decided yet, because some tries are missing."
     why = [
         *([f"only {right['with'] - right['without']} more right than without it"] if right["with"] - right["without"] < MORE_RIGHT else []),
         *([f"only {right['with']} of 15 right"] if right["with"] < LEAST_RIGHT else []),

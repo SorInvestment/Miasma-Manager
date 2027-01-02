@@ -1,6 +1,8 @@
 import contextlib
 import io
+import itertools
 import json
+import random
 import tempfile
 import time
 import unittest
@@ -281,6 +283,73 @@ class Libraries(unittest.TestCase):
         self.assertIn("| Chart.js 4.6.5 | with | 12 of 15 | 12 | 1 | 2 | 60s | 15 min |", report)
         self.assertIn("| Chart.js 4.6.5 | without | 8 of 15 | 8 | 7 | 0 | 60s | 15 min |", report)
         self.assertIn("- Tabulator 6.7.1: not decided yet", report)
+
+    def tries(self, with_it: str, without: str) -> list[dict]:
+        """One letter for each try: right, wrong but passed, or stuck."""
+        all_tries = [(one, number) for number in (1, 2, 3) for one in libraries.REQUESTS[:5]]
+        return [library_row(one, way, number, letter == "r", letter != "s") for way, letters in (("with", with_it), ("without", without)) for letter, (one, number) in zip(letters, all_tries)]
+
+    def test_when_a_library_is_dropped_for_certain(self):
+        for with_it, without, why in (
+            ("s" * 6, "", None), ("s" * 7, "", "at most 8 right, and needs 9"),  # 9 can still be right, and then only 8.
+            ("r" * 9 + "s" * 6, "r" * 5, None), ("r" * 9 + "s" * 6, "r" * 6, "at most 3 more right"),
+            ("s" * 3, "r" * 8, None), ("s" * 3, "r" * 9, "at most 3 more right"), ("s" * 5, "r" * 10, "can't get more right"),
+            ("www", "s" * 12, None), ("www", "s" * 13, "3 are wrong but passed, and without it there can be at most 2"),
+            ("www", "w" + "s" * 12, None), ("www", "w" + "s" * 13, "3 are wrong but passed, and without it there can be at most 2"),
+        ):
+            with self.subTest(with_it=with_it, without=without):
+                found = libraries.settled(self.tries(with_it, without))
+                if why:
+                    self.assertIn("dropped for certain", found)
+                    self.assertIn(why, found)
+                else:
+                    self.assertIsNone(found)
+
+    def test_when_a_library_stays_for_certain(self):
+        for with_it, without, stays in (
+            ("r" * 9 + "s" * 6, "s" * 10, True), ("r" * 9 + "s" * 6, "s" * 9, False),  # 5 more without it can still be right, and then 6.
+            ("r" * 9 + "s" * 5, "w" + "s" * 9, True), ("r" * 9 + "s" * 5, "s" * 10, False),  # The missing one can still be wrong but passed.
+            ("r" * 8 + "s" * 6, "w" + "s" * 14, False), ("r" * 9 + "ww" + "s" * 4, "ww" + "s" * 8, True), ("r" * 9 + "ww" + "s" * 4, "w" + "s" * 9, False),
+        ):
+            with self.subTest(with_it=with_it, without=without):
+                found = libraries.settled(self.tries(with_it, without))
+                self.assertEqual("stays for certain" in (found or ""), stays)
+
+    def test_skipping_never_changes_a_decision(self):
+        """Every possible end of a library, in small steps: once it is settled, all ends say the same as the rule, and until then both are possible."""
+        luck = random.Random(6)
+        for _ in range(400):
+            odds = [luck.choice(("rrrs", "rw", "rsw", "s", "ssr", "w")) for _ in libraries.WAYS]
+            made = [luck.randint(0, 15) for _ in libraries.WAYS]
+            have = ["".join(luck.choice(some) for _ in range(number)) for some, number in zip(odds, made)]
+            ends = {libraries.decide(self.tries(*(letters + "".join(end).ljust(15, end[0])[:15 - len(letters)] for letters, end in zip(have, both))), 3)[:4] for both in itertools.product(("r", "w", "s"), repeat=2)}
+            found = libraries.settled(self.tries(*have))
+            self.assertEqual(len(ends) == 1, found is not None, have)
+            if found:
+                self.assertEqual({found[:4]}, ends)
+
+    def test_the_report_of_a_library_that_was_stopped_early(self):
+        report = libraries.library_report(self.tries("r" + "s" * 7, "s" * 7))
+        self.assertIn("- Chart.js 4.6.5: dropped for certain: it can get at most 8 right, and needs 9. 15 tries were made, and 15 were skipped.", report)
+        self.assertIn("| Chart.js 4.6.5 | with | 1 of 8 |", report)
+        self.assertNotIn("of 15 |", report)
+        self.assertIn("- Kontra 10.0.2: not decided yet", report)
+
+    def test_the_command_skips_only_what_is_certain(self):
+        asked = []
+
+        def try_request(one, way, model, chat, number):
+            asked.append((one.library, way))
+            return library_row(one, way, number, one.library != "sql" and way == "with", False)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(command, "RESULTS", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command, "prove_libraries"), \
+                mock.patch.object(libraries, "try_request", try_request), contextlib.redirect_stdout(io.StringIO()) as screen:
+            command.run_libraries("fake", 3)
+            made = list(asked)
+            command.run_libraries("fake", 3)
+        self.assertEqual(asked, made)  # Going on doesn't bring back what was skipped.
+        self.assertEqual([sum(name == library for library, _ in asked) for name in libraries.LIBRARIES], [29, 29, 13, 29])  # The last try without the library is never needed here. One with it could still be wrong but passed.
+        self.assertEqual(screen.getvalue().count("Skipping the rest of A database"), 2)
+        self.assertEqual(asked[:8], [(one.library, way) for _, one, way in libraries.order()[:8]])
 
     def test_it_goes_on_after_a_stop_and_after_a_crash(self):
         asked = []
