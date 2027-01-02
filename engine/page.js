@@ -181,7 +181,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   const parts = () => Object.assign({}, ...[...drawings.values()].map((one) => one.parts));
   function part(name) {
     const found = parts()[name];
-    if (!found) throw new Error(`The game doesn't draw a part called '${name}'. It draws: ${Object.keys(parts()).join(', ') || 'nothing with a name'}. Draw it with box('${name}', ...).`);
+    if (!found) throw new Error(`The game doesn't draw a part called '${name}'. It draws: ${Object.keys(parts()).join(', ') || 'nothing with a name'}. ${globalThis.kontra ? `Make it with kontra.Sprite({ name: '${name}', ... }), and call its render() in render().` : `Draw it with box('${name}', ...).`}`);
     return found;
   }
 

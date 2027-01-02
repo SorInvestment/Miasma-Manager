@@ -217,7 +217,7 @@ class Coding(unittest.TestCase):
 
 
 def library_row(one: libraries.Request, way: str, number: int, passed: bool, accepted: bool = True) -> dict:
-    return {"request": one.id, "library": one.library, "way": way, "run": number, "model": "fake", "passed": passed, "accepted": accepted, "fixes": 0, "seconds": 60, "detail": "ok" if passed else "It was wrong."}
+    return {"request": one.id, "library": one.library, "way": way, "run": number, "model": "fake", "passed": passed, "accepted": accepted, "fixes": 0, "seconds": 60, "detail": "ok" if passed else "It was wrong.", "corrected": libraries.CORRECTED.get((one.library, way), 1)}
 
 
 class Libraries(unittest.TestCase):
@@ -350,6 +350,24 @@ class Libraries(unittest.TestCase):
         self.assertEqual([sum(name == library for library, _ in asked) for name in libraries.LIBRARIES], [29, 29, 13, 29])  # The last try without the library is never needed here. One with it could still be wrong but passed.
         self.assertEqual(screen.getvalue().count("Skipping the rest of A database"), 2)
         self.assertEqual(asked[:8], [(one.library, way) for _, one, way in libraries.order()[:8]])
+
+    def test_tries_from_before_the_correction_are_made_again(self):
+        asked = []
+
+        def try_request(one, way, model, chat, number):
+            asked.append((one.library, way))
+            return library_row(one, way, number, True)
+        old = [{name: value for name, value in library_row(one, way, number, False).items() if name != "corrected"} | {"suite": libraries.requests_id()} for number, one, way in libraries.order(1)]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(command, "RESULTS", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command, "prove_libraries"), \
+                mock.patch.object(libraries, "try_request", try_request), contextlib.redirect_stdout(io.StringIO()):
+            for row in old:
+                command.save_row("libraries.jsonl", row)
+            command.run_libraries("fake", 1)
+            command.run_libraries("fake", 1)
+            report = (Path(folder) / "LIBRARIES.md").read_text(encoding="utf-8")
+        self.assertEqual(asked, [("kontra", "with")] * 5)
+        self.assertIn("| Kontra 10.0.2 | with | 5 of 5 |", report)
+        self.assertIn("| Kontra 10.0.2 | without | 0 of 5 |", report)
 
     def test_it_goes_on_after_a_stop_and_after_a_crash(self):
         asked = []
