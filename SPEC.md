@@ -961,7 +961,7 @@ All four ran in the app's own locked frame on the development computer, without 
 
 Whatever the missing tries would bring lies between these two, so skipping them can't change a decision. It only costs exact numbers: for a library that was stopped early, the report says how many tries were made and skipped, and why the decision was certain.
 
-**One mistake in the measurement, corrected while it ran:** if a game doesn't draw a part that the request names, the app tells the agent how to draw it. On the page with Kontra, it gave the advice for the page without it, `box('apple', ...)`, and that function doesn't exist there. This came up in a try on the development computer, before any result of the laptop for a game was known there. Now the advice fits the page. All tries with Kontra from before count as not made, whatever came out, and run again. All others stay, because their pages never get another text than before.
+**One mistake in the measurement, corrected while it ran:** if a game doesn't draw a part that the request names, the app tells the agent how to draw it. On the page with Kontra, it gave the advice for the page without it, `box('apple', ...)`, and that function doesn't exist there. This came up in a try on the development computer, before any result of the laptop for a game was known there. Now the advice fits the page. Tries with Kontra from before would not have counted, whatever came out, but the laptop had not finished any when it switched to the corrected commit, 837c25a. So nothing was made twice. All others stay, because their pages never get another text than before.
 
 What limits this measurement:
 
@@ -1030,14 +1030,9 @@ All of it has its own tests, which need no AI and no browser page.
 - **The player's file never changes.** The page works on a copy, and every change can be taken back.
 - **Nothing is fixed silently.** The page says how many rows a click changed.
 - **The file stays on the computer.** It is opened inside the locked frame, like the bank file.
-- **A limit that the page says itself:** 10,000 rows or 2 MB, whichever comes first. The app can save 5 MB for a page. Above the limit, the page says so plainly and keeps what it has. Whether the laptop is quick enough with that many rows gets measured, and if it isn't, the limit gets smaller.
+- **A limit that the page says itself:** 10,000 rows or 2 MB to begin with, whichever comes first. The app can save 5 MB for a page. Above the limit, the page says so plainly and keeps what it has. Whether the laptop is quick enough with that many rows gets measured, and if it isn't, the limit gets smaller.
 
-**Open question: getting the cleaned file out.** The locked frame allows no downloads, and that stays. The page that "Save as one file" makes is outside the frame, so a download works there. Inside the app, there are two ways:
-
-- A text box with the cleaned file, to copy. That works today, but is clumsy with many rows.
-- A button of the app, outside the frame, that saves what the page has sent, under a name that the app chooses. The app already takes the page's saved data that way.
-
-The second one is the better one, if it needs no looser rule. Otherwise, it stays with the first.
+**Getting the cleaned file out:** the locked frame allows no downloads, and that stays. The page that "Save as one file" makes is outside the frame, so a download works there. Inside the app, a button outside the frame saves what the page has sent, under a name that the app chooses. The app already takes the page's saved data that way. If that needs a looser rule after all, there is a text box to copy the file from instead.
 
 **If a library of phase 6 doesn't stay**
 
@@ -1065,7 +1060,7 @@ Like the checks for the bank file, each one makes its own small file with new va
 **What decides, written down before the first answer**
 
 - After step 3, a starting point goes on only if **at least 4 of 5** typical requests work. This is the easy way, with a check that fits. What fails here can't get better when the Manager picks the check.
-- After step 5, **at least 4 of 5** fresh requests have to work, and **none** may be wrong but passed. Otherwise, the app says how often changes worked, as it does for the ones of build 3, and promises nothing more.
+- After step 5, **at least 4 of 5** fresh requests have to work, and **none** may be wrong but passed. That is stricter than the roadmap, on purpose. Otherwise, the app says how often changes worked, as it does for the ones of build 3, and promises nothing more.
 - If none passes step 3, the phase ends there. `data.js` and its tests stay for phase 8, and the report says so.
 
 With 5 tries, luck plays a big part: if 7 of 10 such requests work in truth, about half of all rounds still show 4 of 5 or more. So 4 of 5 is a reason to offer it, and no proof of 80%.
