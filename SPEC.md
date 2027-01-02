@@ -812,7 +812,25 @@ What the rules can't see is a wish whose words are all in the check, but with an
 - [x] After a night, the real project is unchanged until the player accepts a step
 - [x] Rejecting a step removes the ones that need it, and the checks of the rest still pass
 - [x] If the app closes or the laptop sleeps, the shift goes on from the last finished step
-- [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says
+- [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says. **Missed: 74 of 80.** The other half is met: no right answer got broken. The promise is smaller now, see below
+
+**The coding goal was missed, and the promise is smaller**
+
+One run on the target laptop, `qwen3.5:4b` without the graphics chip, 16 tasks with 5 answers each, through the app's real engine. Answers 1 to 4 ran at commit `ea1e90a` and the other 76 at `1a0ce13`, after the crash described above was fixed. Part of the run was on battery.
+
+| | Result |
+|---|---|
+| Right at the first try | 59 of 80 |
+| Right with up to 3 fixes | 74 of 80 (8 needed one fix, 4 needed two, 3 needed three) |
+| Right answers broken | 0 |
+| Wrong answers accepted | 0 |
+| Stuck | 6: `format_duration` twice, `expenses` twice, `low_stock` twice |
+| Functions, bugs, scripts, two files | 18, 20, 18, and 18 of 20 |
+| Time per answer | Median 44 seconds, longest 427 seconds, 100 minutes in total |
+
+All 24 answers to the six stuck ones were graded with the hidden tests too, and every one is wrong. So no check refused a right answer.
+
+The goal was 76. There is no second run, and no fix for one of these tasks, because that would be tuning to the benchmark. **The promise is now: about 9 of 10 small Python tasks like these pass with up to 3 fixes, and the app says so when one is stuck.** These 16 tasks were also used while the app was improved, so for new tasks the number may be lower.
 
 **Left out:** several agents at the same time, and work that starts by itself.
 
