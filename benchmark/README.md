@@ -110,6 +110,8 @@ Can the AI use Chart.js, Tabulator, sql.js, and Kontra at all? The app's own eng
 2. Then the AI starts. Every answer is saved right away, and the same command goes on after Ctrl+C. Each library gets its first tries before any gets its second ones.
 3. The report says for each library how many pages were right, wrong but passed, or stuck, and how long it took. It also says what the rule decides, which was written down in the [spec](../SPEC.md) before the first answer.
 
+As soon as the missing tries can't change the decision about a library anymore, the command skips them. The report says how many, and why.
+
 Nothing is downloaded. The libraries are in `engine/libraries/`, and a file that was changed is never used.
 
 ### The graphics chip and newer models

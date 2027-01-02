@@ -326,7 +326,13 @@ def run_libraries(model: str, runs: int) -> None:
     done, todo, crashed = {(row["request"], row["way"], row["run"]) for row in saved()}, libraries.order(runs), 0
     left = [(number, one, way) for number, one, way in todo if (one.id, way, number) not in done]
     print(f"\n{len(todo) - len(left)} of {len(todo)} are done already." if done else f"\n{len(todo)} to do.", flush=True)
+    skipped = set()
     for place, (number, one, way) in enumerate(left, start=len(todo) - len(left) + 1):
+        if runs == libraries.RUNS and (certain := libraries.settled([row for row in saved() if row["library"] == one.library])):
+            if one.library not in skipped:
+                print(f"  Skipping the rest of {LIBRARIES[one.library].title}. {LIBRARIES[one.library].version} {certain}", flush=True)
+            skipped.add(one.library)
+            continue
         try:
             with Peak() as peak:
                 row = libraries.try_request(one, way, model, ollama.chat, number)
