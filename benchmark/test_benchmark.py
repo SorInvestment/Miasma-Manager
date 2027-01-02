@@ -226,9 +226,32 @@ class Libraries(unittest.TestCase):
 
     def test_there_are_five_requests_for_each(self):
         self.assertEqual([one.library for one in libraries.REQUESTS], [name for name in libraries.LIBRARIES for _ in range(5)])
-        first = libraries.order()[:8]
-        self.assertEqual([(number, one.library, way) for number, one, way in first], [(1, name, way) for name in libraries.LIBRARIES for way in libraries.WAYS])
-        self.assertEqual(len({(number, one.id, way) for number, one, way in libraries.order()}), 120)
+        tries = libraries.order()
+        self.assertEqual([(number, one.library) for number, one, _ in tries], [(number, name) for number in (1, 2, 3) for _ in range(5) for name in libraries.LIBRARIES] * 2)
+        self.assertEqual([way for _, _, way in tries], ["with"] * 60 + ["without"] * 60)
+        self.assertEqual(len({(number, one.id, way) for number, one, way in tries}), 120)
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_a_try_is_the_same_at_any_place_in_the_order(self):
+        """What the model reads, its seeds, and the result depend only on the request, the way, and the number of the run."""
+        def run(tries: list[tuple]) -> dict:
+            found = {}
+            for one, way, number in tries:
+                asked = []
+
+                def chat(model, messages, **options):
+                    asked.append((json.dumps(messages), options))
+                    good = one.reply(way)
+                    return Reply(good if len(asked) > 2 else good.replace(*one.mistake), False)
+                row = libraries.try_request(one, way, "fake", chat, number)
+                found[one.id, way, number] = asked, {name: value for name, value in row.items() if name != "seconds"}
+            return found
+        bars, edit = libraries.REQUESTS[0], next(one for one in libraries.REQUESTS if one.id == "table-edit")
+        tries = [(bars, "with", 1), (edit, "with", 1), (bars, "with", 2)]
+        first = run(tries)
+        self.assertEqual(first, run(tries[::-1]))
+        seeds = [[options["seed"] for _, options in asked] for asked, _ in first.values()]
+        self.assertEqual([seed + 1000 for seed in seeds[0]], seeds[2])
 
     def test_the_fresh_requests_are_other_ones(self):
         fresh = (WEB / "libraries" / "FRESH.md").read_text(encoding="utf-8")
@@ -347,7 +370,7 @@ class Libraries(unittest.TestCase):
             made = list(asked)
             command.run_libraries("fake", 3)
         self.assertEqual(asked, made)  # Going on doesn't bring back what was skipped.
-        self.assertEqual([sum(name == library for library, _ in asked) for name in libraries.LIBRARIES], [29, 29, 13, 29])  # The last try without the library is never needed here. One with it could still be wrong but passed.
+        self.assertEqual([sum(name == library for library, _ in asked) for name in libraries.LIBRARIES], [19, 19, 7, 19])  # With 15 right, 4 misses without the library settle it. With none right, 7 tries do.
         self.assertEqual(screen.getvalue().count("Skipping the rest of A database"), 2)
         self.assertEqual(asked[:8], [(one.library, way) for _, one, way in libraries.order()[:8]])
 
