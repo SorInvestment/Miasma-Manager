@@ -266,7 +266,7 @@ class Team:
         return {
             **{key: project[key] for key in ("name", "title", "plan")}, "allowed": bool(project["allowed"]), "approved": bool(project["approved"]),
             "page": page, "start": self.engine.start(name), "permission": PAGE_PERMISSION if page else PERMISSION, "form": known_form(tasks, draft) if page else [],
-            "problems": plan_problems(plan) if plan else [], "shift": bool(project["shift"]), "current": working and working["id"], "most_alone": shift.MOST_ALONE,
+            "problems": plan_problems(plan) if plan else [], "lost": self.engine.lost(name), "shift": bool(project["shift"]), "current": working and working["id"], "most_alone": shift.MOST_ALONE,
             "part": following and {"features": following["features"], "number": parts.index(following) + 1, "of": len(parts)},
             "draft": {"problems": draft["problems"], "steps": [readable(step, plan) for step in draft["steps"]]} if draft else None,
             "tasks": [

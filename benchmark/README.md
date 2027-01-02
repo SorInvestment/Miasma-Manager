@@ -86,7 +86,7 @@ One big project tests building in parts, with the team working alone. It starts 
 python -m benchmark project
 ```
 
-The report says how many steps were finished, got stuck, or were left out, and which of the twelve things the page really does. The page itself is saved beside it, in `my_office/tries/`. Ctrl+C and the same command work here too.
+The report says how many steps were accepted, changed nothing, or got stuck, which wishes were left out because the Manager found no check, and which of the twelve things the page really does. The page itself is saved beside it, in `my_office/tries/`. Ctrl+C and the same command work here too.
 
 ### The coding tasks, done by the app itself
 

@@ -287,6 +287,13 @@ class Pages(TeamCase):
         self.assertEqual((opened["keeps"], opened["saved"], "id=\"note\"" in opened["page"]), (True, {"entries": "[2]"}, True))
         self.assertIn("id=\"note\"", Path(self.do("export")["file"]).read_text(encoding="utf-8"))
 
+    def test_the_player_sees_what_the_plan_leaves_out(self) -> None:
+        self.open(PLAN, PLAN, PLAN)
+        self.do("new", title="Money", text=f"{IDEA} It warns me above 750 dollars.")
+        self.assertEqual(self.project["lost"], ["It warns me above 750 dollars."])
+        self.do("switch", start="terminal")
+        self.assertEqual(self.project["lost"], [])
+
     def test_a_mistake_on_the_page_becomes_a_step_for_the_fixer(self) -> None:
         self.open(PLAN, STEP, *PICKED, ADDS_NOTE)
         self.do("new", title="Money", text=IDEA)

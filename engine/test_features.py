@@ -139,7 +139,7 @@ class InWords(unittest.TestCase):
             ({"kind": "choice", "field": "Category", "choice": "Rent"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food). The form must offer Rent, and the list must show it."),
             ({"kind": "words", "words": "No expenses yet", "when": "empty"}, "The empty page must show 'No expenses yet', and no longer after the first entry."),
             ({"kind": "words", "words": "3 expenses", "when": "entries"}, "Add 40, 800.5, and 7.25. The page must show '3 expenses'."),
-            ({"kind": "words", "words": "Over", "when": "total", "limit": "500"}, "Add 40, 800.5, and 7.25. Only the last one goes above 500, so the page must show 'Over' then, not before, and not after it is deleted."),
+            ({"kind": "words", "words": "Over", "when": "total", "limit": "500"}, "Add 40, 800.5, and 7.25. Only the last one goes above 500, so the page must show 'Over' then, also after it is opened again, not before, and not after it is deleted."),
             ({"kind": "words", "words": "Late", "when": "before"}, "Add three entries. Only the last one has a Date before today, so the page must show 'Late' then, not before, and not after it is deleted."),
             ({"kind": "button", "button": "Sort", "does": "sort", "field": "Amount", "first": "low"}, "Add 40, 800.5, and 7.25, and click Sort. Then they must stand in this order: 7.25, 40, 800.5."),
             ({"kind": "button", "button": "Only Food", "does": "only", "field": "Category", "choice": "Food"}, "Add 40 (Food), 800.5 (Rent), and 7.25 (Food), and click Only Food. Then the list must show only those with Category Food, also after another one is added."),
@@ -415,9 +415,36 @@ class RealPages(unittest.TestCase):
             stays = without(show, f"{show}\n  if ({found}) say('{words}');")
             self.assertIn(f'still shows "{words}"', self.caught(stays, [check])["words"])
             self.assertEqual(self.caught(without(show, f"{show}\n  say({found} ? '{words}' : '');"), [check]), {})
+        never = without(show, f"{show}\n  document.title = 'Money';")
+        self.assertIn("words", self.caught(never, checks_for(FORM, [("words", {"words": "Busy", "when": "entries"})])))
         # This one is only a message, so it may be gone when the page is opened again.
         added = without("  save();\n}\n\nfunction remove", "  save();\n  say('Added');\n}\n\nfunction remove")
         self.assertEqual(self.caught(added, checks_for(FORM, [("words", {"words": "Added", "when": "entries"})])), {})
+
+    def test_words_come_back_when_they_have_to(self) -> None:
+        """Both of these were accepted once: the words were right only until someone deleted an entry, or opened the page again."""
+        [empty] = checks_for(FORM, [("words", {"words": "Nothing here yet", "when": "empty"})])
+        page = FILES | {"index.html": FILES["index.html"].replace('<ul id="list">', '<p id="empty">Nothing here yet</p>\n  <ul id="list">')}
+        once = without("  save();\n}\n\nfunction remove", "  save();\n  find('empty').hidden = true;\n}\n\nfunction remove", page)
+        self.assertIn("the words for an empty list after the last entry was deleted", self.caught(once, [empty])["words"])
+        self.assertEqual(self.caught(without("function show() {", "function show() {\n  find('empty').hidden = entries.length > 0;", page), [empty]), {})
+        over = {"words": "Over budget", "when": "total", "limit": "500"}
+        warns = "say(total(entries) > 500 ? 'Over budget' : '');"
+        added = without("  save();\n}\n\nfunction remove", f"  save();\n  {warns}\n}}\n\nfunction remove")
+        self.assertIn("after it was opened again", self.caught(added, checks_for(FORM, [("words", over)]))["words"])
+        one = {"words": "Over budget", "when": "entry", "limit": "500"}
+        alert = without("  save();\n}\n\nfunction remove", "  save();\n  say(entry.amount > 500 ? 'Over budget' : '');\n}\n\nfunction remove")
+        alert = without("  entries.splice(entries.indexOf(entry), 1);\n", "  entries.splice(entries.indexOf(entry), 1);\n  say('');\n", alert)
+        self.assertEqual(self.caught(alert, checks_for(FORM, [("words", one)])), {})
+        self.assertIn("after it was opened again", self.caught(alert, checks_for(FORM, [("words", one | {"stays": True})]))["words"])
+
+    def test_a_total_can_have_to_stay_the_same(self) -> None:
+        only = {"field": "Category", "choice": "Food"}
+        shows = "showList = () => find('list').replaceChildren(...entries.filter((entry) => entry.category === 'Food').map(makeRow)); show();"
+        both = shows.replace("show();", "showTotals = () => find('totals').replaceChildren(makeLine(money(total(entries.filter((entry) => entry.category === 'Food'))))); show();")
+        self.assertIsNone(self.button("Only Food", shows, "only", totals=True, **only))
+        self.assertIsNone(self.button("Only Food", both, "only", **only))
+        self.assertIn("the total, which has to stay the same after the click", self.button("Only Food", both, "only", totals=True, **only))
 
     def test_a_total_has_to_be_right_after_deleting(self) -> None:
         stays = without("function remove(entry) {\n  entries.splice(entries.indexOf(entry), 1);\n  save();", "function remove(entry) {\n  entries.splice(entries.indexOf(entry), 1);\n  localStorage.setItem('entries', JSON.stringify(entries));\n  showList();")

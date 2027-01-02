@@ -4,13 +4,47 @@ import re
 OPEN = ("waiting", "needs you", "stopped")
 MOST_ALONE = 10  # Steps that the team may do before the player looks. More would build on things nobody has seen.
 MOST_TOGETHER = 4  # Features in one part of a big plan. Each can take more than one step.
+ITEM = re.compile(r"\s*(?:[-*\u2022]|\d+[.)])\s+(.+)")
+FEATURES = re.compile(r"^(#+ *features\b[^\n]*\n)(.*?)(?=^#|\Z)", re.MULTILINE | re.DOTALL | re.IGNORECASE)
+# What has to be in the plan letter by letter: numbers, words in quotes, and names, which have a capital letter in the middle of a sentence.
+EXACT = re.compile(r"(?P<number>(?<![\w.])\d+(?:[.,]\d+)*(?!\w))|[\"\u201c](?P<quoted>[^\"\u201c\u201d\n]+)[\"\u201d]|(?<=[a-z,;:] )(?P<name>(?!I\b)[A-Z]\w*)")
+AWAY = re.compile(r"\b(?:remov\w*|delet\w*|drop|without|no|not|don't|instead|leave out|forget|skip|take \w+ (?:out|away))\b", re.IGNORECASE)
 
 
 def features(plan: str) -> list[str]:
     """The bullets under the plan's heading for features."""
-    section = re.search(r"^#+ *features\b[^\n]*\n(.*?)(?=^#|\Z)", plan, re.MULTILINE | re.DOTALL | re.IGNORECASE)
-    found = [line.replace("**", "").strip() for line in re.findall(r"^\s*(?:[-*]|\d+\.)\s+(.+)$", section[1] if section else "", re.MULTILINE)]
+    section = FEATURES.search(plan)
+    found = [line.replace("**", "").strip() for line in re.findall(r"^\s*(?:[-*]|\d+\.)\s+(.+)$", section[2] if section else "", re.MULTILINE)]
     return [line for line in found if line.lower().strip(".") != "nothing new"]
+
+
+def listed(idea: str) -> list[str]:
+    """The things in an idea that is written as a list, word for word. Whatever stands below the list is one more thing."""
+    found = []
+    for line in idea.splitlines():
+        text = line.replace("**", "").strip()
+        if item := ITEM.fullmatch(line.replace("**", "")):
+            found.append(item[1].strip())
+        elif found and text and (line[0].isspace() or text[0].islower()):
+            found[-1] += f" {text}"
+        elif found and len(text.split()) > 3 and not text.endswith(":"):
+            found.append(text)
+    return found if len(ITEM.findall(idea)) > 1 else []
+
+
+def with_features(plan: str, wishes: list[str]) -> str:
+    """The plan with exactly these features. A small model that writes a long list again leaves some of it out."""
+    return FEATURES.sub(lambda section: f"{section[1]}{''.join(f'- {wish}' + chr(10) for wish in wishes)}\n", plan, count=1)
+
+
+def lost(talk: list[dict]) -> list[str]:
+    """What the person said and the last plan doesn't say: every sentence with a number or a name that isn't in the plan. Plain code can't tell more."""
+    *before, asked, plan = [message["content"] for message in talk]
+    said = [asked] if not before else [*features(before[-1]), *([] if AWAY.search(asked) else [asked])]
+    plain = plan.replace(",", "")
+    sentences = [sentence.strip() for text in said for sentence in re.split(r"(?<=[.!?])\s+|\n", text)]
+    return [ITEM.sub(r"\1", sentence) for sentence in sentences if any(
+        not re.search(rf"(?<![\w.]){re.escape(''.join(filter(None, exact.groups())).replace(',', ''))}(?!\w)", plain) for exact in EXACT.finditer(sentence))]
 
 
 def parts(plan: str) -> list[list[str]]:

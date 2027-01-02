@@ -254,6 +254,7 @@ class Planning(PageCase):
 
     def test_details_come_from_the_feature_itself(self) -> None:
         self.assertEqual(pages.shown_words("x", "empty", 'It shows "Over budget" when the total is above $1,500.50.'), {"words": "Over budget", "when": "total", "limit": "1500.50"})
+        self.assertEqual(pages.shown_words("x", "empty", "It shows Careful while one expense is above 200.")["stays"], True)
         self.assertEqual(pages.shown_words("Big", "entries", "Mark an expense over 100 as Big."), {"words": "Big", "when": "entry", "limit": "100"})
         self.assertEqual(pages.shown_words("12 expenses", "empty", "Count them."), {"words": "3 expenses", "when": "entries"})
         self.assertEqual(pages.shown_words("It shows a count.", "entries", "It doesn't hide a message, such as '3 expenses', when there are any.")["words"], "3 expenses")

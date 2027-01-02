@@ -96,6 +96,8 @@ AMOUNT = re.compile(r"[$€£]?\d+(?:[.,:]\d+)*%?(?:\s+(?:seconds?|minutes?|hour
 REPLACES = re.compile(r"\b(?:replac\w+|instead|remov\w+|delet\w+|renam\w+|chang\w+|no longer|without|leave out|take away|(?:is|are) now)\b", re.IGNORECASE)
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
+SAME_TOTAL = re.compile(r"\btotals?\b[^.;]*\b(?:stays?|same|don't change|doesn't change|not change)\b", re.IGNORECASE)
+WHILE = re.compile(r"\b(?:while|as long as|whenever)\b", re.IGNORECASE)
 LONG_IDEA = 60  # Words.
 MOST_WORDS = 8  # More than this describes the page. It is nothing that the page would show.
 
@@ -252,7 +254,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         if about["does"] == "only":
             options = [(field["name"], choice) for field in form if field["type"] == "choice" for choice in field["choices"]]
             choice = then("Which choice do the entries have that stay in the list?", choice=one_of([choice for _, choice in options])).get("choice", options[0][1])
-            about |= {"field": next(name for name, one in options if one == choice), "choice": choice}
+            about |= {"field": next(name for name, one in options if one == choice), "choice": choice} | ({"totals": True} if SAME_TOTAL.search(feature) else {})
         return kind, about
     return kind, {}
 
@@ -404,7 +406,7 @@ def shown_words(words: str, when: str, feature: str) -> dict:
     if quoted := QUOTED.findall(feature):
         words = "".join(quoted[0]).strip()
     if limit := LIMIT.search(feature):
-        return {"words": words, "when": "total" if TOGETHER.search(feature) else "entry", "limit": limit[1].replace(",", "")}
+        return {"words": words, "when": "total" if TOGETHER.search(feature) else "entry", "limit": limit[1].replace(",", "")} | ({"stays": True} if WHILE.search(feature) else {})
     # A count such as "5 expenses" is 3 in a check, because it adds three entries.
     counted = re.sub(r"\b[1-9]\d*\b", "3", words)
     return {"words": counted, "when": when if counted == words and "3" not in words else "entries"}

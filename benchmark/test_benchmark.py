@@ -482,7 +482,7 @@ class BigProject(unittest.TestCase):
         empty = self.steps("Say when it is empty", "When the list is empty, the page says 'Nothing here yet'.", "Nothing here yet", "the list is empty")
         budget = self.steps("Warn", "When the total is above $500, the page says 'Over budget'.", "Over budget", "there are entries in the list")
         solved = [(WEB / "solutions" / f"tracker-{name}.md").read_text(encoding="utf-8") for name in ("empty", "budget")]
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, mock.patch("benchmark.project.IDEA", "I want to track my expenses."):
             with self.assertRaises(ModelError):
                 build(Path(folder), "test", FakeModel(self.PLAN, *empty, ModelError("Ollama stopped answering.")))
             model = FakeModel(solved[0], *budget, solved[1].replace("  showTotals();", "  showTotals();\n  find('empty').hidden = entries.length > 0;").replace('<p id="budget"', '<p id="empty">Nothing here yet</p>\n  <p id="budget"'))
@@ -490,7 +490,11 @@ class BigProject(unittest.TestCase):
             self.assertEqual(build(Path(folder), "test", FakeModel())["wishes"], result["wishes"])
         self.assertEqual((model.replies, result["parts"], [step["state"] for step in result["steps"]]), ([], 2, ["done", "done"]))
         self.assertEqual([wish for wish, problem in result["wishes"].items() if not problem], ["tracker-empty", "tracker-budget"])
-        self.assertIn("| 2 | 2 | 2 | 0 | 2 of 12 |", project_report(result))
+        self.assertIn("| 2 | 2 | 2 | 0 | 0 | 0 | 2 of 12 |", project_report(result))
+        result["steps"][1]["changed"], result["steps"][0]["state"], result["without"] = False, "skipped", ["A shop"]
+        self.assertIn("| 2 | 2 | 0 | 1 | 1 | 1 | 2 of 12 |", project_report(result))
+        self.assertIn("| changed nothing | 0 |", project_report(result))
+        self.assertIn("Without a check:\n- A shop", project_report(result))
 
     def test_the_command_shows_what_happens(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, contextlib.redirect_stdout(io.StringIO()) as screen:

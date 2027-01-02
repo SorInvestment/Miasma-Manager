@@ -777,7 +777,11 @@ In the third run, here and on the target laptop, the wish for a button called Ol
 - **On the laptop, the plan had 11 features instead of 12.** The line was missing, and nothing said so.
 - **Here, the plan had all 12, but without the name of the button.** It only said "a toggle button", so there was no name that a check could click on. This command leaves out a step without a check, and it didn't say so either. In the app, the player would have been asked to choose a check.
 
-**Planned, not built yet, and first in the pull request for phase 6:** if an idea is already a list, its lines become the features word for word, as steps already keep the words that the player approved. For any other idea, the app compares the names and numbers in it with the plan, and shows the player which ones are missing before they approve it. The command says which wishes it leaves out.
+**Built with phase 6:**
+
+- If an idea for a page is already a list, its lines become the features word for word, and each one gets a step of its own. The Manager only writes the rest of the plan.
+- For any other idea, and after every change to a plan, the app compares names, numbers, and words in quotes with the plan. If one is missing, the player sees the whole sentence before they approve the plan. A wish without any of these can still get lost unnoticed.
+- The command names every wish that it leaves out because the Manager found no check.
 
 **What the coding tasks showed before they were measured**
 
@@ -847,9 +851,17 @@ One run on the target laptop at commit `d27a151`: one long wish with twelve thin
 - **So 1 of 9 accepted steps was wrong.** Only Food passed its own check, but it changes the totals, and the wish says that they stay the same.
 - Over budget and Undo took about 32 minutes of the AI's time and ended with nothing.
 
-There is no second run for a better number. **The promise is now: the team works through a project in 3 parts alone, to its end, and doesn't get held up by a stuck step. Of twelve things, 8 worked on the target laptop. An accepted step can still be wrong, so the player has to try each one.** A run with the same code on the development computer wasn't finished when this was written. Its numbers follow with phase 6.
+There is no second run for a better number. **The promise is now: the team works through a project in 3 parts alone, to its end, and doesn't get held up by a stuck step. Of twelve things, 8 worked on the target laptop. An accepted step can still be wrong, so the player has to try each one.**
 
-**Planned for phase 6:** the command counts steps that changed nothing separately.
+**The same code on the development computer** had been started before the laptop's result was known, and finished later. All 3 parts ran to the end too, in about 150 minutes, with other tests running at the same time:
+
+- 8 steps with real changes were accepted. 6 of the 12 things really work: Games, the biggest expense, the average, Careful, Start over, and the note.
+- **2 of the 8 accepted steps are wrong:** "Nothing here yet" didn't come back after the last expense was deleted, and "Over budget" was gone when the page was opened again. Both had passed their own checks, which never looked at that.
+- The count, Undo, and Only Food were skipped. Oldest first was left out: the plan had lost the button's name, and the Manager found no check.
+
+**In both runs together, 3 of 17 accepted steps were wrong, each because of a gap in the checks.** With phase 6, these three gaps are closed: words for an empty list have to come back after the last entry is deleted, a warning that belongs to the entries has to be there when the page is opened again, and if a wish says that the totals stay the same, the check looks at that. Since the gaps came from these twelve wishes, the same wishes can't show how much it helps.
+
+The command now counts steps that changed nothing separately, and saves the time after every step.
 
 **The coding goal was missed, and the promise is smaller**
 
