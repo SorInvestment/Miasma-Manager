@@ -348,6 +348,8 @@ def use_for(check: dict, luck: random.Random = random) -> dict:
         return use_more(check)
     if check["kind"] == "payments":
         return keeps_payments(check["before"], check["luck"])
+    if check["kind"] == "stays":
+        return {"before": check["before"], "steps": [{"do": "remember"}, {"do": "update"}, {"do": "stays"}]}
     if check["kind"] == "update":
         entries, name = make_entries(check["form"], False, luck), key(check["form"])
         still = [{"do": "see", "text": entry[name], "what": "an entry from before this change"} for entry in entries]
@@ -377,6 +379,8 @@ def describe_feature(check: dict) -> str:
         return MORE[kind].says(check)
     if kind == "payments":
         return "Open a bank file on the page from before this change, then open the page with the change. The payments must still be there."
+    if kind == "stays":
+        return "Compare the page with the one from before this change. Every part, menu item, button, and picture must still be there."
     if kind == "update":
         return "Add three entries to the page from before this change, then open it with the change. They must still be there."
     if kind == "own":
@@ -482,6 +486,11 @@ def payments_check(before: dict[str, str]) -> dict:
     return {"kind": "payments", "before": one_file(before), "luck": random.randrange(10 ** 6)}
 
 
+def stays_check(before: dict[str, str]) -> dict:
+    """A new picture can take the place of an old one, and the check for the new one doesn't notice."""
+    return {"kind": "stays", "before": one_file(before)}
+
+
 def empty_check(form: list[dict]) -> dict:
     """A page can work until its last entry is deleted, and then still show it."""
     return make_check("empty", form)
@@ -535,5 +544,5 @@ def run_features(files: dict[str, str], checks: list[dict]) -> list[dict]:
         **check, "name": describe_feature(check), "used": [], "screen": result["screen"],
         "problem": "\n".join([place(error) for error in result["errors"]] + [result["problem"]] * bool(result["problem"])) or None,
         # A page that works but shows something else can be meant that way. An error never is.
-        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty", "payments") else None,
+        "now": result["screen"] if result["problem"] and not result["errors"] and not result.get("stopped") and check["kind"] not in ("update", "empty", "payments", "stays") else None,
     } for check, result in zip(checks, results)]

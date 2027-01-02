@@ -7,7 +7,7 @@ import re
 from collections.abc import Callable
 
 from .features import KINDS, NO_NUMBER, SAME, WORKS, make_check
-from .kinds import BOUNCES, LINES, NUMBER, STOPS
+from .kinds import BOUNCES, LINES, MORE, NUMBER, STOPS, WORDS, fits, split_pair
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
 from .starts import Start
@@ -87,6 +87,13 @@ SAYS = {does: re.compile(words, re.IGNORECASE) for does, words in {
     "sort": r"\b(?:sorts?|sorted|order|top|first|last|from a to z)\b", "only": r"\b(?:only|hides?|filters?)\b", "copy": r"\b(?:cop(?:y|ies)|duplicates?|same|once more|repeats?)\b", "undo": r"\b(?:undo|undoes|brings? (?:\w+ ){0,5}back|restores?)\b",
     "clear": r"\b(?:delete|remove|clear|empt(?:y|ie)|throw|forget)(?:e?s)?\b(?!.*\b(?:done|others?|only)\b)",
 }.items()}
+# Of two answers that say where money goes, the one that the wish says itself.
+MONEY_WAYS = {"out": re.compile(r"\b(?:costs?|spen[dt]s?|pa(?:id|ys?)|went out|goes out|expens\w+)\b", re.IGNORECASE), "in": re.compile(r"\b(?:came in|comes in|earn(?:s|ed)?|income|got in)\b", re.IGNORECASE)}
+# A check that only looks for words or a new part doesn't know when they have to be there. So it can't test what stands behind one of these.
+WHENEVER = re.compile(r"\b(?:if|when(?:ever)?|after|until|once|unless|as soon as|every time)\b[^,.;:]*", re.IGNORECASE)
+NO_WHEN = ("says", "file words", "later", "part")
+AMOUNT = re.compile(r"[$€£]?\d+(?:[.,:]\d+)*%?(?:\s+(?:seconds?|minutes?|hours?|days?|points?|times|percent))?", re.IGNORECASE)
+REPLACES = re.compile(r"\b(?:replac\w+|instead|remov\w+|delet\w+|renam\w+|chang\w+|no longer|without|leave out|take away|(?:is|are) now)\b", re.IGNORECASE)
 TWICE = re.compile(r"\b(?:same|twice|duplicates?|already (?:in|on|there|exists?))\b", re.IGNORECASE)
 QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]|(?<!\w)'([^'\n]+)'(?!\w)")  # Not the one in don't.
 LONG_IDEA = 60  # Words.
@@ -121,6 +128,8 @@ def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form
     for place, step in enumerate(steps):
         say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
         steps[place] = step | {"checks": find_check(ask, start, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
+        if steps[place]["checks"] and (left := untested(step["goal"], steps[place]["checks"])):
+            say(f"No check can test this part of step {place + 1}: {'; '.join(left)}. Try that yourself when the step is done.")
         if not steps[place]["checks"] and EXAMPLE.search(step["goal"]):
             say(f"I can't work out the right answer for the example in step {place + 1}, so I can't test it. Choose a check yourself, or change the step.")
     return steps
@@ -159,7 +168,7 @@ def find_check(ask: Callable, start: Start, feature: str, form: list[dict], seed
             check = make_check(kind, form, **about)
         except Refused:
             check = None
-        if not check or len(check.get("words", "").split()) > MOST_WORDS or only_a_part(check, feature):
+        if not check or len(check.get("words", "").split()) > MOST_WORDS or only_a_part(check, feature) or made_up(check, feature):
             continue
         if fails([check]):
             return [check]
@@ -250,7 +259,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
 
 def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: list[str]) -> tuple[str, dict]:
     """The same two questions for a page without a form. Every kind says itself what it needs to know."""
-    left = [kind for kind in start.more if kind not in without]
+    left = [kind for kind in start.more if kind not in without and fits(kind, feature)]
     messages = [{"role": "system", "content": PICK.format(kinds="\n".join(f"{kind}: {start.more[kind].means}." for kind in left))}, {"role": "user", "content": f"The feature: {feature}"}]
 
     def answer(shape: dict, longest: int) -> dict:
@@ -260,7 +269,7 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
             return {}
 
     kind = answer({"kind": one_of(left)}, 30).get("kind", left[-1])
-    asks = {name: (question.partition(" Leave this empty")[0], shape) for name, (question, shape) in start.more[kind].asks.items() if name not in start.more[kind].optional or name in NAMED and NAMED[name].search(feature)}
+    asks = {name: (re.sub(r", such as [^?]*", "", question.partition(" Leave this empty")[0]), shape) for name, (question, shape) in start.more[kind].asks.items() if name not in start.more[kind].optional or name in NAMED and NAMED[name].search(feature)}
     told = {name: says for name, (words, says) in TELLS.items() if name in start.more[kind].asks and words.search(feature)}
     if not asks:
         return kind, told
@@ -274,7 +283,52 @@ def pick_more(ask: Callable, start: Start, feature: str, seed: int, without: lis
     quoted = ["".join(words).strip() for words in QUOTED.findall(feature)]
     if "words" in about and (quoted := [words for words in quoted if words != about.get("button")]):
         about["words"] = quoted[0]
+    for name, (_, shape) in asks.items():
+        if shape == LINES:  # The small model often adds one that nobody asked for. The others are still a check.
+            about[name] = [line for line in about.get(name, []) if all(said(part, feature) for part in (split_pair(line) if kind == "pairs" else [line]))]
+        elif shape == WORDS and not said(about.get(name, ""), feature) and said(short := re.sub(r"\s+(?:field|button|part)$", "", about.get(name, ""), flags=re.IGNORECASE), feature):
+            about[name] = short
+        ways = [way for way, words in MONEY_WAYS.items() if words.search(feature)]
+        if isinstance(shape, list) and len(ways) == 1 and (right := [one for one in shape if re.search(rf"\b{ways[0]}$", one)]):
+            about[name] = right[0]
     return kind, about | told
+
+
+def tokens(text: str) -> str:
+    """Only the words and numbers, so that Logo: $150 and logo 150 are the same."""
+    return " " + " ".join(re.sub(r"(?<=\w{3})s$", "", word) for word in re.findall(r"\w+(?:[.:]\d+)*", re.sub(r"(?<=\d),(?=\d{3})", "", text.lower().replace("_", " ")))) + " "
+
+
+def said(words: str, feature: str) -> bool:
+    return bool(tokens(words).strip()) and tokens(words) in tokens(feature)
+
+
+def made_up(check: dict, feature: str) -> bool:
+    """A name, number, or text in the check that the wish doesn't have. A small model takes it from an example, or from nowhere, and then no right page can pass, or a wrong one does."""
+    if check["kind"] in MORE:
+        names = [check[name] for name, (_, shape) in MORE[check["kind"]].asks.items() if shape in (WORDS, NUMBER) and name in check]
+    else:
+        names = [check[key] for key in ("words", "button", "label", "limit") if check.get(key)] + ([check["choice"]] if check["kind"] == "choice" else [check["new"]["name"]] if "new" in check else [])
+    button = re.search(r"\bbutton (?:called |named |that says |saying )?[\"'\u201c]?(.+)", feature, re.IGNORECASE)
+    if "words" in check and button and "button" not in check and tokens(button[1]).startswith(tokens(check["words"])):
+        return True  # It is what stands on the button, and not what the page shows.
+    if check["kind"] == "words" and not said(check["words"], feature):  # Late: 2 became Late: 1, because one of the made-up entries is late.
+        return not all(said(re.sub(r"\d+", " ", name), re.sub(r"\d+", " ", feature)) if name == check["words"] else said(name, feature) for name in names)
+    return not all(said(name, feature) for name in names)
+
+
+def untested(feature: str, checks: list[dict]) -> list[str]:
+    """What the wish says and no check looks at: a number, or when something has to happen. Then the player has to try it, because a page that gets it wrong passes too."""
+    plain_kinds = all(check["kind"] in NO_WHEN for check in checks)
+    used = tokens(" ".join(str(value) for check in checks for key, value in check.items() if key not in ("form", "entries", "luck", "files", "before")))
+    used += " ".join(f" {len(value)} " for check in checks for key, value in check.items() if key in ("pairs", "names", "texts"))
+    left = [" ".join(found[0].split()) for found in WHENEVER.finditer(feature) if tokens(found[0]) not in used] if plain_kinds and checks else []
+    example = EXAMPLE.search(feature)
+    for found in AMOUNT.finditer(feature):
+        number = re.match(r"[$€£]?([\d.,:]*\d)", found[0])[1].replace(",", "")
+        if not any(found[0] in one for one in left) and f" {number} " not in used.replace(",", "") and not (example and example.start() <= found.start() < example.end()):
+            left.append(found[0])
+    return list(dict.fromkeys(left))
 
 
 def choose(shape: dict) -> str:

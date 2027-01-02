@@ -621,6 +621,8 @@ class Engine:
                     best = changed, report, work, reply.text, model
             if report["verdict"] != "failed":
                 words = "All checks passed." if report["verdict"] == "passed" else "Not tested, because this task has no checks."
+                if task["files"] == PAGE and report["untested"] and task["checks"]:
+                    words = f"The checks passed, but none of them looked at this: {'; '.join(report['untested'])}. Try it yourself."
                 self.move(task, "needs you", f"{words} Read the change and decide.", "Reviewer", result=changed, report=report)
                 return
             self.code(task["project"]).note_failure({
@@ -672,7 +674,7 @@ class Engine:
         built_on = self.built_on(task)
         earlier = [{**check, "step": row["id"]} for row in built_on for check in row["checks"]]
         # These checks are always the last ones, and nobody can remove them.
-        always = STARTS[self.project(task["project"])["start"]].always(before, earlier) if task["files"] == PAGE else []
+        always = STARTS[self.project(task["project"])["start"]].always(before, earlier, bool(pages.REPLACES.search(f"{task['title']} {task['goal']}"))) if task["files"] == PAGE else []
         results = run_checks(after, own + earlier + always)
         # What a step replaced doesn't count, unless that step was thrown away or undone. It still runs, because the next checks can build on what it saves.
         replacing = {task["id"], *(row["id"] for row in built_on), *(row["id"] for row in self.tasks(task["project"]) if row["state"] == "kept")}
@@ -703,8 +705,8 @@ class Engine:
             "asks": bool(failed) and not problems,
             "checks": [{key: result[key] for key in ("name", "problem", "earlier", "always", "outdated", "replaced", "screen", "was", "now")} for result in results],
             "changes": {key: changes[key] for key in ("added", "changed", "removed", "other")},
-            # A page is checked by using it, and nobody counts which of its functions ran.
-            "untested": [] if task["files"] == PAGE else untested(changes, [result for result in results if not result["replaced"]]),
+            # A page is checked by using it, and nobody counts which of its functions ran. So this is what the wish says and no check looks at.
+            "untested": pages.untested(task["goal"], task["checks"]) if task["files"] == PAGE else untested(changes, [result for result in results if not result["replaced"]]),
             "difference": difference(before, after),
             "claim": explanation,
             "false_claims": false_claims(explanation, before, after),

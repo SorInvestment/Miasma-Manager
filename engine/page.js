@@ -240,6 +240,10 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
     return ` It wrote "${once.slice(0, 80)}" into ${name}, but then ${now ? `"${now}" took its place` : 'that was emptied again'}. Show it in an element of its own.`;
   }
 
+  /** What a person would miss: the titles of parts, menu items, buttons, and pictures. Not the text, because a change can say something in other words, and not the name of the page, because everyone writes their own. */
+  const standing = () => [['h2, h3', 'the title'], ['a[href^="#"]', 'the menu item'], ['button', 'the button'], ['img, [role=img]', 'the picture']]
+    .flatMap(([what, name]) => [...document.body.querySelectorAll(what)].filter(visible).map((one) => [name, words(one.alt ?? (one.textContent || one.ariaLabel || ''))]));
+
   const plain = (text) => words(text).toLowerCase().replace(/[^\p{L}\p{N}$% ]+/gu, '').trim();
   /** Find something by its name. "Add" also finds "Add expense". If several things have it, near says which one is meant. */
   function find(kind, name, near) {
@@ -553,6 +557,11 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
     },
     only({ texts, gone, why }) { if (has(together(texts), gone)) throw new Error(why ? `${why}. It still shows "${gone}".` : `"${gone}" was deleted, but the list still shows it.`); },
     list({ texts, text }) { if (!has(together(texts), text)) throw new Error(`The list doesn't show "${text}".`); },
+    remember() { memo.stood = standing(); },
+    stays() {
+      const now = standing(), gone = memo.stood.find(([name, text]) => !now.some(([other, one]) => other === name && has(one, text)));
+      if (gone) throw new Error(`Before this change, the page had ${gone[0]} "${gone[1]}". It is gone now, and nobody asked for that. Put it back.`);
+    },
     blank() { memo.blank = lines(); },
     /** After every entry was deleted. A message may still say what was. Anything else that is new says something about entries that are gone. */
     empty({ texts, names = [] }) {

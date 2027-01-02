@@ -3,7 +3,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .features import KINDS, empty_check, page_problem, payments_check, update_check
+from .features import KINDS, empty_check, page_problem, payments_check, stays_check, update_check
 from .kinds import BANK, GAME, SITE, Kind
 from .project import PAGE
 
@@ -23,14 +23,17 @@ class Start:
     def files(self) -> dict[str, str]:
         return {name: (self.folder / self.name / name).read_text(encoding="utf-8") for name in PAGE}
 
-    def always(self, before: dict[str, str], earlier: list[dict]) -> list[dict]:
+    def always(self, before: dict[str, str], earlier: list[dict], replaces: bool = False) -> list[dict]:
         """What no change may break, and no other check can notice: what the player has entered has to survive it, and a page without entries has to be empty."""
-        if page_problem(before) or self.name in ("website", "game"):
+        if page_problem(before):
             return []
+        stays = [] if replaces else [stays_check(before)]
+        if self.name in ("website", "game"):
+            return stays
         if self.name == "bank":
-            return [payments_check(before)]
+            return [payments_check(before), *stays]
         form = next(check["form"] for check in reversed(earlier) if "form" in check)
-        return [update_check(before, form), empty_check(form)]
+        return [update_check(before, form), empty_check(form), *stays]
 
 
 def titles(kinds: dict[str, Kind]) -> dict[str, str]:
