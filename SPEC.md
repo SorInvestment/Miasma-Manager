@@ -696,6 +696,22 @@ Ten more wishes were written down for the two newest kinds of results. All 6 abo
 
 One in four is still wrong. The player sees the check for every step before the work starts, and can pick another one.
 
+**The bank file, made smaller**
+
+The bank file missed its number twice, with two different sets of requests on the target laptop, so there is no third round:
+
+| Round | Worked | What happened to the others |
+|---|---|---|
+| First, at 60a36dd | 1 of 5 | 4 stuck, most of them because the Manager picked a wrong check |
+| Second, at e10024b | 1 of the first 3, and the run isn't finished | 2 stuck after 5 fixes: one never added its button, and one gave a value the same name as the function `total` |
+
+So this is all that it promises now:
+
+- **It reads the file.** Three layouts, right to the cent, with a plain message when it can't read one.
+- **It shows each month and every payment,** and keeps them when the page is opened again.
+- **Its own checks all pass,** and they catch planted mistakes.
+- **Changes to it are not promised.** The app says that most of them didn't work in our tests, before the player approves a plan that starts from it. The project still only changes when the player accepts a step.
+
 **Done when**
 
 - [x] Each starting point passes its own checks, and they catch 5 planted mistakes

@@ -58,7 +58,7 @@ A project can run as a page instead of in the terminal. Then it starts from a pa
 | It starts from | What works already |
 |---|---|
 | **A list that you fill in** | Adds, deletes, sorts, and adds up expenses, and keeps them |
-| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left |
+| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left. **Most changes to it didn't work in our tests,** and the app says so before you start |
 | **A website** | Three parts and a menu, and it fits on a phone |
 | **A game** | Two paddles, a ball, a score, and buttons for Start, Stop, and Restart |
 

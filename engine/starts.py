@@ -17,6 +17,7 @@ class Start:
     kinds: dict[str, str]
     example: dict[str, str]  # One step, so the Manager knows what a good one looks like.
     more: dict[str, Kind]  # Empty for the tracker. Its kinds are in features.py, and ask about its form.
+    careful: str = ""  # What the player has to know before they choose it.
     folder: Path = Path(__file__).with_name("starts")
 
     @property
@@ -55,7 +56,8 @@ STARTS = {start.name: start for start in [
         "It reads files with one column for the amount, or with separate columns for money out and money in.",
         "It says so when it can't read a file, and keeps the payments when you open the page again.",
     ], [("months", {}), ("layouts", {}), ("odd", {}), ("unreadable", {})], titles(BANK),
-        {"title": "Warn about expensive months", "goal": "When more than $900 went out in a month, the page shows the words Too much next to that month."}, BANK),
+        {"title": "Warn about expensive months", "goal": "When more than $900 went out in a month, the page shows the words Too much next to that month."}, BANK,
+        "In our tests, most changes to this page didn't work. What it does already is tested, and nothing changes until you accept it."),
     Start("website", "a website with a few parts and a menu", [
         "It has three parts: About, What I offer, and Contact.",
         "The menu at the top leads to each part.",
