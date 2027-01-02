@@ -998,11 +998,12 @@ Written in January 2027, after 14 of the 120 tries. With a library, 1 of 7 was r
 
 **The plan for phase 7 would have to change then.** It also gives the AI a short page of commands, for `data.js`, and that is exactly what failed here. So the AI would fill in a form there too, in place of calling commands.
 
-**The rule for the form, written down before any of it exists:** charts and tables are measured and decided separately. Each one gets 10 requests: its five in FRESH.md, and five more that are written down before the form is built. Each request gets three tries on the target laptop, the whole way from the wish to the page. It stays only if all three are true:
+**The rule for the form, written down before any of it exists:** charts and tables are measured and decided separately. Each one gets 10 requests: its five in FRESH.md, and five more that are written down before the form is built. Each request gets three tries on the target laptop, the whole way from the wish to the page. It stays only if both are true:
 
 - At least **24 of 30** tries are right.
 - At most **2 of 30** are wrong but passed.
-- A wish that the form can't do counts as not right, also if the app says no politely.
+
+A wish that the form can't do counts as not right, even if the app says so plainly.
 
 There is only one such attempt. It is already the second one for the same goal, and with enough attempts, luck alone would pass one. If it fails, the app offers no charts or tables beyond what the AI writes itself, and says so.
 
