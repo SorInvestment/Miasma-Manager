@@ -384,7 +384,7 @@ Section 14 names the three biggest risks of the next builds.
 
 ## 14. The next four builds
 
-Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 is finished too, except for one check that was missed by one answer and moved to build 4. Build 3 has begun. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
+Planned in January 2027. Build 1 is done and tested on the target laptop. Build 2 is finished too, except for one check that was missed by one answer and moved to build 4. Build 3 is done, with a smaller promise than planned. Build 4 is written, and two of its boxes were missed, so it promises less too. The four builds are phase 5, in this order. Their goal: a beginner can build a tracker, a finance tool, a website, or a small game that really works, on a laptop without a graphics card.
 
 | Build | What the player gets | Size |
 |---|---|---|
@@ -815,12 +815,41 @@ What the rules can't see is a wish whose words are all in the check, but with an
 
 **Done when**
 
-- [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop
+- [ ] A project with 3 milestones and at least 10 steps is finished on the target laptop. **Missed: all 3 parts ran to the end, but 9 steps were accepted.** The promise is smaller now, see below
 - [x] When one step is made to get stuck, every step that doesn't need it still gets done
 - [x] After a night, the real project is unchanged until the player accepts a step
 - [x] Rejecting a step removes the ones that need it, and the checks of the rest still pass
 - [x] If the app closes or the laptop sleeps, the shift goes on from the last finished step
 - [ ] Moved here from build 2, where 75 of 80 missed it by one: at least 76 of 80 coding answers pass with up to 3 fixes on the target laptop, and no right answer gets broken. Before that is measured, the time that the tests took is left out of the errors shown to the model, and the steps go through the app's real engine, because that is what players use. One run counts, whatever it says. **Missed: 74 of 80.** The other half is met: no right answer got broken. The promise is smaller now, see below
+
+**The big project was missed by one step, and the promise is smaller**
+
+One run on the target laptop at commit `d27a151`: one long wish with twelve things, all 3 parts to the end, 91 minutes, with nobody there.
+
+| Step | Result | Answers |
+|---|---|---|
+| Nothing here yet | Accepted | 1 |
+| Count | Accepted | 1 |
+| Games | Accepted | 1 |
+| Over budget | Skipped | 11 |
+| Biggest expense | Accepted | 4 |
+| Average, first half | Accepted | 14 |
+| Average, second half | Changed nothing | 0 |
+| Careful | Accepted | 4 |
+| Start over | Accepted | 2 |
+| Undo, first half | Skipped | 12 |
+| Undo, second half | Left out, because it needs the first half | 0 |
+| Only Food | Accepted, but wrong | 4 |
+| Note | Accepted | 1 |
+
+- **9 steps were accepted.** The command's own report says 10, because it also counts the second half of the average, which had nothing left to do.
+- **8 of the 12 things really work,** by checks that the agents never see. Over budget and Undo were skipped, Oldest first was never in the plan, and Only Food is wrong.
+- **So 1 of 9 accepted steps was wrong.** Only Food passed its own check, but it changes the totals, and the wish says that they stay the same.
+- Over budget and Undo took about 32 minutes of the AI's time and ended with nothing.
+
+There is no second run for a better number. **The promise is now: the team works through a project in 3 parts alone, to its end, and doesn't get held up by a stuck step. Of twelve things, 8 worked on the target laptop. An accepted step can still be wrong, so the player has to try each one.** A run with the same code on the development computer wasn't finished when this was written. Its numbers follow with phase 6.
+
+**Planned for phase 6:** the command counts steps that changed nothing separately.
 
 **The coding goal was missed, and the promise is smaller**
 
@@ -852,7 +881,7 @@ The rules of section 14 apply here too: one pull request for each phase, every b
 |---|---|---|
 | Coding answers in the benchmark that pass, with fixes | 92% (74 of 80, through the app's engine) | 95 to 97% |
 | Projects with 5 steps and no stuck one | 68%, calculated from that | 75 to 85% |
-| Longest finished project | 5 steps | 30 or more, in modules |
+| Longest finished project | 9 accepted steps, and 8 of 12 things that work | 30 or more, in modules |
 
 ### Phase 6: Libraries stored locally
 
