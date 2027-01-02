@@ -887,13 +887,66 @@ The rules of section 14 apply here too: one pull request for each phase, every b
 
 **Goal:** charts, tables, and games that would be too much code for the AI to write.
 
-Four or five libraries come with the app: one for charts, a spreadsheet grid, SQLite in the browser, and one for 2D games. Each has a license that allows it, and brings its own kinds of checks. There are never more than 5, because each one is more code to trust and more for the AI to get wrong.
+Planned in January 2027. Nothing is built before every box of build 4 is checked or openly made smaller.
+
+**The libraries**
+
+Four, and never more than 5, because each one is more code to trust and more for the AI to get wrong:
+
+| For | Library | Version | License | Size | Why this one |
+|---|---|---|---|---|---|
+| Charts | Chart.js | 4.6.5 | MIT | 233 KB | A chart needs only names and numbers, and a check can ask it what it shows |
+| Tables | Tabulator | 6.7.1 | MIT | 455 KB, and 28 KB of styles | Editing, sorting, and sums are built in, and its cells are normal text that a check can read |
+| A database | sql.js, which is SQLite | 1.17.0 | MIT, and SQLite is in the public domain | 1,439 KB | Real SQL, with everything in one file |
+| 2D games | Kontra | 10.0.2 | MIT | 33 KB | Draws in a way that a check can follow, and is small enough to read |
+
+Together, they add 2.2 MB to the app. These were left out:
+
+- **uPlot** (MIT, 51 KB) is smaller than Chart.js, but wants times as numbers of seconds. It is the second choice if the model can't use Chart.js.
+- **KAPLAY** (MIT, 189 KB) does more than Kontra, but is almost six times as big. Kontra's last version is from 2024, so KAPLAY is the second choice here.
+- **Handsontable** isn't free for every use, and **Phaser** is far more than a small game needs.
+
+**How they run in the locked frame**
+
+All four ran in the app's own locked frame on the development computer, without an error and without any change to its rules:
+
+- **The app puts the library into the page,** as text above the page's own code. Nothing is loaded, so no address is needed. Only a project that uses a library gets it.
+- **SQLite comes as plain JavaScript.** The usual file is WebAssembly, and the frame blocks that. Plain JavaScript is about twice as big and probably slower, but the rules stay as strict as they are.
+- **The library isn't part of the project's files.** The AI can't change it, doesn't read it, and only gets a short page with the few commands that it may use. All of its 455 KB would never fit into the model's memory.
+- **Short helper functions stand between the page and the library,** as in the game of build 3. One of them draws a chart from names and numbers, and one saves the database.
+- **Three of them have web addresses in their text:** two in comments, and one in a name that only looks like an address. The test that forbids addresses gets a list of exactly these, and a fingerprint for each library file. Any other file or address fails.
+- **"Save as one file" puts the library into the file too,** with its license.
+
+**Mistakes that the checks have to catch**
+
+| Library | Planted mistakes |
+|---|---|
+| Charts | One bar has the wrong value. A category is missing. The chart stays the same after a new entry. Names and values are mixed up. The axis doesn't start at zero, so a small difference looks huge |
+| Tables | An edit is lost when the page is opened again. The sum ignores an edit. 10 stands before 9. Words are accepted as an amount. A filter leaves the sum of all rows |
+| A database | Everything is lost when the page is opened again. A name such as O'Brien breaks it. Deleting one entry deletes all. Opening the page twice adds everything twice. A sum counts another group |
+| 2D games | Things fly off the field. A hit does nothing. One hit counts many times. The game is faster on a faster screen. A restart keeps the old things |
+
+**In this order**
+
+1. **First, measure whether the model can use them at all.** Five typical requests for each library, with the short page of commands, three tries each, on the development computer. The same requests run without the library too. A library that doesn't help is dropped before anything else is built for it.
+2. Add the library files with their licenses, fingerprints, and the test for addresses.
+3. Write the helper functions, the kinds of checks, and the planted mistakes.
+4. Let the Manager suggest a library, and the player decide.
+5. Try five fresh requests for each library on the target laptop.
 
 **Done when**
 
-- [ ] Each library works without an internet connection
-- [ ] Each one has its own kinds of checks, and they catch planted mistakes
-- [ ] The test that forbids internet addresses still passes
+- [ ] Each library works without an internet connection, in the locked frame and in the saved file
+- [ ] Each one has its own kinds of checks, and they catch all 5 planted mistakes and accept a right page
+- [ ] The test that forbids internet addresses still passes, and nothing but the listed library files is an exception
+- [ ] For each one, at least 4 of 5 fresh requests work on the target laptop. A library that misses this is left out
+- [ ] A page with the biggest library opens within 2 seconds on the target laptop
+
+**Three ways this can fail**
+
+- **The model knows an older version of a library.** It then writes commands that don't exist anymore. That is why the short page and the helper functions come first, and why step 1 measures it.
+- **The short page takes the room that the project needs.** It may have at most 400 words for each library, and only one library goes to the model at a time.
+- **Two libraries in one project.** That isn't part of this phase. A project has at most one.
 
 ### Phase 7: Starting points for data
 
