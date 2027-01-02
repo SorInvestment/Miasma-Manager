@@ -988,15 +988,98 @@ The five fresh requests for each library are in [FRESH.md](benchmark/web/librari
 
 ### Phase 7: Starting points for data
 
-**Goal:** three starting points, made like the ones in build 3.
+**Goal:** three starting points, made like the ones in build 3: one that cleans a CSV file, a spreadsheet, and a chart tool.
 
-- **Data cleaner:** finds duplicates, missing values, and wrong types in a CSV file.
-- **Spreadsheet:** cells with formulas.
-- **Chart tool:** opens a CSV file and shows it as one of 5 or 6 kinds of charts, with filters.
+Planned in January 2027, as text only. Nothing is built before phase 6 is merged.
+
+**What speaks against it**
+
+None of the three starting points of build 3 reached its goal of 4 of 5 requests in the second round, and in both rounds together, 11 of 30 worked. Three more of the same kind would probably miss it too. Only the one with the smallest script did well:
+
+| Starting point | Script | Worked, both rounds |
+|---|---|---|
+| Website | 1 KB | 7 of 10 |
+| Game | 3 KB | 2 of 10 |
+| Bank file | 5 KB | 2 of 10 |
+
+Three pages prove nothing about size, because they also differ in everything else, and many misses came from a wrong check. But a page that reads CSV files and works out formulas would be bigger than all of them. So this phase does two things differently:
+
+1. **The hard part is finished code that the AI never sees.** Reading a file, working out a formula, and finding duplicates go into one file of our own, `data.js`. It works like the libraries of phase 6: one line in the page, a fingerprint, and a short page of commands. What the AI reads and changes stays at 2 KB or less.
+2. **It is measured before the rest is built.** The page, the checks, and five requests come first, and then the laptop. Only a starting point that passes gets its kinds of checks for the Manager, its place in the office, and its guide.
+
+**The three starting points**
+
+| | Works on the first day | What people will ask for |
+|---|---|---|
+| Data cleaner | Opens a CSV file, shows the first 100 rows, and lists what it found: rows that are there twice, empty cells, and text in a column of numbers. One button removes the duplicates, and another one takes that back | Fill empty cells with a value, write names the same way, split a column in two, keep only rows with a certain value, sort by a column |
+| Spreadsheet | 10 columns and 30 rows, with numbers, text, and formulas such as `=A1*2` and `=SUM(A1:A5)`. It is saved on the computer | One more function, a sum below a column, colors for values above a limit, money with two decimals, a button for a new row |
+| Chart tool | Opens a CSV file, and shows one column as bars for each value of another one | Lines or a pie in place of bars, a filter, an average in place of a sum, only the 5 biggest, a title of its own |
+
+**What is in `data.js`**
+
+- **Reading and writing CSV:** commas, semicolons, and tabs, quotes with commas and line breaks in them, the invisible mark that Excel puts at the start, and both kinds of line ends. A file that was read and written again has the same cells.
+- **Cells stay text until someone asks for a number.** Otherwise, the zip code 02914 becomes 2914, and nobody notices. `1,234.50` and `$12` are numbers, and `12 apples` isn't one.
+- **Finding problems:** duplicates, empty cells, and columns with mixed types. It only reports them.
+- **Formulas:** numbers, cells, ranges, `+ - * /`, brackets, comparisons, and SUM, AVERAGE, MIN, MAX, COUNT, and IF. It reads the formula itself and never runs it as code. Cells that need each other in a circle show an error, and so does a division by zero.
+- **Grouping and adding up,** without the error that turns 0.1 + 0.2 into 0.30000000000000004.
+
+All of it has its own tests, which need no AI and no browser page.
+
+**What each one has to keep**
+
+- **The player's file never changes.** The page works on a copy, and every change can be taken back.
+- **Nothing is fixed silently.** The page says how many rows a click changed.
+- **The file stays on the computer.** It is opened inside the locked frame, like the bank file.
+- **A limit that the page says itself:** 10,000 rows or 2 MB, whichever comes first. The app can save 5 MB for a page. Above the limit, the page says so plainly and keeps what it has. Whether the laptop is quick enough with that many rows gets measured, and if it isn't, the limit gets smaller.
+
+**Open question: getting the cleaned file out.** The locked frame allows no downloads, and that stays. The page that "Save as one file" makes is outside the frame, so a download works there. Inside the app, there are two ways:
+
+- A text box with the cleaned file, to copy. That works today, but is clumsy with many rows.
+- A button of the app, outside the frame, that saves what the page has sent, under a name that the app chooses. The app already takes the page's saved data that way.
+
+The second one is the better one, if it needs no looser rule. Otherwise, it stays with the first.
+
+**If a library of phase 6 doesn't stay**
+
+- Without Chart.js, the chart tool draws its bars with plain elements, and lines and pies leave the list of requests.
+- Without Tabulator, the tables are plain ones. The spreadsheet doesn't use it in any case, because its formulas need their own cells.
+
+**Mistakes that the checks have to catch**
+
+| Starting point | Planted mistakes |
+|---|---|
+| Data cleaner | A row that differs in one cell is removed as a duplicate. 02914 loses its zero. A comma in quotes splits a cell. The page says that 3 rows were removed, but there were only 2. Taking it back brings the rows back in another order |
+| Spreadsheet | A formula keeps its old value after a cell changes. A sum leaves out the last cell of its range. 2+3*4 is 20. A circle of cells stops the page. Formulas come back as plain numbers after the page is opened again |
+| Chart tool | A group is missing. Two groups with different capital letters are mixed up. The filter changes the list, but not the chart. An average counts empty cells as zero. The old chart stays when another file is opened |
+
+Like the checks for the bank file, each one makes its own small file with new values every time and works out the right answer itself. So a page can't pass by showing the expected words.
+
+**In this order**
+
+1. Write `data.js` with its tests, then the three pages with their checks and planted mistakes.
+2. Write down five typical requests and five fresh ones for each, with hidden checks, before the AI answers any of them. Try every typical one with a scripted right answer and with a planted mistake, like the library test. The fresh ones stay apart.
+3. **Measure the typical ones on the target laptop,** once each, with a check written for the request. This asks only one thing: can the AI change this page at all? At the laptop's pace, 15 tries take about two hours.
+4. Build the kinds of checks for the Manager and its suggestions, but only for the ones that passed.
+5. **Measure the fresh ones,** once each, the whole way from the wish to the page, as a player would. This result counts, whatever it says.
+
+**What decides, written down before the first answer**
+
+- After step 3, a starting point goes on only if **at least 4 of 5** typical requests work. This is the easy way, with a check that fits. What fails here can't get better when the Manager picks the check.
+- After step 5, **at least 4 of 5** fresh requests have to work, and **none** may be wrong but passed. Otherwise, the app says how often changes worked, as it does for the ones of build 3, and promises nothing more.
+- If none passes step 3, the phase ends there. `data.js` and its tests stay for phase 8, and the report says so.
+
+With 5 tries, luck plays a big part: if 7 of 10 such requests work in truth, about half of all rounds still show 4 of 5 or more. So 4 of 5 is a reason to offer it, and no proof of 80%.
 
 **Done when**
 
-- [ ] For each one, at least 4 of 5 typical requests work on the target laptop
+- [ ] `data.js` passes its tests, and a file that is read and written again has the same cells, for at least 20 made-up files with quotes, semicolons, line breaks, and empty cells
+- [ ] Each starting point passes its own checks, and they catch all 5 planted mistakes and accept a right page
+- [ ] For each one, at least 4 of 5 fresh requests work on the target laptop, and none is wrong but passed
+- [ ] The largest allowed file opens within 3 seconds on the target laptop
+- [ ] For 10 typical ideas about data, written down first, the Manager suggests the right starting point at least 8 times, and the ideas for the bank file still go to the bank file
+- [ ] All three work without an internet connection, in the locked frame and in the saved file
+
+**Left out:** Excel files, more than one sheet, sharing with others, and anything that looks for data on the internet.
 
 ### Phase 8: Data science with Python
 
