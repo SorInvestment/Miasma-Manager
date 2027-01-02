@@ -123,7 +123,7 @@ const ABOUT = {
   choice: (field, choice) => ({ field, choice: choice.trim() }),
   button: (name, does, field, first, by, choice) => ({ button: name.trim(), does, ...(does === 'sort' && { field, first }), ...(does === 'only' && { field: by, choice: choice.trim() }) }),
   result: (label, works, field, each, counts, by, choice) => ({
-    label: label.trim(), works, counts, ...(!['count', 'early', 'late'].includes(works) && { field }), ...(works === 'top' && { each }), ...(counts === 'choice' && { by, choice: choice.trim() }),
+    label: label.trim(), works, counts, ...(!['count', 'early', 'late', 'weekday'].includes(works) && { field }), ...(works === 'top' && { each }), ...(counts === 'choice' && { by, choice: choice.trim() }),
   }),
   words: (words, limit, when) => ({ words: words.trim(), when, ...(['total', 'entry'].includes(when) && { limit: limit.trim() }) }),
 };

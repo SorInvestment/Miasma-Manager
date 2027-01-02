@@ -41,7 +41,10 @@ WORKS = {
     "top": "the choice with the highest sum",
     "early": "the entry with the earliest date",
     "late": "the entry with the latest date",
+    "part": "what percentage of the sum one choice is",
+    "weekday": "the day of the week of each entry",
 }
+NO_NUMBER = ("count", "early", "late", "weekday")  # To work these out, no number in the form is needed.
 COUNTS = {"all": "all of them", "month": "only those from this month", "today": "only those from today", "choice": "only those with one choice"}
 DAYS = {"before": "before today", "today": "today", "after": "after today"}
 TODAY = date(2026, 1, 15)  # While a page is checked, it is this day.
@@ -127,6 +130,8 @@ def suited(check: dict, entries: list[dict], luck: random.Random) -> list[dict]:
         entries = [entry | {day: f"{month}-{luck.randint(1, 15):02}"} for entry, month in zip(entries, ("2026-01", "2025-12", "2026-01"))]
     if check["counts"] == "today":
         entries = [entry | {day: f"{TODAY - timedelta(days=days)}"} for entry, days in zip(entries, (0, 1, 0))]
+    if check["works"] == "weekday":
+        entries = [entry | {day: f"{TODAY - timedelta(days=days + 7 * luck.randint(0, 3))}"} for entry, days in zip(entries, luck.sample(range(7), 3))]
     if check["works"] == "top" and not any(field["name"] == number and ("max" in field or float(field.get("min", "0")) > 1 or float(field.get("step", "1").replace("any", "1")) > 1) for field in check["form"]):
         part = luck.randint(8, 30)  # The second one is the highest, but the others are more together, until the third one is deleted.
         entries = [entry | {number: str(part * times)} for entry, times in zip(entries, (4, 6, 3))]
@@ -140,14 +145,17 @@ def counted(check: dict, entries: list[dict]) -> list[dict]:
 
 
 def worked_out(check: dict, entries: list[dict]) -> list[str]:
-    """The right answer. An average can be rounded in more than one way."""
-    entries, works, field, day = counted(check, entries), check["works"], check.get("field"), first_of(check["form"], "date")
+    """The right answer. An average and a percentage can be rounded in more than one way."""
+    everything, entries, works, field, day = entries, counted(check, entries), check["works"], check.get("field"), first_of(check["form"], "date")
     if works == "count":
         return [str(len(entries))]
     if works in ("early", "late"):
         return [(min if works == "early" else max)(entries, key=lambda entry: entry[day])[key(check["form"])]]
     if works == "top":
         return [max(dict.fromkeys(entry[check["each"]] for entry in entries), key=lambda choice: Decimal(added_up([entry for entry in entries if entry[check["each"]] == choice], field)))]
+    if works == "part":
+        exact = 100 * Decimal(added_up(entries, field)) / Decimal(added_up(everything, field))
+        return [f"{exact.quantize(Decimal(step), ROUND_HALF_UP)}{sign}" for step in ("1", "0.1", "0.01") for sign in ("%", " %", " percent")]
     if works == "average":
         exact = Decimal(added_up(entries, field)) / len(entries)
         return list(dict.fromkeys(f"{exact.quantize(Decimal(step), way).normalize():f}" for step in ("0.01", "0.1", "1") for way in (ROUND_HALF_UP, ROUND_HALF_DOWN)))
@@ -209,13 +217,15 @@ def make_check(kind: str, form: list[dict], luck: random.Random = random, **abou
         about["label"] = about["label"].strip()
         if about["works"] not in WORKS or about["counts"] not in COUNTS:
             raise Refused("Choose what the page works out, and which entries count.")
-        if not about["label"] and about["works"] not in ("count", "sum", "average"):
+        if not about["label"] and about["works"] not in ("count", "sum", "average", "part", "weekday"):
             raise Refused("Write down the words that stand next to it on the page.")
-        if about["works"] not in ("count", "early", "late") and fields.get(about["field"]) != "number":
+        if about["works"] not in NO_NUMBER and fields.get(about["field"]) != "number":
             raise Refused(f"{about['field']} is not a number.")
         if about["works"] == "top" and fields.get(about["each"]) != "choice":
             raise Refused(f"{about['each']} has no list of choices.")
-        if (about["works"] in ("early", "late") or about["counts"] in ("month", "today")) and "date" not in fields.values():
+        if about["works"] == "part" and about["counts"] != "choice":
+            raise Refused("A percentage is about one choice, such as Rent. Choose that only those with one choice count, and write down which one.")
+        if (about["works"] in ("early", "late", "weekday") or about["counts"] in ("month", "today")) and "date" not in fields.values():
             raise Refused("The form has no date.")
         if about["counts"] == "choice":
             known = next((field.get("choices", []) for field in form if field["name"] == about["by"]), [])
@@ -280,6 +290,9 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
     if kind == "empty":
         old = [*keys, added_up(entries, number)] if number else keys
         return [{"do": "blank"}, *adds, *({"do": "remove", "text": text} for text in keys), {"do": "empty", "texts": old, "names": [choice for field in form for choice in field.get("choices", [])]}]
+    if kind == "result" and check["works"] == "weekday":
+        days = [{"do": "weekday", "near": entry[name], "others": [other for other in keys if other != entry[name]], "text": f"{date.fromisoformat(entry[first_of(form, 'date')]):%A}"} for entry in entries]
+        return [*adds, *days, {"do": "reload"}, *days]
     if kind == "result":
         place = one_less(check, entries)
         about = {"do": "beside", "label": re.sub(r"(?<=\w\w)s$", "", check["label"]) if check["works"] == "count" else check["label"]}  # One expense, two expenses.
@@ -389,9 +402,12 @@ def describe_feature(check: dict) -> str:
     if kind == "field":
         new = check["new"]["name"]
         return f"Add three entries. Their {new} is {listing([entry[new] for entry in entries])}, and the page must show that."
+    if kind == "result" and check["works"] == "weekday":
+        days = [date.fromisoformat(entry[first_of(check["form"], "date")]) for entry in entries]
+        return f"Add {listing([f'{entry[name]} ({day})' for entry, day in zip(entries, days)])}. In the list, each of them must show the day of the week of its date: {listing([f'{day:%A}' for day in days])}."
     if kind == "result":
-        works, some = check["works"], {"all": "", "month": " of those from this month", "today": " of those from today", "choice": f" of those with {check.get('by')} {check.get('choice')}"}[check["counts"]]
-        what = {"count": "how many there are", "early": "the one with the earliest date", "late": "the one with the latest date", "top": f"the {each} with the highest sum of {field}"}.get(works, f"{WORKS[works].replace(' number', '')} {field}" if works in ("high", "low") else f"{WORKS[works]} of {field}")
+        works, some = check["works"], {"all": "", "month": " of those from this month", "today": " of those from today", "choice": f" is {check.get('choice')}" if check["works"] == "part" else f" of those with {check.get('by')} {check.get('choice')}"}[check["counts"]]
+        what = {"count": "how many there are", "early": "the one with the earliest date", "late": "the one with the latest date", "part": f"what percentage of the sum of {field}", "top": f"the {each} with the highest sum of {field}"}.get(works, f"{WORKS[works].replace(' number', '')} {field}" if works in ("high", "low") else f"{WORKS[works]} of {field}")
         others = [name for name in (field, each, check.get("by"), first_of(check["form"], "date") if works in ("early", "late") or check["counts"] in ("month", "today") else None) if name and name != key(check["form"])]
         add = "Add " + listing([entry[key(check["form"])] + (f" ({', '.join(entry[other] for other in dict.fromkeys(others))})" if others else "") for entry in entries])
         beside = f"Next to {check['label']!r}, the page" if check["label"] else "The page"

@@ -566,9 +566,11 @@ The second model stays in the code, but turned off. Both candidates got more ste
 
 | Engine | Right | Wrongly marked done | Stuck | Median time |
 |---|---|---|---|---|
-| Best of 3, without the check for buttons | 20 | 5 | 5 | 123 s |
-| The same, with the check | 19 | 5 | 6 | 119 s |
-| Then `qwen2.5-coder:7b` | 21 | 6 | 3 | not comparable |
+| Best of 3, without the check for buttons | 14 | 11 | 5 | 123 s |
+| The same, with the check | 14 | 10 | 6 | 119 s |
+| Then `qwen2.5-coder:7b` | 16 | 11 | 3 | not comparable |
+
+These are corrected scores. At first, they were 20, 19, and 21 right. The development computer runs on London time, and pages that are a day off in America counted as right there. Build 3 says more about it.
 
 The check gained nothing here. It also changes what the agent is told, so the model writes different code, and one try more or less is noise. The fairer test is to run the check on pages that were already accepted without it:
 
@@ -588,9 +590,9 @@ Both pages that it refuses came from second models, and it was designed from the
 
 Best of 3 isn't too slow there, so it stays on. These tries can't show that it is faster or better: 7 of the 10 passed the app's checks with the first answer, where both ways do the same. Of the 2 that got stuck with one answer, best of 3 got one right and turned the other into a wrong one marked as done.
 
-**Wrong but marked as done: 5 of 10 on the laptop, and 5 of 30 on the development computer.** Four changes were wrong both times on the laptop: marking late tasks, showing what is due tomorrow, sorting by name, and asking before deleting. Most of them go wrong only after a second entry, a tick, or a delete, which the app's checks don't try. That is the number that build 3 has to bring down.
+**Wrong but marked as done: 5 of 10 on the laptop, and 11 of 30 on the development computer.** Four changes were wrong both times on the laptop: marking late tasks, showing what is due tomorrow, sorting by name, and asking before deleting. Most of them go wrong only after a second entry, a tick, or a delete, which the app's checks don't try. That is the number that build 3 has to bring down.
 
-The second model stays off. It solved 2 more steps, and marked 1 more wrong one as done.
+The second model stays off. It solved 2 more steps, and marked 1 more wrong one as done. That is still so with the corrected scores.
 
 **Memory:** while a model is loaded, Ollama keeps the state of earlier questions, up to 8 GB. After 30 questions, `qwen3.5:4b` needed 12 GB instead of 3, and the development computer ran out of memory when the second model was loaded. So the app unloads a model after 10 questions, and always before it loads another one.
 
@@ -613,9 +615,9 @@ On the laptop, the peak was 5.5 GB, so unloading after 10 questions stays. Above
 **Done when**
 
 - [x] The benchmark has two sets of 10 changes to two small pages, each tried 3 times. Their checks are written by hand, and the agent never sees them. The engine was improved with the first set, so the second one, written before anything was measured with it, is only for scoring
-- [x] The report card shows a rating for browser projects from those results. It is Shaky: 20 of 30 on the development computer, and 5 of 10 on the target laptop
+- [x] The report card shows a rating for browser projects from those results. It was Shaky, with 20 of 30 on the development computer and 5 of 10 on the target laptop. With the corrected score of 14 of 30, it is Not recommended
 - [x] One-function edits pass more often there than whole files. Otherwise, they are not used. They are skipped, because there was no failure that they would have fixed
-- **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 19 right and 5 wrongly marked done with it, 20 and 5 without it. So it was taken out
+- **Dropped:** the check for buttons gets more right or fewer wrong ones marked as done on the third set. It did neither: 14 right and 10 wrongly marked done with it, 14 and 11 without it. So it was taken out
 - [x] The benchmark's practice tests have the cases they were missing: empty lists and numbers below zero. This came early, so that the long test on the laptop has to run only once
 - [x] The 73 of 80 coding answers of `qwen3.5:4b` are measured again with them. If that alone reaches 76, the goal below moves up by as much as this gained. It did: 76 of 80 on the target laptop, with no right answer broken
 - **Missed by one, and moved to build 4, still open:** in the existing benchmark, at least 76 of 80 coding answers still pass with up to 3 fixes, and no right answer gets broken. This replaced the higher goal from the rule above: the new practice tests reached the old one alone, and the 4 answers left were all one task, `format_duration`. Fixing that one would be tuning to the benchmark. The last run on the target laptop got 75, and no right answer was broken. The question isn't the same each time, because the errors shown to the model say how many seconds the tests took. That probably explains the one answer more or less, but it isn't proven. So the 76 before was partly luck. This benchmark also has its own loop for fixes, so it never showed whether build 2 kept the coding steps of the app working
@@ -666,6 +668,13 @@ To see whether the checks refuse right pages, they ran on all 78 pages that the 
 
 The one that is still accepted says "Added" when it shouldn't. This is the best case, for two reasons: these pages led to the checks, and in the app the Manager has to pick the kind. The fourth set led to some of them too. So the fifth set, written before anything was measured with it, is the fair one.
 
+On the target laptop, the fifth set got 6 of 10 right, 2 wrongly marked as done, and 2 stuck. Both wrong ones had no fitting kind of check: one page showed Sunday for a Monday, and one a sum in place of a percentage. So these were added:
+
+- **The day of the week of each entry, and the percentage of one choice,** are worked out like any other result.
+- **An example that changes is never checked for only a part of it.** For "such as 40 left over", looking for "left over" would accept any number. If the Manager can't work it out, it says so, and the player picks a check.
+- **Pages are checked late in the evening, or just after midnight east of London.** A page that takes the day in London for today then shows the wrong one.
+- **The agent is told how to read a date,** if the page has one. Of 108 saved pages, 13 read one in a way that is a day off in America, and 9 of them had counted as right on the development computer, which runs on London time. The benchmark now judges as in New York.
+
 **Then: the Manager has to pick the right check**
 
 The best check doesn't help if the Manager picks another one. On the target laptop, two of the first three requests for the bank file failed because of that. One check had a bracket as its limit instead of $500. The other one looked for bars of the money that came in, while the person had asked for what went out, so no right page could pass it. Five things changed:
@@ -688,7 +697,7 @@ One in four is still wrong. The player sees the check for every step before the 
 **Done when**
 
 - [x] Each starting point passes its own checks, and they catch 5 planted mistakes
-- [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work
+- [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work. **Missed the first time:** 1 of 5 for the bank file, 4 for the website with a corrected check (3 before), and 2 for the game. It gets one more try, with 15 fresh requests
 - [x] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one. The layouts follow common exports of banks in the United States, with made-up payments only
 - [x] All three work without an internet connection. They are single pages without any outside address, and the locked frame would block one
 - [x] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch. It gets 9 right, and the ideas were written before its rules were tried on them

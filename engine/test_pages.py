@@ -132,6 +132,8 @@ class Planning(PageCase):
 
     def test_without_a_check_the_player_picks_one(self) -> None:
         engine = self.started(STEP, *[json.dumps({"kind": kind}) for kind in ("delete", "keep", "delete")])
+        said = []
+        engine.listen = lambda event: said.append(event["text"])
         [step], problems = engine.draft("money")
         self.assertEqual(step["checks"], [])
         self.assertTrue(problems)
@@ -205,6 +207,29 @@ class Planning(PageCase):
         for goal, works in (("The page shows the amount of the largest expense in the list, formatted as 'Biggest: $X.XX'.", "high"), ("The average of all amounts is shown.", "average"), ("The biggest category and its sum are shown.", "sum"), ("It shows the sum of the amounts.", "sum")):
             self.assertEqual(self.picked(goal, {"kind": "result"}, found)["works"], works)
         self.assertEqual(self.picked("The page greets me.", {"kind": "result"}, found | {"works_out": "something else"}, {"words": "Hello", "when": "there are entries in the list"})["words"], "Hello")
+
+    def test_an_example_that_changes_is_worked_out_or_not_tested(self) -> None:
+        form = read_form(STARTS["tracker"].files)
+        for example, label in (("Rent is 40% of everything", "of everything"), ("This month: $40.00", "This month"), ("You spent $40 so far", "You spent"), ("Most: Rent", "Most")):
+            self.assertEqual(pages.label_in("x", f"It shows something, such as {example}", form), label)
+        found = {"words": "of all is food", "works_out": "what percentage of the sum one choice is", "counts": "all of them", "number": "Amount", "choice_of": "Category"}
+        self.assertEqual(self.picked("It shows the percentage that went to Food, such as 30% of all is food.", {"kind": "result"}, found), {"kind": "result", "label": "of all is food", "works": "part", "field": "Amount", "counts": "choice", "by": "Category", "choice": "Food"})
+        self.assertEqual(self.picked("It shows what percentage went to Food.", {"kind": "result"}, found)["label"], "")
+        self.assertEqual(self.picked("Every expense says which weekday it was.", {"kind": "result"}, found | {"works_out": "the day of the week of each entry"}), {"kind": "result", "label": "", "works": "weekday", "counts": "all"})
+        for goal, offered in (("It shows the biggest one.", []), ("It shows what percentage is Food.", ["what percentage of the sum one choice is"]), ("Each one shows its weekday.", ["the day of the week of each entry"])):
+            model = FakeModel('{"kind": "result"}', json.dumps(found | {"works_out": "something else"}), '{"words": "x", "when": "the list is empty"}')
+            pages.pick(model.ask, goal, form, 0, [])
+            self.assertEqual([text for text in ("what percentage of the sum one choice is", "the day of the week of each entry") if text in model.asked[1]["messages"][3]["content"]], offered)
+        for words, goal, only in (("left over", "It shows what is left, such as 40 left over.", True), ("3 left over", "It shows what is left, such as 40 left over.", False), ("Well done", "It shows a message, such as Well done.", False), ("Hello", "It says hello.", False)):
+            self.assertEqual(pages.only_a_part({"kind": "words", "when": "entries", "words": words}, goal), only)
+        part = ('{"kind": "words"}', '{"words": "left over", "when": "there are entries in the list"}')
+        engine = self.started(json.dumps({"steps": [{"title": "Left", "kind": "change", "goal": "It shows what is left, such as 40 left over."}]}), *part * 3)
+        said = []
+        engine.listen = lambda event: said.append(event["text"])
+        [step], problems = engine.draft("money")
+        self.assertEqual(step["checks"], [])
+        self.assertIn("has no checks", problems[0])
+        self.assertTrue(any("I can't test it" in text for text in said))
 
     def test_nothing_is_added_twice(self) -> None:
         self.assertEqual(self.picked("An expense that is already in the list is not added again.", {"kind": "refuse"}, {"field": "Amount", "wrong": "5"}), {"kind": "refuse", "field": "Amount", "wrong": "the same again"})
@@ -327,6 +352,9 @@ class Building(PageCase):
         self.assertNotIn("Python", system)
         for name in PAGE:
             self.assertIn(f"FILE: {name}", asked)
+        self.assertIn("T12:00", asked)  # The page has a field for a date.
+        plain = START | {"index.html": START["index.html"].replace('type="date"', 'type="text"')}
+        self.assertNotIn("T12:00", task_messages(task, plain, [], [])[1]["content"])
 
 
 class Using(PageCase):

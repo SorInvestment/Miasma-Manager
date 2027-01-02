@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Callable
 
-from .features import KINDS, SAME, WORKS, make_check
+from .features import KINDS, NO_NUMBER, SAME, WORKS, make_check
 from .kinds import BOUNCES, LINES, NUMBER, STOPS
 from .manager import TEXT, _list, _object
 from .project import PAGE, Refused
@@ -53,7 +53,7 @@ MEANS = {
     "field": "the form asks for something new, and the list shows it",
     "choice": "a field that has a list of choices already gets one more choice",
     "button": "a new button that does something when a person clicks it",
-    "result": "the page works out one number or name from the entries, such as how many there are, the biggest one, the average, the sum of this month, or what comes next",
+    "result": "the page works out one number or name from the entries, such as how many there are, the biggest one, the average, the sum of this month, what percentage something is, the day of the week of each entry, or what comes next",
     "words": "anything else. The page shows certain words, such as a message or a warning",
 }
 CLICKS = {  # What the Manager answers, and the word for it in a check.
@@ -71,6 +71,8 @@ EXAMPLE = re.compile(r"\b(?:such as|e\.g\.|like(?= [\"'\u201c])),?:? [\"'\u201c]
 NO_SUM = {"average": r"\baverage\b", "high": r"\b(?:biggest|largest|highest)\b", "low": r"\b(?:smallest|lowest|cheapest)\b", "count": r"\b(?:how many|count|number of)\b"}
 MONEY = re.compile(r"[$€£]|\b(?:sum|amounts?|spent|cost|how much)\b", re.IGNORECASE)
 NAMED = {"field": re.compile(r"\bfield (?:called|named)\b|\bnew field\b|\b(?:form|page) (?:also )?asks\b", re.IGNORECASE), "button": re.compile(r"\bbutton\b", re.IGNORECASE)}  # Features that say themselves what they are.
+# The Manager's answer counts as one of these only if the wish says so.
+MEANT = {"part": re.compile(r"%|\bpercent(?:age)?s?\b|\bshare\b", re.IGNORECASE), "weekday": re.compile(r"\b(?:day of the week|week ?days?|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", re.IGNORECASE)}
 # What a wish says about a game. The Manager isn't asked for it.
 TELLS = {"then": (re.compile(r"\b(?:stops?|ends?|(?:is|be) over)\b", re.IGNORECASE), STOPS), "ball": (re.compile(r"\bbounces?\b", re.IGNORECASE), BOUNCES)}
 # A click counts as one of these only if the wish says so. Otherwise, its check would refuse a right page.
@@ -117,6 +119,8 @@ def draft_steps(ask: Callable, start: Start, about: str, titles: list[str], form
     for place, step in enumerate(steps):
         say(f"Working out how to test step {place + 1} of {len(steps)}: {step['title']}")
         steps[place] = step | {"checks": find_check(ask, start, f"{step['title']}. {step['goal']}", with_new(form, steps[:place]), seed, fails)}
+        if not steps[place]["checks"] and EXAMPLE.search(step["goal"]):
+            say(f"I can't work out the right answer for the example in step {place + 1}, so I can't test it. Choose a check yourself, or change the step.")
     return steps
 
 
@@ -134,7 +138,7 @@ def find_check(ask: Callable, start: Start, feature: str, form: list[dict], seed
             check = make_check(kind, form, **about)
         except Refused:
             check = None
-        if not check or len(check.get("words", "").split()) > MOST_WORDS:
+        if not check or len(check.get("words", "").split()) > MOST_WORDS or only_a_part(check, feature):
             continue
         if fails([check]):
             return [check]
@@ -181,7 +185,7 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
         return kind, {"field": found.get("field", fields["choice"][0]), "choice": plain(found.get("choice", ""))}
     if kind == "result":
         dated = any(field["type"] == "date" for field in form)
-        works = [text for text, works in RESULTS.items() if works == "count" or (dated if works in ("early", "late") else fields["number"] and (works != "top" or fields["choice"]))]
+        works = [text for text, works in RESULTS.items() if works == "count" or (dated if works in NO_NUMBER else fields["number"] and (works not in ("top", "part") or fields["choice"])) and (works not in MEANT or MEANT[works].search(feature))]
         only = {"all of them": ("all",), **({"only those from this month": ("month",), "only those from today": ("today",)} if dated else {}), **{f"only those with {choice}": ("choice", field["name"], choice) for field in form if field["type"] == "choice" for choice in field["choices"]}}
         shape = {"words": TEXT, "works_out": one_of([*works, ELSE]), "counts": one_of(list(only)), **({"number": one_of(fields["number"])} if fields["number"] else {}), **({"choice_of": one_of(fields["choice"])} if fields["choice"] else {})}
         found = then("Which words stand right next to it on the page, without the number or name that changes? What does the page work out, of which number, and which entries count?", **shape)
@@ -189,10 +193,17 @@ def pick(ask: Callable, feature: str, form: list[dict], seed: int, without: list
             if RESULTS[works] == "sum":
                 works = WORKS[not_a_sum(feature, fields["choice"])]
             counts, *some = only[found["counts"]] if RESULTS[works] != "top" else ("all",)
+            if RESULTS[works] == "weekday":
+                return kind, {"label": "", "works": "weekday", "counts": "all"}
+            if RESULTS[works] == "part":
+                named = [("choice", field["name"], choice) for field in form for choice in field.get("choices", []) if re.search(rf"\b{re.escape(choice)}\b", feature, re.IGNORECASE)]
+                counts, *some = named[0] if named else only[found["counts"]]
+                if not EXAMPLE.search(feature) and not QUOTED.search(feature):
+                    found["words"] = ""  # Nobody said which words stand next to it, and a percentage is clear without any.
             about = {"label": label_in(plain(found["words"]), feature, form), "works": RESULTS[works], "counts": counts, **dict(zip(("by", "choice"), some))}
             if counts in ("all", "month", "today") and RESULTS[works] != "top" and dated:
                 about["counts"] = "today" if re.search(r"\btoday\b", feature, re.IGNORECASE) else "month" if re.search(r"\bthis month\b", feature, re.IGNORECASE) else "all"
-            return kind, about | ({} if RESULTS[works] in ("count", "early", "late") else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})
+            return kind, about | ({} if RESULTS[works] in NO_NUMBER else {"field": found["number"]}) | ({"each": found["choice_of"]} if RESULTS[works] == "top" else {})
         kind = "words"
     if kind == "words":
         whens = [text for text, when in WHEN.items() if when in ("empty", "entries") or any(field["type"] == "date" for field in form)]
@@ -275,12 +286,22 @@ def not_a_sum(feature: str, choices: list[str]) -> str:
 
 
 def label_in(words: str, feature: str, form: list[dict]) -> str:
-    """The words next to a result. An example in the feature, such as This month: $40.00, counts more than the Manager's answer."""
+    """The words next to a result. An example in the feature, such as This month: $40.00, counts more than the Manager's answer.
+
+    What changes can stand in the middle, as in Rent is 40% of everything. Then the longest part that stays the same counts.
+    """
     if example := EXAMPLE.search(feature):
         words = example[1]
     for choice in (choice for field in form for choice in field.get("choices", [])):
-        words = re.sub(rf"\b{re.escape(choice)}\b", " ", words)
-    return " ".join(re.sub(r"[$€£]?\b\d[\d,.]*|[$€£:\"'()]", " ", words.partition(":")[0]).split())
+        words = re.sub(rf"\b{re.escape(choice)}\b", "\n", words)
+    parts = re.sub(r"[$€£]?\b\d[\d,.]*%?|[$€£:\"'()]", "\n", words.partition(":")[0]).split("\n")
+    return max((" ".join(part.split()) for part in parts), key=len)
+
+
+def only_a_part(check: dict, feature: str) -> bool:
+    """The wish has an example of something that changes, and the check would only look for the part of it that stays the same. Then any wrong number or name passes."""
+    example = EXAMPLE.search(feature)
+    return bool(example) and check["kind"] == "words" and check["when"] == "entries" and check["words"].lower().strip(" .:") != re.sub(r"\b[1-9]\d*\b", "3", example[1]).lower().strip(" .:")
 
 
 def shown_words(words: str, when: str, feature: str) -> dict:
