@@ -110,6 +110,8 @@ def plan(engine: Engine, name: str) -> None:
     while True:
         if written:
             print(f"\n{written}\n")
+            if lost := engine.lost(name):
+                print("You said this, but not all of it is in the plan. If it matters, say so again:\n" + "\n".join(f"  - {line}" for line in lost) + "\n")
             now = engine.start(name)
             if now in STARTS:
                 print(f"It runs as a page in your browser. It starts from {STARTS[now].title}, which works already:\n" + "\n".join(f"  - {line}" for line in STARTS[now].already))

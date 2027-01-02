@@ -121,26 +121,67 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   let sounds = 0;
   if (!live) {
     const Pen = CanvasRenderingContext2D.prototype, watch = (object, name, see) => { const real = object[name]; object[name] = function (...given) { see(this, ...given); return real.apply(this, given); }; };
-    const on = (pen) => drawings.get(pen.canvas) ?? drawings.set(pen.canvas, { parts: {}, texts: new Map(), boxes: [] }).get(pen.canvas);
-    const mark = (pen, x, y, width, height) => {
-      if (x <= 0 && y <= 0 && x + width >= pen.canvas.width && y + height >= pen.canvas.height) drawings.set(pen.canvas, { parts: {}, texts: new Map(), boxes: [] });
-      else if (pen.part) on(pen).parts[pen.part] = { x: x + width / 2, y: y + height / 2 };
-      on(pen).boxes.push({ width: Math.abs(width), height: Math.abs(height) });
+    const blank = () => ({ parts: {}, texts: new Map(), boxes: [], lines: [], slices: [] }), on = (pen) => drawings.get(pen.canvas) ?? drawings.set(pen.canvas, blank()).get(pen.canvas);
+    // A drawing can be moved or made larger as a whole, so only the place where something lands counts.
+    const place = (pen, x, y) => { const { a, b, c, d, e, f } = pen.getTransform(); return { x: a * x + c * y + e, y: b * x + d * y + f }; };
+    const around = (points) => { const [xs, ys] = [points.map(({ x }) => x), points.map(({ y }) => y)], x = Math.min(...xs), y = Math.min(...ys); return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }; };
+    const mark = (pen, points, fills = false) => {
+      const box = around(points.map(([x, y]) => place(pen, x, y)));
+      if (fills && box.x <= 0 && box.y <= 0 && box.x + box.width >= pen.canvas.width && box.y + box.height >= pen.canvas.height) drawings.set(pen.canvas, blank());
+      else if (pen.part) on(pen).parts[pen.part] = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      on(pen).boxes.push(box);
       pen.part = '';
     };
-    watch(Pen, 'fillRect', mark);
-    watch(Pen, 'clearRect', mark);
-    watch(Pen, 'arc', (pen, x, y, size) => mark(pen, x - size, y - size, size * 2, size * 2));
-    watch(Pen, 'fillText', (pen, text, x, y) => on(pen).texts.set(`${Math.round(x)} ${Math.round(y)}`, `${text}`));
+    for (const name of ['fillRect', 'clearRect']) watch(Pen, name, (pen, x, y, width, height) => mark(pen, [[x, y], [x + width, y + height]], true));
+    watch(Pen, 'arc', (pen, x, y, size) => mark(pen, [[x - size, y - size], [x + size, y + size]]));
+    watch(Pen, 'fillText', (pen, text, x, y) => { const at = place(pen, x, y); on(pen).texts.set(`${Math.round(at.x)} ${Math.round(at.y)}`, `${text}`); });
+    // A chart can be one long path. Its corners say how high a line goes, how long a bar is, and how big a slice is.
+    const paths = new WeakMap(), path = (one) => paths.get(one) ?? paths.set(one, []).get(one);
+    watch(Pen, 'beginPath', (pen) => paths.set(pen, []));
+    for (const kind of [Pen, Path2D.prototype]) {
+      const go = (one, x, y, more) => path(one).push({ ...(one.getTransform ? place(one, x, y) : { x, y }), ...more });
+      for (const name of ['moveTo', 'lineTo']) watch(kind, name, go);
+      watch(kind, 'quadraticCurveTo', (one, _x, _y, x, y) => go(one, x, y));
+      watch(kind, 'bezierCurveTo', (one, _x1, _y1, _x2, _y2, x, y) => go(one, x, y));
+      for (const name of ['rect', 'roundRect']) watch(kind, name, (one, x, y, width, height) => { go(one, x, y); go(one, x + width, y + height); });
+      watch(kind, 'arc', (one, x, y, size, from, to) => { go(one, x - size, y - size, { size, turn: Math.min(Math.abs(to - from) / (2 * Math.PI), 1) }); go(one, x + size, y + size, { size }); });
+    }
+    const done = (pen, one) => (one instanceof Path2D ? path(one).map((point) => ({ ...point, ...place(pen, point.x, point.y) })) : path(pen));
+    // What is outside of this part isn't drawn. A chart that doesn't start at zero cuts its bars off like that.
+    const cuts = new WeakMap(), cut = (pen) => cuts.get(pen) ?? cuts.set(pen, [null]).get(pen);
+    const trim = (pen, box) => {
+      const [edge] = cut(pen);
+      if (!edge) return box;
+      const x = Math.max(box.x, edge.x), y = Math.max(box.y, edge.y);
+      return { x, y, width: Math.max(0, Math.min(box.x + box.width, edge.x + edge.width) - x), height: Math.max(0, Math.min(box.y + box.height, edge.y + edge.height) - y) };
+    };
+    watch(Pen, 'save', (pen) => cut(pen).unshift(cut(pen)[0]));
+    watch(Pen, 'restore', (pen) => void (cut(pen).length > 1 && cut(pen).shift()));
+    watch(Pen, 'clip', (pen, one) => { const points = done(pen, one); if (points.length) cut(pen)[0] = trim(pen, around(points)); });
+    watch(Pen, 'fill', (pen, one) => {
+      const points = done(pen, one), largest = Math.max(...points.map(({ size }) => size ?? 0));
+      if (points.length) on(pen).boxes.push(trim(pen, around(points)));
+      if (largest) on(pen).slices.push(points.reduce((sum, { size, turn }) => sum + (size === largest && turn || 0), 0));
+    });
+    watch(Pen, 'stroke', (pen, one) => void on(pen).lines.push(done(pen, one).filter(({ size }) => !size)));
     watch(AudioScheduledSourceNode.prototype, 'start', () => sounds++);
     HTMLMediaElement.prototype.play = async () => void sounds++;
     let luck = 7;
     Math.random = () => (luck = (luck * 16807) % 2147483647) / 2147483647;  // The same game every time.
   }
+  /** The texts of a drawing, without the numbers along the side of a chart. Those are no entries, and one of them can be the same number by chance. */
+  function written(one) {
+    const all = [...one?.texts ?? []].map(([at, text]) => { const [x, y] = at.split(' ').map(Number); return { x, y, text, is: number(text.trim()) }; }), scale = new Set();
+    for (const [same, along] of [['x', 'y'], ['y', 'x']]) for (const first of all) {
+      const row = all.filter((other) => other[same] === first[same] && !Number.isNaN(other.is)).sort((a, b) => a[along] - b[along]), step = row[1]?.is - row[0]?.is;
+      if (row.length > 2 && step && row.every(({ is }, n) => !n || Math.abs(is - row[n - 1].is - step) < 1e-6)) row.forEach((one) => scale.add(one));
+    }
+    return all.filter((one) => !scale.has(one)).map(({ text }) => text);
+  }
   const parts = () => Object.assign({}, ...[...drawings.values()].map((one) => one.parts));
   function part(name) {
     const found = parts()[name];
-    if (!found) throw new Error(`The game doesn't draw a part called '${name}'. It draws: ${Object.keys(parts()).join(', ') || 'nothing with a name'}. Draw it with box('${name}', ...).`);
+    if (!found) throw new Error(`The game doesn't draw a part called '${name}'. It draws: ${Object.keys(parts()).join(', ') || 'nothing with a name'}. ${globalThis.kontra ? `Make it with kontra.Sprite({ name: '${name}', ... }), and call its render() in render().` : `Draw it with box('${name}', ...).`}`);
     return found;
   }
 
@@ -178,7 +219,7 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
       if (block || node.matches('br')) rows.push('');
       if (node.matches(FIELDS)) add(everything ? ` [${rows.at(-1).replace(/[\s:*]+$/, '').endsWith(label(node)) ? '' : `${label(node)}: `}${value(node)}] ` : ' ');
       else if (node.matches('button, input')) add(` (${title(node)}) `);
-      else if (node.matches('canvas')) { add(' [a drawing] '); rows.push(...drawings.get(node)?.texts.values() ?? [], ''); }
+      else if (node.matches('canvas')) { add(' [a drawing] '); rows.push(...written(drawings.get(node)), ''); }
       else node.childNodes.forEach(walk);
       if (block) rows.push('');
       else if (inRow || display === 'table-cell') add(' ');
@@ -379,6 +420,9 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
   const look = () => [picture(document.body, true), getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color, document.body.innerHTML].join('\n');
   const rows = (texts) => picture().split('\n').filter((line) => texts.every((text) => has(line, text))).length;
   /* A game. Keys go to the whole page, the way they do from a keyboard. */
+  const CELLS = 'td, th, [role=gridcell], [role=cell], [role=columnheader]';
+  const tableRows = () => all('tr, [role=row]').filter((row) => !row.querySelector('tr, [role=row]'));
+  const rowText = (row) => [...row.querySelectorAll(CELLS)].filter(visible).map((cell) => picture(cell, true)).join(' | ');
   const key = (kind, name) => document.body.dispatchEvent(new KeyboardEvent(kind, { key: name, code: name === ' ' ? 'Space' : name.length === 1 ? `Key${name.toUpperCase()}` : name, bubbles: true, cancelable: true }));
   const ways = { up: (x, y) => y < -3, down: (x, y) => y > 3, left: (x) => x < -3, right: (x) => x > 3, any: (x, y) => Math.abs(x) + Math.abs(y) > 3, still: (x, y) => Math.abs(x) + Math.abs(y) < 0.01 };
   /** How far a part moves in one picture of the game. A jump back to the middle doesn't count. */
@@ -409,6 +453,50 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
     told({ why }) { if (picture() === memo.words && !said.length) throw new Error(`${why}, the page has to say that it can't read it, but it says nothing.`); },
     wait: ({ seconds }) => pass(seconds * 1000),
     drawn({ part: name }) { part(name); },
+    /** Some words must not come before all of these parts are gone. */
+    last({ parts: names, text }) { const left = names.filter((name) => parts()[name]); if (left.length && has(picture(), text)) throw new Error(`The page shows "${text}" already, but ${left.map((name) => `'${name}'`).join(' and ')} is still there.`); },
+    absent({ part: name, why }) { if (parts()[name]) throw new Error(`${why}, the game must not draw '${name}' anymore.`); },
+    /** Move the player to a part with the arrow keys, until the page shows some words or the part is gone. flat is for a part that comes by itself, and last for words that have to wait. */
+    async chase({ part: name, text, flat, seconds, last }) {
+      const held = new Set(), set = (name, down) => { if (down !== held.has(name)) { key(down ? 'keydown' : 'keyup', name); held[down ? 'add' : 'delete'](name); } };
+      let there = false;
+      for (const end = now + seconds * 1000; now < end && !there; there = text ? has(picture(), text) : !parts()[name]) {
+        const to = parts()[name], from = part('player');
+        for (const [less, more, gap] of [['ArrowLeft', 'ArrowRight', (to?.x ?? from.x) - from.x], ...(flat ? [] : [['ArrowUp', 'ArrowDown', (to?.y ?? from.y) - from.y]])]) {
+          set(less, gap < -4);
+          set(more, gap > 4);
+        }
+        await pass(1000 / 60);
+        if (last) act.last(last);
+      }
+      for (const name of [...held]) set(name, false);
+      if (!there) throw new Error(text ? `For ${seconds} seconds, the player went to '${name}', but the page never showed "${text}".` : `For ${seconds} seconds, the player went to '${name}', but it is still there.`);
+    },
+    /** In the air, another press must not send the player higher than one jump does. */
+    async jump() {
+      const highest = async (again) => {
+        const from = part('player').y;
+        let top = 0;
+        await act.hold({ key: 'ArrowUp', seconds: 0.05 });
+        for (let n = 0; n < 240; n++) {
+          if (again && n % 12 === 6) await act.hold({ key: 'ArrowUp', seconds: 0.05 });
+          else await pass(1000 / 60);
+          top = Math.max(top, from - part('player').y);
+        }
+        return top;
+      };
+      const once = await highest(false);
+      if (await highest(true) > once * 1.3) throw new Error("When the up arrow key is pressed again in the air, the player jumps again. It has to land first.");
+    },
+    /** Press a key again and again, until the page shows some words. */
+    async tap({ key: name, text, seconds }) {
+      for (const end = now + seconds * 1000; now < end;) {
+        await act.hold({ key: name, seconds: 0.05 });
+        await pass(450);
+        if (has(picture(), text)) return;
+      }
+      throw new Error(`For ${seconds} seconds, '${name === ' ' ? 'the space bar' : name}' was pressed again and again, but the page never showed "${text}".`);
+    },
     /** Something turns around at a part. So it was hit, and didn't only fly past it. */
     async turned({ part: name, at, seconds }) {
       let was = part(name), way = 0;
@@ -500,15 +588,87 @@ function inside({ steps, from, saved: kept, now: began, list: listBefore, memo =
         if (!has(after, two) && !has(before, two)) throw new Error(`"${two}" has to stand next to "${one}", and not next to "${names[0]}".`);
       }
     },
-    /** Three bars, of which each is as long or as high as its number says. */
-    bars({ values }) {
+    /** Three bars, of which each is as long or as high as its number says. With ordered, they also stand in this order. */
+    bars({ values, ordered }) {
       const painted = (node) => node.matches('rect, progress, meter') || !/^(rgba\(.*, 0\)|transparent)$/.test(getComputedStyle(node).backgroundColor) || getComputedStyle(node).backgroundImage !== 'none';
       const sizes = [...[...document.body.querySelectorAll('*')].filter((node) => visible(node) && painted(node)).map((node) => node.getBoundingClientRect()), ...[...drawings.values()].flatMap((one) => one.boxes)];
-      for (const [long, thick] of [['width', 'height'], ['height', 'width']]) {
-        const most = Math.max(...values), found = sizes.filter((size) => size[long] > 2 && size[thick] > 2);
-        for (const top of found) if (values.every((value) => found.some((size) => Math.abs(size[thick] - top[thick]) < 2 && Math.abs(size[long] / top[long] - value / most) < 0.04))) return;
+      for (const [long, thick, along] of [['width', 'height', 'y'], ['height', 'width', 'x']]) {
+        const most = Math.max(...values), found = sizes.filter((size) => size[long] > 2 && size[thick] > 2), near = (one, two) => Math.abs(one - two) < 2;
+        for (const top of found) {
+          const fits = values.map((value) => found.filter((size) => near(size[thick], top[thick]) && Math.abs(size[long] / top[long] - value / most) < 0.04));
+          const last = fits.reduce((at, some) => Math.min(...some.map((size) => size[along]).filter((one) => one > at + 1)), -Infinity);
+          if (fits.every(({ length }) => length) && (!ordered || last < Infinity)) return;
+        }
       }
-      throw new Error(`There are no bars that are as long as these numbers say: ${values.join(', ')}. The longest one has to be for ${Math.max(...values)}.`);
+      throw new Error(`There are no bars that are as long as these numbers say${ordered ? ', in this order' : ''}: ${values.join(', ')}. The longest one has to be for ${Math.max(...values)}.`);
+    },
+    /** A line from left to right that is as high at each of its points as the numbers say. Where its scale starts doesn't matter. */
+    line({ values }) {
+      const get = (node, ...names) => names.map((name) => Number(node.getAttribute(name))), dots = (numbers) => numbers.flatMap((x, n) => (n % 2 ? [] : [{ x, y: numbers[n + 1] }]));
+      const drawn = [...document.querySelectorAll('svg')].filter(visible).flatMap((svg) => [
+        ...[...svg.querySelectorAll('polyline, polygon')].map((one) => dots((one.getAttribute('points').match(/-?[\d.]+/g) ?? []).map(Number))),
+        ...[...svg.querySelectorAll('path')].map((one) => [...(one.getAttribute('d') ?? '').matchAll(/[MLCQ][^A-Za-z]+/g)].flatMap(([part]) => { const all = dots((part.match(/-?[\d.]+/g) ?? []).map(Number)); return /[CQ]/.test(part) ? all.slice(-1) : all; })),
+        [...svg.querySelectorAll('circle')].map((one) => { const [x, y] = get(one, 'cx', 'cy'); return { x, y }; }),
+        [...svg.querySelectorAll('line')].flatMap((one, n) => { const [x, y, x2, y2] = get(one, 'x1', 'y1', 'x2', 'y2'); return [...(n ? [] : [{ x, y }]), { x: x2, y: y2 }]; }),
+      ]);
+      // A canvas can also be drawn piece by piece.
+      const pieces = [...drawings.values()].flatMap(({ lines }) => [...lines, lines.filter(({ length }) => length === 2).flatMap(([one, two], n) => (n ? [two] : [one, two]))]);
+      const high = values.indexOf(Math.max(...values)), low = values.indexOf(Math.min(...values)), range = values[high] - values[low];
+      const fits = (some) => { const tall = some[low].y - some[high].y; return tall > 5 && some.every(({ x, y }, n) => (!n || x > some[n - 1].x) && Math.abs(some[low].y - y - ((values[n] - values[low]) / range) * tall) < 0.04 * tall + 1); };
+      if (![...drawn, ...pieces].some((points) => points.some((_, n) => n + values.length <= points.length && fits(points.slice(n, n + values.length))))) throw new Error(`There is no line that goes from left to right through these numbers: ${values.join(', ')}.`);
+    },
+    /** A round chart whose slices are as big as these parts of the whole. */
+    pie({ parts: want }) {
+      const slices = [...drawings.values()].flatMap((one) => one.slices), close = (all) => want.every((part) => all.some((one) => Math.abs(one - part) < 0.02));
+      const round = [...document.querySelectorAll('*')].filter(visible).map((node) => getComputedStyle(node).backgroundImage).filter((image) => image.includes('conic-gradient'));
+      const stops = round.map((image) => [0, ...[...image.replace(/(rgba?|hsla?)\([^)]*\)/g, '').matchAll(/([\d.]+)(%|deg|turn|rad)/g)].map(([, size, unit]) => size / { '%': 100, deg: 360, turn: 1, rad: 2 * Math.PI }[unit]), 1]);
+      const gaps = stops.map((all) => all.map((one, n) => one - (all[n - 1] ?? 0)));
+      const arcs = [...document.querySelectorAll('svg path')].filter(visible).flatMap((one) => {
+        const [, x1, y1, size, large, x2, y2] = (one.getAttribute('d').replace(/,/g, ' ').match(/([-\d.e]+) +([-\d.e]+) *A *([\d.e]+) +[\d.e]+ +[-\d.]+ +([01]) +[01] +([-\d.e]+) +([-\d.e]+)/) ?? []).map(Number);
+        const half = 2 * Math.asin(Math.min(1, Math.hypot(x2 - x1, y2 - y1) / 2 / size)) / (2 * Math.PI);
+        return size ? [large ? 1 - half : half] : [];
+      });
+      const rings = [...document.querySelectorAll('svg circle[stroke-dasharray]')].filter(visible).map((one) => { const [on, off] = one.getAttribute('stroke-dasharray').split(/[ ,]+/).map(Number), all = Number(one.getAttribute('pathLength')) || 2 * Math.PI * one.r.baseVal.value; return on / (Math.abs(on + off - all) < 1 ? on + off : all); });
+      if (![slices, arcs, rings, ...gaps].some(close)) throw new Error(`There is no round chart with slices of these sizes: ${want.map((part) => `${Math.round(part * 100)}%`).join(', ')}.`);
+    },
+    /** What the rows of a table say. row has to be together in one row, no must not, order is from top to bottom, and count says how many rows have one of these. */
+    table({ row, no, order, either, count, of }) {
+      const all = tableRows().map(rowText).filter(Boolean), at = (texts) => all.findIndex((text) => texts.every((part) => has(text, part)));
+      if (!all.length) throw new Error('The page has no table. Show it with a <table>.');
+      const shows = `The table shows: ${all.map(words).slice(0, 8).join(' / ')}`;
+      if (row && at(row) < 0) throw new Error(`No row of the table shows ${row.join(' and ')}. ${shows}`);
+      if (no && at(no) >= 0) throw new Error(`A row of the table still shows ${no.join(' and ')}. ${shows}`);
+      if (of && all.filter((text) => of.some((part) => has(text, part))).length !== count) throw new Error(`The table has to show ${count} of the entries. ${shows}`);
+      if (order) {
+        const now = order.map((part) => at([part])), up = now.every((one, n) => one >= 0 && (!n || one > now[n - 1])), down = now.every((one, n) => one >= 0 && (!n || one < now[n - 1]));
+        if (!up && !(either && down)) throw new Error(`The rows of the table have to stand in this order: ${order.join(', ')}. ${shows}`);
+      }
+    },
+    /** A click on the title of a column. */
+    head({ column }) {
+      const found = all('th, [role=columnheader]').filter((one) => has(picture(one), column)).at(-1) ?? tableRows()[0]?.querySelectorAll('td').values().find((one) => has(picture(one), column));
+      if (!found) throw new Error(`The table has no column "${column}".`);
+      let title = found;
+      for (let part; (part = [...title.children].find((child) => visible(child) && has(picture(child), column))); ) title = part;
+      title.click();
+    },
+    /** Change what a table says, the way a person does: click on it, type, and press Enter. */
+    async edit({ row, text }) {
+      const cell = () => {
+        const line = tableRows().find((one) => row.every((part) => has(rowText(one), part)));
+        return [...line?.querySelectorAll('td, [role=gridcell]') ?? []].find((one) => has(picture(one, true), row[0]));
+      };
+      const fields = () => [...document.querySelectorAll('td, [role=gridcell]')].flatMap((one) => [...one.querySelectorAll(FIELDS)]).filter(visible), before = cell()?.querySelector(FIELDS);
+      if (!cell()) throw new Error(`No row of the table shows ${row.join(' and ')}.`);
+      const open = () => before ?? cell()?.querySelector(FIELDS) ?? fields()[0] ?? [document.activeElement, cell()].find((one) => one?.isContentEditable);
+      const ways = [() => { for (const name of ['mousedown', 'mouseup']) cell().dispatchEvent(new MouseEvent(name, { bubbles: true })); cell().click(); }, () => cell()?.focus(), () => cell()?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))];
+      for (const way of ways) if (!open()) { way(); await pass(50); }
+      const field = open();
+      if (!field) throw new Error(`After a click on ${row[0]} in the table, there is nothing to type into.`);
+      field.focus();
+      if (field.isContentEditable) { field.textContent = text; field.dispatchEvent(new Event('input', { bubbles: true })); } else fill(field, text);
+      if (field.isConnected) field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+      if (field.isConnected) { field.blur(); field.dispatchEvent(new Event('blur')); }
     },
     type: ({ into, text, near }) => fill(find(FIELDS, into, near), text),
     click: ({ on, near }) => find(BUTTONS, on, near).click(),

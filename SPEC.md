@@ -669,7 +669,18 @@ To see whether the checks refuse right pages, they ran on all 78 pages that the 
 
 The one that is still accepted says "Added" when it shouldn't. This is the best case, for two reasons: these pages led to the checks, and in the app the Manager has to pick the kind. The fourth set led to some of them too. So the fifth set, written before anything was measured with it, is the fair one.
 
-On the target laptop, the fifth set got 6 of 10 right, 2 wrongly marked as done, and 2 stuck. Both wrong ones had no fitting kind of check: one page showed Sunday for a Monday, and one a sum in place of a percentage. So these were added:
+On the target laptop, the fifth set got 6 of 10 right, 2 wrongly marked as done, and 2 stuck. Both wrong ones had no fitting kind of check: one page showed Sunday for a Monday, and one a sum in place of a percentage.
+
+How much of that comes from the new checks was measured afterwards, in January 2027, on the development computer. The same ten changes ran there with the last version before these checks:
+
+| Fifth set, one try each | Right | Wrong, but marked as done | Stuck |
+|---|---|---|---|
+| Without the new checks, development computer | 1 | 6 | 3 |
+| With them, target laptop | 6 | 2 | 2 |
+
+Ten tries on two computers are a weak comparison, but the difference is large. On the fourth set, an early version of the new checks made almost none: 2 right, 5 wrong, and 3 stuck with it, and 1, 4, and 5 without it. All pages from the development computer were judged as in New York.
+
+After the laptop's result, these were added:
 
 - **The day of the week of each entry, and the percentage of one choice,** are worked out like any other result.
 - **An example that changes is never checked for only a part of it.** For "such as 40 left over", looking for "left over" would accept any number. If the Manager can't work it out, it says so, and the player picks a check.
@@ -777,7 +788,11 @@ In the third run, here and on the target laptop, the wish for a button called Ol
 - **On the laptop, the plan had 11 features instead of 12.** The line was missing, and nothing said so.
 - **Here, the plan had all 12, but without the name of the button.** It only said "a toggle button", so there was no name that a check could click on. This command leaves out a step without a check, and it didn't say so either. In the app, the player would have been asked to choose a check.
 
-**Planned, not built yet, and first in the pull request for phase 6:** if an idea is already a list, its lines become the features word for word, as steps already keep the words that the player approved. For any other idea, the app compares the names and numbers in it with the plan, and shows the player which ones are missing before they approve it. The command says which wishes it leaves out.
+**Built with phase 6:**
+
+- If an idea for a page is already a list, its lines become the features word for word, and each one gets a step of its own. The Manager only writes the rest of the plan.
+- For any other idea, and after every change to a plan, the app compares names, numbers, and words in quotes with the plan. If one is missing, the player sees the whole sentence before they approve the plan. A wish without any of these can still get lost unnoticed.
+- The command names every wish that it leaves out because the Manager found no check.
 
 **What the coding tasks showed before they were measured**
 
@@ -847,9 +862,17 @@ One run on the target laptop at commit `d27a151`: one long wish with twelve thin
 - **So 1 of 9 accepted steps was wrong.** Only Food passed its own check, but it changes the totals, and the wish says that they stay the same.
 - Over budget and Undo took about 32 minutes of the AI's time and ended with nothing.
 
-There is no second run for a better number. **The promise is now: the team works through a project in 3 parts alone, to its end, and doesn't get held up by a stuck step. Of twelve things, 8 worked on the target laptop. An accepted step can still be wrong, so the player has to try each one.** A run with the same code on the development computer wasn't finished when this was written. Its numbers follow with phase 6.
+There is no second run for a better number. **The promise is now: the team works through a project in 3 parts alone, to its end, and doesn't get held up by a stuck step. Of twelve things, 8 worked on the target laptop. An accepted step can still be wrong, so the player has to try each one.**
 
-**Planned for phase 6:** the command counts steps that changed nothing separately.
+**The same code on the development computer** had been started before the laptop's result was known, and finished later. All 3 parts ran to the end too, in about 150 minutes, with other tests running at the same time:
+
+- 8 steps with real changes were accepted. 6 of the 12 things really work: Games, the biggest expense, the average, Careful, Start over, and the note.
+- **2 of the 8 accepted steps are wrong:** "Nothing here yet" didn't come back after the last expense was deleted, and "Over budget" was gone when the page was opened again. Both had passed their own checks, which never looked at that.
+- The count, Undo, and Only Food were skipped. Oldest first was left out: the plan had lost the button's name, and the Manager found no check.
+
+**In both runs together, 3 of 17 accepted steps were wrong, each because of a gap in the checks.** With phase 6, these three gaps are closed: words for an empty list have to come back after the last entry is deleted, a warning that belongs to the entries has to be there when the page is opened again, and if a wish says that the totals stay the same, the check looks at that. Since the gaps came from these twelve wishes, the same wishes can't show how much it helps.
+
+The command now counts steps that changed nothing separately, and saves the time after every step.
 
 **The coding goal was missed, and the promise is smaller**
 
@@ -887,25 +910,217 @@ The rules of section 14 apply here too: one pull request for each phase, every b
 
 **Goal:** charts, tables, and games that would be too much code for the AI to write.
 
-Four or five libraries come with the app: one for charts, a spreadsheet grid, SQLite in the browser, and one for 2D games. Each has a license that allows it, and brings its own kinds of checks. There are never more than 5, because each one is more code to trust and more for the AI to get wrong.
+Planned in January 2027. Nothing is built before every box of build 4 is checked or openly made smaller.
+
+**The libraries**
+
+Four, and never more than 5, because each one is more code to trust and more for the AI to get wrong:
+
+| For | Library | Version | License | Size | Why this one |
+|---|---|---|---|---|---|
+| Charts | Chart.js | 4.6.5 | MIT | 233 KB | A chart needs only names and numbers, and a check can ask it what it shows |
+| Tables | Tabulator | 6.7.1 | MIT | 455 KB, and 28 KB of styles | Editing, sorting, and sums are built in, and its cells are normal text that a check can read |
+| A database | sql.js, which is SQLite | 1.17.0 | MIT, and SQLite is in the public domain | 1,439 KB | Real SQL, with everything in one file |
+| 2D games | Kontra | 10.0.2 | MIT | 33 KB | Draws in a way that a check can follow, and is small enough to read |
+
+Together, they add 2.2 MB to the app. These were left out:
+
+- **uPlot** (MIT, 51 KB) is smaller than Chart.js, but wants times as numbers of seconds. It is the second choice if the model can't use Chart.js.
+- **KAPLAY** (MIT, 189 KB) does more than Kontra, but is almost six times as big. Kontra's last version is from 2024, so KAPLAY is the second choice here.
+- **Handsontable** isn't free for every use, and **Phaser** is far more than a small game needs.
+
+**How they run in the locked frame**
+
+All four ran in the app's own locked frame on the development computer, without an error and without any change to its rules:
+
+- **The app puts the library into the page,** as text above the page's own code. Nothing is loaded, so no address is needed. Only a project that uses a library gets it.
+- **SQLite comes as plain JavaScript.** The usual file is WebAssembly, and the frame blocks that. Plain JavaScript is about twice as big and probably slower, but the rules stay as strict as they are.
+- **The library isn't part of the project's files.** The AI can't change it, doesn't read it, and only gets a short page with the few commands that it may use. All of its 455 KB would never fit into the model's memory.
+- **Short helper functions stand between the page and the library,** as in the game of build 3. One of them draws a chart from names and numbers, and one saves the database.
+- **Three of them have web addresses in their text:** in comments, in a message for programmers, and in a name that only looks like an address. The test that forbids addresses gets a list of exactly these, and a fingerprint for each library file. Any other file or address fails.
+- **"Save as one file" puts the library into the file too,** with its license in a comment at the end. Built: a test opens such a file for each of the four in the locked frame, where nothing can be loaded.
+
+**Mistakes that the checks have to catch**
+
+| Library | Planted mistakes |
+|---|---|
+| Charts | One bar has the wrong value. A category is missing. The chart stays the same after a new entry. Names and values are mixed up. The axis doesn't start at zero, so a small difference looks huge |
+| Tables | An edit is lost when the page is opened again. The sum ignores an edit. 10 stands before 9. Words are accepted as an amount. A filter leaves the sum of all rows |
+| A database | Everything is lost when the page is opened again. A name such as O'Brien breaks it. Deleting one entry deletes all. Opening the page twice adds everything twice. A sum counts another group |
+| 2D games | Things fly off the field. A hit does nothing. One hit counts many times. The game is faster on a faster screen. A restart keeps the old things |
+
+**In this order**
+
+1. **First, measure whether the model can use them at all.** Five typical requests for each library, with the short page of commands, three tries each, on the target laptop. The same requests run without the library too. A library that doesn't help is dropped before anything else is built for it.
+2. Add the library files with their licenses, fingerprints, and the test for addresses. This came first, because step 1 needs them.
+3. Write the helper functions, the kinds of checks, and the planted mistakes.
+4. Let the Manager suggest a library, and the player decide.
+5. Try five fresh requests for each library on the target laptop.
+
+**What step 1 decides, written down before the first answer**
+
+`python -m benchmark libraries` makes 120 changes: 4 libraries, 5 requests, 3 tries, with the library and without it. Both ways start from a page that looks and works the same, and get the same request, checks, and number of tries. **A library stays only if all three are true:**
+
+- It gets **at least 4 more of its 15 tries right** than the same requests without it. With so few tries, a difference of two or three can be luck.
+- At least **9 of 15** are right. Step 5 wants 4 of 5, and the helper functions of step 3 can't make up for more than that.
+- **No more pages are wrong but passed** than without it.
+
+**Added after 4 of the 120 tries: the command skips tries that can't change the decision.** At the laptop's pace, all of them would take about 17 hours. The rule, the requests, the checks, and the number of fixes stayed as they were. Before every try, the command looks at the best and the worst case for that library:
+
+- **Dropped for certain:** even if every missing try with the library is right, and every one without it is wrong but passed, the library still misses a part of the rule.
+- **Stays for certain:** even if every missing try with the library is wrong but passed, and every one without it is right, all three parts are still true.
+
+Whatever the missing tries would bring lies between these two, so skipping them can't change a decision. It only costs exact numbers: for a library that was stopped early, the report says how many tries were made and skipped, and why the decision was certain.
+
+**The order changed after 14 tries: first every try with a library, then every one without it.** Before, the two took turns. The results of these 14 were known by then: with a library, 1 of 7 was right, and without one, 0 of 7. Seven tries with a library that aren't right are enough to drop it, and then the ones without it don't matter. So this takes about half the time if libraries fail, and it only saves little if they stay. It can't change a decision either:
+
+- **A try is the same at any place in the order.** What the AI reads, its seeds, and the entries in the checks depend only on the request, the way, and the number of the run. A test makes the same tries in two orders and compares them.
+- **Skipping is only allowed when every possible end gives the same decision.** So whichever tries come first, a library that is settled early gets the decision that all 30 tries would have given it.
+
+**One mistake in the measurement, corrected while it ran:** if a game doesn't draw a part that the request names, the app tells the agent how to draw it. On the page with Kontra, it gave the advice for the page without it, `box('apple', ...)`, and that function doesn't exist there. This came up in a try on the development computer, before any result of the laptop for a game was known there. Now the advice fits the page. Tries with Kontra from before would not have counted, whatever came out, but the laptop had not finished any when it switched to the corrected commit, 837c25a. So nothing was made twice. All others stay, because their pages never get another text than before.
+
+What limits this measurement:
+
+- The requests, the short pages, and the checks come from the same hand, so they can suit the libraries better than a stranger's would. That is what the fresh requests are for.
+- For each request, the agent sees one check that was written for it. In the app, the Manager has to pick a kind of check, and can pick a wrong one. So the app will do worse than these numbers.
+- For games, the two starting pages differ: one draws with Kontra already. A game that doesn't use it yet would need a rewrite first, and nobody would ask for that.
+- Two of the five requests for the database want SQL itself. Without the library, they are almost impossible, so they count for it from the start. The other three could go either way.
+
+The five fresh requests for each library are in [FRESH.md](benchmark/web/libraries/FRESH.md). They were written before the first answer, and nothing else uses them.
+
+**If no library stays**
+
+Written in January 2027, after 14 of the 120 tries. With a library, 1 of 7 was right by then, and 0 of 7 without one. The model had copied the example in the short page instead of fitting it to the request: it drew stars in place of apples, and one bar for each expense in place of a sum for each month. Nothing of this is built, and it isn't decided yet.
+
+*One way: phase 6 ends without a library, and says so.*
+
+- The four libraries, their short pages, and their license notes leave the app. The result of the measurement stays in this spec.
+- What works without them stays: no wish gets lost anymore, the gaps in the checks are closed, and the checks can read charts and tables that are drawn with plain code.
+- The way to put a file into a page leaves too, unless phase 7 needs it.
+
+*The other way: the app writes the code, and the AI only fills in names and numbers.*
+
+- The AI answers with a short form in place of code. For "a bar for each month", that is: bars, one for each month of the date, the sum of the amount. Each blank only takes what the page really has, such as its own fields. The app then puts finished, tested code into the page.
+- **This removes wrong code, but not a wrong choice.** One bar for each expense in place of each month would still be possible. If the check came from the same form, a wrong choice would even pass it. So the check has to come from the player's words alone, and the player reads the choice as a sentence before it is built: "Bars: the sum of the amount, for each month."
+- **It can only do what the form has.** A wish that doesn't fit has to get a plain no, and not the nearest chart.
+- It is for charts and tables. For a database, no beginner asks by name, and the app's pages save their entries already. A game needs rules of its own, and that is phase 9.
+
+**Recommended: both, one after the other.** Phase 6 ends without a library and gets merged. The form becomes the first step of phase 7, because the chart tool and the data cleaner need it there anyway.
+
+**The plan for phase 7 would have to change then.** It also gives the AI a short page of commands, for `data.js`, and that is exactly what failed here. So the AI would fill in a form there too, in place of calling commands.
+
+**The rule for the form, written down before any of it exists:** charts and tables are measured and decided separately. Each one gets 10 requests: its five in FRESH.md, and five more that are written down before the form is built. Each request gets three tries on the target laptop, the whole way from the wish to the page. It stays only if both are true:
+
+- At least **24 of 30** tries are right.
+- At most **2 of 30** are wrong but passed.
+
+A wish that the form can't do counts as not right, even if the app says so plainly.
+
+There is only one such attempt. It is already the second one for the same goal, and with enough attempts, luck alone would pass one. If it fails, the app offers no charts or tables beyond what the AI writes itself, and says so.
 
 **Done when**
 
-- [ ] Each library works without an internet connection
-- [ ] Each one has its own kinds of checks, and they catch planted mistakes
-- [ ] The test that forbids internet addresses still passes
+- [ ] Each library works without an internet connection, in the locked frame and in the saved file
+- [ ] Each one has its own kinds of checks, and they catch all 5 planted mistakes and accept a right page
+- [ ] The test that forbids internet addresses still passes, and nothing but the listed library files is an exception
+- [ ] For each one, at least 4 of 5 fresh requests work on the target laptop. A library that misses this is left out
+- [ ] A page with the biggest library opens within 2 seconds on the target laptop
+
+**Three ways this can fail**
+
+- **The model knows an older version of a library.** It then writes commands that don't exist anymore. That is why the short page and the helper functions come first, and why step 1 measures it.
+- **The short page takes the room that the project needs.** It may have at most 400 words for each library, and only one library goes to the model at a time.
+- **Two libraries in one project.** That isn't part of this phase. A project has at most one.
 
 ### Phase 7: Starting points for data
 
-**Goal:** three starting points, made like the ones in build 3.
+**Goal:** three starting points, made like the ones in build 3: one that cleans a CSV file, a spreadsheet, and a chart tool.
 
-- **Data cleaner:** finds duplicates, missing values, and wrong types in a CSV file.
-- **Spreadsheet:** cells with formulas.
-- **Chart tool:** opens a CSV file and shows it as one of 5 or 6 kinds of charts, with filters.
+Planned in January 2027, as text only. Nothing is built before phase 6 is merged.
+
+**What speaks against it**
+
+None of the three starting points of build 3 reached its goal of 4 of 5 requests in the second round, and in both rounds together, 11 of 30 worked. Three more of the same kind would probably miss it too. Only the one with the smallest script did well:
+
+| Starting point | Script | Worked, both rounds |
+|---|---|---|
+| Website | 1 KB | 7 of 10 |
+| Game | 3 KB | 2 of 10 |
+| Bank file | 5 KB | 2 of 10 |
+
+Three pages prove nothing about size, because they also differ in everything else, and many misses came from a wrong check. But a page that reads CSV files and works out formulas would be bigger than all of them. So this phase does two things differently:
+
+1. **The hard part is finished code that the AI never sees.** Reading a file, working out a formula, and finding duplicates go into one file of our own, `data.js`. It works like the libraries of phase 6: one line in the page, a fingerprint, and a short page of commands. What the AI reads and changes stays at 2 KB or less.
+2. **It is measured before the rest is built.** The page, the checks, and five requests come first, and then the laptop. Only a starting point that passes gets its kinds of checks for the Manager, its place in the office, and its guide.
+
+**The three starting points**
+
+| | Works on the first day | What people will ask for |
+|---|---|---|
+| Data cleaner | Opens a CSV file, shows the first 100 rows, and lists what it found: rows that are there twice, empty cells, and text in a column of numbers. One button removes the duplicates, and another one takes that back | Fill empty cells with a value, write names the same way, split a column in two, keep only rows with a certain value, sort by a column |
+| Spreadsheet | 10 columns and 30 rows, with numbers, text, and formulas such as `=A1*2` and `=SUM(A1:A5)`. It is saved on the computer | One more function, a sum below a column, colors for values above a limit, money with two decimals, a button for a new row |
+| Chart tool | Opens a CSV file, and shows one column as bars for each value of another one | Lines or a pie in place of bars, a filter, an average in place of a sum, only the 5 biggest, a title of its own |
+
+**What is in `data.js`**
+
+- **Reading and writing CSV:** commas, semicolons, and tabs, quotes with commas and line breaks in them, the invisible mark that Excel puts at the start, and both kinds of line ends. A file that was read and written again has the same cells.
+- **Cells stay text until someone asks for a number.** Otherwise, the zip code 02914 becomes 2914, and nobody notices. `1,234.50` and `$12` are numbers, and `12 apples` isn't one.
+- **Finding problems:** duplicates, empty cells, and columns with mixed types. It only reports them.
+- **Formulas:** numbers, cells, ranges, `+ - * /`, brackets, comparisons, and SUM, AVERAGE, MIN, MAX, COUNT, and IF. It reads the formula itself and never runs it as code. Cells that need each other in a circle show an error, and so does a division by zero.
+- **Grouping and adding up,** without the error that turns 0.1 + 0.2 into 0.30000000000000004.
+
+All of it has its own tests, which need no AI and no browser page.
+
+**What each one has to keep**
+
+- **The player's file never changes.** The page works on a copy, and every change can be taken back.
+- **Nothing is fixed silently.** The page says how many rows a click changed.
+- **The file stays on the computer.** It is opened inside the locked frame, like the bank file.
+- **A limit that the page says itself:** 10,000 rows or 2 MB to begin with, whichever comes first. The app can save 5 MB for a page. Above the limit, the page says so plainly and keeps what it has. Whether the laptop is quick enough with that many rows gets measured, and if it isn't, the limit gets smaller.
+
+**Getting the cleaned file out:** the locked frame allows no downloads, and that stays. The page that "Save as one file" makes is outside the frame, so a download works there. Inside the app, a button outside the frame saves what the page has sent, under a name that the app chooses. The app already takes the page's saved data that way. If that needs a looser rule after all, there is a text box to copy the file from instead.
+
+**If a library of phase 6 doesn't stay**
+
+- Without Chart.js, the chart tool draws its bars with plain elements, and lines and pies leave the list of requests.
+- Without Tabulator, the tables are plain ones. The spreadsheet doesn't use it in any case, because its formulas need their own cells.
+
+**Mistakes that the checks have to catch**
+
+| Starting point | Planted mistakes |
+|---|---|
+| Data cleaner | A row that differs in one cell is removed as a duplicate. 02914 loses its zero. A comma in quotes splits a cell. The page says that 3 rows were removed, but there were only 2. Taking it back brings the rows back in another order |
+| Spreadsheet | A formula keeps its old value after a cell changes. A sum leaves out the last cell of its range. 2+3*4 is 20. A circle of cells stops the page. Formulas come back as plain numbers after the page is opened again |
+| Chart tool | A group is missing. Two groups with different capital letters are mixed up. The filter changes the list, but not the chart. An average counts empty cells as zero. The old chart stays when another file is opened |
+
+Like the checks for the bank file, each one makes its own small file with new values every time and works out the right answer itself. So a page can't pass by showing the expected words.
+
+**In this order**
+
+1. Write `data.js` with its tests, then the three pages with their checks and planted mistakes.
+2. Write down five typical requests and five fresh ones for each, with hidden checks, before the AI answers any of them. Try every typical one with a scripted right answer and with a planted mistake, like the library test. The fresh ones stay apart.
+3. **Measure the typical ones on the target laptop,** once each, with a check written for the request. This asks only one thing: can the AI change this page at all? At the laptop's pace, 15 tries take about two hours.
+4. Build the kinds of checks for the Manager and its suggestions, but only for the ones that passed.
+5. **Measure the fresh ones,** once each, the whole way from the wish to the page, as a player would. This result counts, whatever it says.
+
+**What decides, written down before the first answer**
+
+- After step 3, a starting point goes on only if **at least 4 of 5** typical requests work. This is the easy way, with a check that fits. What fails here can't get better when the Manager picks the check.
+- After step 5, **at least 4 of 5** fresh requests have to work, and **none** may be wrong but passed. That is stricter than the roadmap, on purpose. Otherwise, the app says how often changes worked, as it does for the ones of build 3, and promises nothing more.
+- If none passes step 3, the phase ends there. `data.js` and its tests stay for phase 8, and the report says so.
+
+With 5 tries, luck plays a big part: if 7 of 10 such requests work in truth, about half of all rounds still show 4 of 5 or more. So 4 of 5 is a reason to offer it, and no proof of 80%.
 
 **Done when**
 
-- [ ] For each one, at least 4 of 5 typical requests work on the target laptop
+- [ ] `data.js` passes its tests, and a file that is read and written again has the same cells, for at least 20 made-up files with quotes, semicolons, line breaks, and empty cells
+- [ ] Each starting point passes its own checks, and they catch all 5 planted mistakes and accept a right page
+- [ ] For each one, at least 4 of 5 fresh requests work on the target laptop, and none is wrong but passed
+- [ ] The largest allowed file opens within 3 seconds on the target laptop
+- [ ] For 10 typical ideas about data, written down first, the Manager suggests the right starting point at least 8 times, and the ideas for the bank file still go to the bank file
+- [ ] All three work without an internet connection, in the locked frame and in the saved file
+
+**Left out:** Excel files, more than one sheet, sharing with others, and anything that looks for data on the internet.
 
 ### Phase 8: Data science with Python
 

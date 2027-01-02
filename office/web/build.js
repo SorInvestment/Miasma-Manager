@@ -223,7 +223,9 @@ const runs = () => {
 };
 
 const plan = () => [
-  group('div', 'paper', ...paper(project().plan)), el('h4', 'Where it runs'), ...runs(),
+  group('div', 'paper', ...paper(project().plan)),
+  ...(project().lost.length ? [el('p', 'You said this, but not all of it is in the plan. If it matters, say so again below.', { className: 'warning' }), list(project().lost)] : []),
+  el('h4', 'Where it runs'), ...runs(),
   ...(project().problems.length ? [el('p', "This plan can't be used yet.", { className: 'warning' }), list(project().problems)] : []),
   ...(project().problems.length ? [] : [choices(button('Approve the plan', () => tell('approve')))]),
   askFor('What should change?', 'Change the plan', (text) => tell('plan', { text })),

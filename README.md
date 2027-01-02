@@ -79,4 +79,4 @@ This is an early preview.
 
 ## License
 
-[Apache 2.0](LICENSE). Three.js (MIT license) and the [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License) are included in `office/web/vendor/`.
+[Apache 2.0](LICENSE). Three.js (MIT license) and the [Jost](https://github.com/indestructible-type/Jost) font (SIL Open Font License) are included in `office/web/vendor/`. Chart.js, Tabulator, sql.js with SQLite, and Kontra are included in [`engine/libraries/`](engine/libraries), each with its license (MIT, and public domain for SQLite).

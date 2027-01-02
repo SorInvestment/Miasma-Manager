@@ -8,6 +8,7 @@ import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_DOWN, ROUND_HALF_UP, Decimal
 
+from . import libraries
 from .kinds import MORE, keeps_payments, make_more, use_more
 from .page import use_anywhere
 from .project import Refused
@@ -277,10 +278,11 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
             {"do": "gone", "text": added_up(entries, field), "what": f"the {field} total from before an entry was deleted"},
         ]
     if kind == "button":
+        same = [{"do": "see", "text": added_up(entries, number), "what": "the total, which has to stay the same after the click"}] if check.get("totals") and number else []
         if check["does"] == "only" and turn:  # What is added later must not bring back what the button hides.
             *press, only = after_click(check, entries, keys)
-            return [*adds[:2], *press, adds[2], only]
-        return [*adds, *after_click(check, entries, keys)]
+            return [*adds[:2], *press, adds[2], only, *same]
+        return [*adds, *after_click(check, entries, keys), *same]
     if kind == "order":
         return [*adds, {"do": "order", "texts": in_order(check, entries)}]
     if kind == "delete":
@@ -309,11 +311,17 @@ def steps_for(check: dict, entries: list[dict], turn: int = 0) -> list[dict]:
         return [*adds, *({"do": "see", "text": text, "what": f"the {new} of an entry"} for text in dict.fromkeys(entry[new] for entry in entries))]
     see = {"do": "see", "text": check["words"]}
     if check["when"] == "empty":
-        return [see, adds[0], see | {"do": "gone"}]
+        return [see, adds[0], see | {"do": "gone"}, {"do": "remove", "text": keys[0], "maybe": True}, see | {"what": "the words for an empty list after the last entry was deleted"}]
     remove, text = {"do": "remove", "text": keys[-1], "maybe": True}, {"text": check["words"]}
     if check["when"] == "entries":
         return [*adds, see, {"do": "reload"}, {"do": "lasting", **text}, remove, {"do": "notice", **text}, {"do": "reload"}, {"do": "steady", **text}]
-    return [*adds[:-1], see | {"do": "gone"}, adds[-1], see, remove, see | {"do": "gone"}]
+    again = [{"do": "reload"}, see | {"what": "the right words after it was opened again"}] if stays(check) else []
+    return [*adds[:-1], see | {"do": "gone"}, adds[-1], see, *again, remove, see | {"do": "gone"}]
+
+
+def stays(check: dict) -> bool:
+    """Whether the words belong to the entries, and not to the moment when one is added. That could also be a message that goes away."""
+    return check["when"] == "total" or bool(check.get("stays"))
 
 
 def after_click(check: dict, entries: list[dict], keys: list[str]) -> list[dict]:
@@ -420,17 +428,17 @@ def describe_feature(check: dict) -> str:
         return f"{add}. {beside} must show {what}{some}: {worked_out(check, entries)[0]}. It must be right again after one is deleted."
     if kind == "button":
         then = {
-            "sort": "they must stand in this order: " + ", ".join(in_order(check, entries)) if check["does"] == "sort" else "", "only": f"the list must show only those with {field} {check.get('choice')}, also after another one is added",
+            "sort": "they must stand in this order: " + ", ".join(in_order(check, entries)) if check["does"] == "sort" else "", "only": f"the list must show only those with {field} {check.get('choice')}, also after another one is added" + (", and the total must stay the same" if check.get("totals") else ""),
             "clear": "all of them must be gone", "copy": f"{entries[0][name]} must be in the list once more", "undo": "it must be back", "change": "something on the page must change",
         }[check["does"]]
         return f"{add}{f', delete {entries[1][name]},' if check['does'] == 'undo' else ','} and click {check['button']}. Then {then}."
     if check["when"] == "empty":
-        return f"The empty page must show {check['words']!r}, and no longer after the first entry."
+        return f"The empty page must show {check['words']!r}, not after the first entry, and again after that one is deleted."
     if check["when"] in DAYS:
         day = next(field["name"] for field in check["form"] if field["type"] == "date")
         return f"Add three entries. Only the last one has a {day} {DAYS[check['when']]}, so the page must show {check['words']!r} then, not before, and not after it is deleted."
     if check["when"] != "entries":
-        return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then, not before, and not after it is deleted."
+        return f"{add}. Only the last one goes above {check['limit']}, so the page must show {check['words']!r} then,{' also after it is opened again,' if stays(check) else ''} not before, and not after it is deleted."
     return f"{add}. The page must show {check['words']!r}."
 
 
@@ -457,13 +465,13 @@ def page_problem(files: dict[str, str]) -> str | None:
 
 
 def one_file(files: dict[str, str]) -> str:
-    """The whole page as one text, with its style and its script inside."""
+    """The whole page as one text, with its style, its script, and the library that it asks for inside."""
     style = "<style>\n" + files["style.css"].replace("</style", "<\\/style") + "\n</style>"
     script = f"<script>\n{inner(files['script.js'])}\n</script>"
     page = STYLE.sub(lambda _: style, files["index.html"], count=1)
     tag = SCRIPT.search(page)
     waits = re.search(r"\bdefer\b|\bmodule\b", tag[0])  # Then it runs after the whole page is there.
-    return page[:tag.start()] + (page[tag.end():] + script if waits else script + page[tag.end():])
+    return libraries.put_in(page[:tag.start()] + (page[tag.end():] + script if waits else script + page[tag.end():]))
 
 
 def inner(script: str) -> str:

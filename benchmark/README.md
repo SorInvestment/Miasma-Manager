@@ -86,7 +86,7 @@ One big project tests building in parts, with the team working alone. It starts 
 python -m benchmark project
 ```
 
-The report says how many steps were finished, got stuck, or were left out, and which of the twelve things the page really does. The page itself is saved beside it, in `my_office/tries/`. Ctrl+C and the same command work here too.
+The report says how many steps were accepted, changed nothing, or got stuck, which wishes were left out because the Manager found no check, and which of the twelve things the page really does. The page itself is saved beside it, in `my_office/tries/`. Ctrl+C and the same command work here too.
 
 ### The coding tasks, done by the app itself
 
@@ -97,6 +97,22 @@ python -m benchmark coding
 The main test asks the model directly. This one gives the 16 coding tasks to the app's own engine, as steps with checks, five times each. As in the app, the agent sees the checks before its first answer. So the two results can't be compared one to one.
 
 `python -m benchmark check` proves that all 80 changes can be done: a finished answer passes, and the unfinished page doesn't.
+
+### Libraries for charts, tables, a database, and games
+
+```bash
+python -m benchmark libraries
+```
+
+Can the AI use Chart.js, Tabulator, sql.js, and Kontra at all? The app's own engine gets five typical requests for each of them, three times each: once with the library and a short page of its commands, and once without. That is 120 changes.
+
+1. First, without the AI, it loads every library in your browser and judges scripted answers, 40 right ones and 20 with a mistake. If anything is wrong there, it stops and says what. Only this part: `python -m benchmark libraries --check`
+2. Then the AI starts. Every answer is saved right away, and the same command goes on after Ctrl+C. Each library gets its first tries before any gets its second ones.
+3. The report says for each library how many pages were right, wrong but passed, or stuck, and how long it took. It also says what the rule decides, which was written down in the [spec](../SPEC.md) before the first answer.
+
+As soon as the missing tries can't change the decision about a library anymore, the command skips them. The report says how many, and why.
+
+Nothing is downloaded. The libraries are in `engine/libraries/`, and a file that was changed is never used.
 
 ### The graphics chip and newer models
 

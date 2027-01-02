@@ -17,6 +17,7 @@ from . import ollama, pages, shift
 from .agent import NAMES, fix_messages, keep_rest, read_reply, task_messages
 from .features import can_repeat, describe_feature, make_check, one_file, page_problem, read_form, remake
 from .javascript import never_used, never_works
+from .libraries import license_for
 from .manager import PLAN_RULES, add_words, assign, change_step, draft_checks, draft_steps, open_ended, plan_problems, read_checks, rewrite_step, step_problems
 from .project import PAGE, Project, Refused, merge, safe_name
 from .review import compare, describe, difference, false_claims, look, put_into_words, run_checks, shorten, try_program, untested
@@ -201,6 +202,11 @@ class Engine:
         start = suggest(message) if not project["talk"] else self.start(name)
         return self.write_plan(name, [*project["talk"], {"role": "user", "content": message}], start)
 
+    def lost(self, name: str) -> list[str]:
+        """What the player said and the plan doesn't. Only for pages: a plan for the terminal says everything in its own words."""
+        project = self.project(name)
+        return shift.lost(project["talk"]) if project["kind"] == "page" and project["plan"] else []
+
     def start(self, name: str) -> str:
         """The page that a project starts from, or the terminal."""
         project = self.project(name)
@@ -221,6 +227,8 @@ class Engine:
             # The first message is the idea, and the last plan already holds everything decided since.
             rules = pages.plan_rules(STARTS[start], talk[0]["content"]) if start in STARTS else PLAN_RULES
             reply = self.chat([{"role": "system", "content": rules}, *talk[:1], *talk[1:][-2:]], seed=seed).text.strip()
+        if start in STARTS and len(talk) == 1 and (wishes := shift.listed(talk[0]["content"])):
+            reply = shift.with_features(reply, wishes)
         self.update("projects", name, talk=[*talk, {"role": "assistant", "content": reply}], plan=reply, approved=0, kind="page" if start in STARTS else TERMINAL, start=start if start in STARTS else "tracker")
         self.tell("Manager", "The plan is ready for you to read.", name, state="needs you")
         return reply, plan_problems(reply)
@@ -297,9 +305,10 @@ class Engine:
             wishes = [request] if done and not now else []
         else:
             wishes = now["features"] if now else [] if done else shift.features(project["plan"])
+        each = now or not done and (len(wishes) == 1 or wishes == shift.listed(project["talk"][0]["content"]))
         self.may_open(project, files)
         with self.planning(name, "Splitting the work into steps.") as seed:
-            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, pages.with_new(read_form(files), coming), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"), wishes, len(wishes) if now or not done and len(wishes) == 1 else 0)
+            steps = pages.draft_steps(self.chat, STARTS[project["start"]], about, done, pages.with_new(read_form(files), coming), seed, self.fails_on(files), lambda text: self.tell("Manager", text, name, state="working"), wishes, len(wishes) if each else 0)
         return self.offer(name, request, steps, step_problems(steps, page=True), now and now["id"])
 
     def may_open(self, project: dict, files: dict[str, str]) -> None:
@@ -779,7 +788,7 @@ class Engine:
         path = code.root / f"my-{name}.html"
         if path.is_symlink():
             raise Refused(f"{path} leads somewhere else, so nothing was saved.")
-        path.write_text(one_file(files), encoding="utf-8", newline="\n")
+        path.write_text(one_file(files) + license_for(files), encoding="utf-8", newline="\n")
         return path
 
     def accept(self, number: int) -> None:

@@ -1,9 +1,12 @@
 import contextlib
 import io
+import itertools
 import json
+import random
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +16,7 @@ from engine.review import run_checks
 from engine.test_engine import FakeModel
 
 from . import __main__ as command
+from . import libraries
 from .changes import CHANGES, SETS, WEB, judge, try_change
 from .client import read_chip
 from .coding import CHECKS, checks_for, coding_report, try_task
@@ -212,6 +216,211 @@ class Coding(unittest.TestCase):
         self.assertIn("| fake | 1 of 4 | 2 of 4 | 1 | 1 | 0 |", coding_report(rows))
 
 
+def library_row(one: libraries.Request, way: str, number: int, passed: bool, accepted: bool = True) -> dict:
+    return {"request": one.id, "library": one.library, "way": way, "run": number, "model": "fake", "passed": passed, "accepted": accepted, "fixes": 0, "seconds": 60, "detail": "ok" if passed else "It was wrong.", "corrected": libraries.CORRECTED.get((one.library, way), 1)}
+
+
+class Libraries(unittest.TestCase):
+    def go(self, one: libraries.Request, way: str, reply: str) -> dict:
+        return libraries.try_request(one, way, "fake", lambda model, messages, **options: Reply(reply, False), 1)
+
+    def test_there_are_five_requests_for_each(self):
+        self.assertEqual([one.library for one in libraries.REQUESTS], [name for name in libraries.LIBRARIES for _ in range(5)])
+        tries = libraries.order()
+        self.assertEqual([(number, one.library) for number, one, _ in tries], [(number, name) for number in (1, 2, 3) for _ in range(5) for name in libraries.LIBRARIES] * 2)
+        self.assertEqual([way for _, _, way in tries], ["with"] * 60 + ["without"] * 60)
+        self.assertEqual(len({(number, one.id, way) for number, one, way in tries}), 120)
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_a_try_is_the_same_at_any_place_in_the_order(self):
+        """What the model reads, its seeds, and the result depend only on the request, the way, and the number of the run."""
+        def run(tries: list[tuple]) -> dict:
+            found = {}
+            for one, way, number in tries:
+                asked = []
+
+                def chat(model, messages, **options):
+                    asked.append((json.dumps(messages), options))
+                    good = one.reply(way)
+                    return Reply(good if len(asked) > 2 else good.replace(*one.mistake), False)
+                row = libraries.try_request(one, way, "fake", chat, number)
+                found[one.id, way, number] = asked, {name: value for name, value in row.items() if name != "seconds"}
+            return found
+        bars, edit = libraries.REQUESTS[0], next(one for one in libraries.REQUESTS if one.id == "table-edit")
+        tries = [(bars, "with", 1), (edit, "with", 1), (bars, "with", 2)]
+        first = run(tries)
+        self.assertEqual(first, run(tries[::-1]))
+        seeds = [[options["seed"] for _, options in asked] for asked, _ in first.values()]
+        self.assertEqual([seed + 1000 for seed in seeds[0]], seeds[2])
+
+    def test_the_fresh_requests_are_other_ones(self):
+        fresh = (WEB / "libraries" / "FRESH.md").read_text(encoding="utf-8")
+        for one in libraries.REQUESTS:
+            self.assertNotIn(f"`{one.id}`", fresh)
+        self.assertEqual(fresh.count("\n| `"), 20)
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_every_right_answer_gets_through_the_app(self):
+        """The same way as on the laptop, with the right answer as the reply."""
+        both = [(one, way) for one in libraries.REQUESTS for way in libraries.WAYS]
+        with ThreadPoolExecutor(3) as pool:
+            for (one, way), row in zip(both, pool.map(lambda pair: self.go(*pair, pair[0].reply(pair[1])), both)):
+                with self.subTest(one.id, way=way):
+                    self.assertEqual((row["passed"], row["accepted"], row["fixes"], row["detail"]), (True, True, 0, "ok"))
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_this_computer_can_judge_the_answers(self):
+        for one in libraries.REQUESTS:
+            self.assertIn(one.mistake[0], one.reply("with"))
+        for name in libraries.LIBRARIES:
+            self.assertEqual(libraries.prove(name), [])
+
+    def test_a_judge_that_sees_nothing_is_noticed(self):
+        with mock.patch.object(libraries, "use_anywhere", lambda uses: [{"problem": None, "errors": [], "screen": ""}] * len(uses)):
+            self.assertEqual(len(libraries.prove("chart")), 5)
+        with mock.patch.object(libraries, "use_anywhere", lambda uses: [{"problem": None, "errors": ["Chart is not defined"], "screen": ""}] * len(uses)):
+            self.assertEqual(len(libraries.prove("chart")), 10)
+
+    @unittest.skipUnless(find_browsers(), "This needs Edge, Chrome, or Chromium.")
+    def test_no_page_passes_before_anyone_starts(self):
+        for one in libraries.REQUESTS:
+            for way in libraries.WAYS:
+                with self.subTest(one.id, way=way):
+                    self.assertIsNotNone(judge(one, one.start(way).files))
+
+    def test_too_much_code_counts_as_stuck(self):
+        def chat(*args, **options):
+            raise ModelError("This is too much code for the model to read at once. Split the project into smaller files.")
+        row = libraries.try_request(libraries.REQUESTS[0], "with", "fake", chat, 1)
+        self.assertEqual((row["accepted"], row["passed"], row["request"]), (False, False, "chart-bars"))
+
+    def test_the_rule(self):
+        def rows(**right: int) -> list[dict]:
+            tries = [(one, number) for number in (1, 2, 3) for one in libraries.REQUESTS[:5]]
+            return [library_row(one, way, number, place < right[way], place < right["ends"] or way == "without") for way in libraries.WAYS for place, (one, number) in enumerate(tries)]
+        self.assertEqual(libraries.decide(rows(**{"with": 12, "without": 8, "ends": 12}), 3), "stays.")
+        self.assertEqual(libraries.decide(rows(**{"with": 12, "without": 9, "ends": 12}), 3), "dropped: only 3 more right than without it.")
+        self.assertEqual(libraries.decide(rows(**{"with": 8, "without": 2, "ends": 8}), 3), "dropped: only 8 of 15 right.")
+        self.assertEqual(libraries.decide(rows(**{"with": 12, "without": 8, "ends": 12})[:-1], 3), "not decided yet, because some tries are missing.")
+        report = libraries.library_report(rows(**{"with": 12, "without": 8, "ends": 13}))
+        self.assertIn("| Chart.js 4.6.5 | with | 12 of 15 | 12 | 1 | 2 | 60s | 15 min |", report)
+        self.assertIn("| Chart.js 4.6.5 | without | 8 of 15 | 8 | 7 | 0 | 60s | 15 min |", report)
+        self.assertIn("- Tabulator 6.7.1: not decided yet", report)
+
+    def tries(self, with_it: str, without: str) -> list[dict]:
+        """One letter for each try: right, wrong but passed, or stuck."""
+        all_tries = [(one, number) for number in (1, 2, 3) for one in libraries.REQUESTS[:5]]
+        return [library_row(one, way, number, letter == "r", letter != "s") for way, letters in (("with", with_it), ("without", without)) for letter, (one, number) in zip(letters, all_tries)]
+
+    def test_when_a_library_is_dropped_for_certain(self):
+        for with_it, without, why in (
+            ("s" * 6, "", None), ("s" * 7, "", "at most 8 right, and needs 9"),  # 9 can still be right, and then only 8.
+            ("r" * 9 + "s" * 6, "r" * 5, None), ("r" * 9 + "s" * 6, "r" * 6, "at most 3 more right"),
+            ("s" * 3, "r" * 8, None), ("s" * 3, "r" * 9, "at most 3 more right"), ("s" * 5, "r" * 10, "can't get more right"),
+            ("www", "s" * 12, None), ("www", "s" * 13, "3 are wrong but passed, and without it there can be at most 2"),
+            ("www", "w" + "s" * 12, None), ("www", "w" + "s" * 13, "3 are wrong but passed, and without it there can be at most 2"),
+        ):
+            with self.subTest(with_it=with_it, without=without):
+                found = libraries.settled(self.tries(with_it, without))
+                if why:
+                    self.assertIn("dropped for certain", found)
+                    self.assertIn(why, found)
+                else:
+                    self.assertIsNone(found)
+
+    def test_when_a_library_stays_for_certain(self):
+        for with_it, without, stays in (
+            ("r" * 9 + "s" * 6, "s" * 10, True), ("r" * 9 + "s" * 6, "s" * 9, False),  # 5 more without it can still be right, and then 6.
+            ("r" * 9 + "s" * 5, "w" + "s" * 9, True), ("r" * 9 + "s" * 5, "s" * 10, False),  # The missing one can still be wrong but passed.
+            ("r" * 8 + "s" * 6, "w" + "s" * 14, False), ("r" * 9 + "ww" + "s" * 4, "ww" + "s" * 8, True), ("r" * 9 + "ww" + "s" * 4, "w" + "s" * 9, False),
+        ):
+            with self.subTest(with_it=with_it, without=without):
+                found = libraries.settled(self.tries(with_it, without))
+                self.assertEqual("stays for certain" in (found or ""), stays)
+
+    def test_skipping_never_changes_a_decision(self):
+        """Every possible end of a library, in small steps: once it is settled, all ends say the same as the rule, and until then both are possible."""
+        luck = random.Random(6)
+        for _ in range(400):
+            odds = [luck.choice(("rrrs", "rw", "rsw", "s", "ssr", "w")) for _ in libraries.WAYS]
+            made = [luck.randint(0, 15) for _ in libraries.WAYS]
+            have = ["".join(luck.choice(some) for _ in range(number)) for some, number in zip(odds, made)]
+            ends = {libraries.decide(self.tries(*(letters + "".join(end).ljust(15, end[0])[:15 - len(letters)] for letters, end in zip(have, both))), 3)[:4] for both in itertools.product(("r", "w", "s"), repeat=2)}
+            found = libraries.settled(self.tries(*have))
+            self.assertEqual(len(ends) == 1, found is not None, have)
+            if found:
+                self.assertEqual({found[:4]}, ends)
+
+    def test_the_report_of_a_library_that_was_stopped_early(self):
+        report = libraries.library_report(self.tries("r" + "s" * 7, "s" * 7))
+        self.assertIn("- Chart.js 4.6.5: dropped for certain: it can get at most 8 right, and needs 9. 15 tries were made, and 15 were skipped.", report)
+        self.assertIn("| Chart.js 4.6.5 | with | 1 of 8 |", report)
+        self.assertNotIn("of 15 |", report)
+        self.assertIn("- Kontra 10.0.2: not decided yet", report)
+
+    def test_the_command_skips_only_what_is_certain(self):
+        asked = []
+
+        def try_request(one, way, model, chat, number):
+            asked.append((one.library, way))
+            return library_row(one, way, number, one.library != "sql" and way == "with", False)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(command, "RESULTS", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command, "prove_libraries"), \
+                mock.patch.object(libraries, "try_request", try_request), contextlib.redirect_stdout(io.StringIO()) as screen:
+            command.run_libraries("fake", 3)
+            made = list(asked)
+            command.run_libraries("fake", 3)
+        self.assertEqual(asked, made)  # Going on doesn't bring back what was skipped.
+        self.assertEqual([sum(name == library for library, _ in asked) for name in libraries.LIBRARIES], [19, 19, 7, 19])  # With 15 right, 4 misses without the library settle it. With none right, 7 tries do.
+        self.assertEqual(screen.getvalue().count("Skipping the rest of A database"), 2)
+        self.assertEqual(asked[:8], [(one.library, way) for _, one, way in libraries.order()[:8]])
+
+    def test_tries_from_before_the_correction_are_made_again(self):
+        asked = []
+
+        def try_request(one, way, model, chat, number):
+            asked.append((one.library, way))
+            return library_row(one, way, number, True)
+        old = [{name: value for name, value in library_row(one, way, number, False).items() if name != "corrected"} | {"suite": libraries.requests_id()} for number, one, way in libraries.order(1)]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(command, "RESULTS", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command, "prove_libraries"), \
+                mock.patch.object(libraries, "try_request", try_request), contextlib.redirect_stdout(io.StringIO()):
+            for row in old:
+                command.save_row("libraries.jsonl", row)
+            command.run_libraries("fake", 1)
+            command.run_libraries("fake", 1)
+            report = (Path(folder) / "LIBRARIES.md").read_text(encoding="utf-8")
+        self.assertEqual(asked, [("kontra", "with")] * 5)
+        self.assertIn("| Kontra 10.0.2 | with | 5 of 5 |", report)
+        self.assertIn("| Kontra 10.0.2 | without | 0 of 5 |", report)
+
+    def test_it_goes_on_after_a_stop_and_after_a_crash(self):
+        asked = []
+
+        def try_request(one, way, model, chat, number):
+            asked.append((one.id, way, number))
+            if len(asked) == 3:
+                raise KeyError("a mistake in the program")
+            if len(asked) == 5:
+                raise KeyboardInterrupt
+            return library_row(one, way, number, True)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(command, "RESULTS", Path(folder)), mock.patch.object(command, "connect"), mock.patch.object(command, "prove_libraries"), \
+                mock.patch.object(libraries, "try_request", try_request), contextlib.redirect_stdout(io.StringIO()) as screen:
+            with self.assertRaises(KeyboardInterrupt):
+                command.run_libraries("fake", 1)
+            self.assertIn("KeyError", (Path(folder) / "libraries-crashes.txt").read_text(encoding="utf-8"))
+            self.assertEqual(len(command.read_results(libraries.requests_id(), "libraries.jsonl")), 3)
+            command.run_libraries("fake", 1)
+            self.assertEqual(len(command.read_results(libraries.requests_id(), "libraries.jsonl")), 40)
+            self.assertIn("5 of 5", (Path(folder) / "LIBRARIES.md").read_text(encoding="utf-8"))
+        self.assertIn("3 of 40 are done already.", screen.getvalue())
+        self.assertEqual((asked[2], asked[4]), (asked[5], asked[6]))
+
+    def test_nothing_starts_if_a_library_does_not_load(self):
+        with mock.patch.object(libraries, "prove", lambda name: ["chart-bars, with the library: this right answer fails."] if name == "chart" else []), contextlib.redirect_stdout(io.StringIO()) as screen:
+            with self.assertRaisesRegex(SystemExit, "Stopped before the AI did anything.+\n- chart-bars"):
+                command.prove_libraries()
+        self.assertIn("no  Charts", screen.getvalue())
+
+
 class Report(unittest.TestCase):
     def rows(self, passed, total):
         return [
@@ -383,7 +592,7 @@ class BigProject(unittest.TestCase):
         empty = self.steps("Say when it is empty", "When the list is empty, the page says 'Nothing here yet'.", "Nothing here yet", "the list is empty")
         budget = self.steps("Warn", "When the total is above $500, the page says 'Over budget'.", "Over budget", "there are entries in the list")
         solved = [(WEB / "solutions" / f"tracker-{name}.md").read_text(encoding="utf-8") for name in ("empty", "budget")]
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, mock.patch("benchmark.project.IDEA", "I want to track my expenses."):
             with self.assertRaises(ModelError):
                 build(Path(folder), "test", FakeModel(self.PLAN, *empty, ModelError("Ollama stopped answering.")))
             model = FakeModel(solved[0], *budget, solved[1].replace("  showTotals();", "  showTotals();\n  find('empty').hidden = entries.length > 0;").replace('<p id="budget"', '<p id="empty">Nothing here yet</p>\n  <p id="budget"'))
@@ -391,7 +600,11 @@ class BigProject(unittest.TestCase):
             self.assertEqual(build(Path(folder), "test", FakeModel())["wishes"], result["wishes"])
         self.assertEqual((model.replies, result["parts"], [step["state"] for step in result["steps"]]), ([], 2, ["done", "done"]))
         self.assertEqual([wish for wish, problem in result["wishes"].items() if not problem], ["tracker-empty", "tracker-budget"])
-        self.assertIn("| 2 | 2 | 2 | 0 | 2 of 12 |", project_report(result))
+        self.assertIn("| 2 | 2 | 2 | 0 | 0 | 0 | 2 of 12 |", project_report(result))
+        result["steps"][1]["changed"], result["steps"][0]["state"], result["without"] = False, "skipped", ["A shop"]
+        self.assertIn("| 2 | 2 | 0 | 1 | 1 | 1 | 2 of 12 |", project_report(result))
+        self.assertIn("| changed nothing | 0 |", project_report(result))
+        self.assertIn("Without a check:\n- A shop", project_report(result))
 
     def test_the_command_shows_what_happens(self) -> None:
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder, contextlib.redirect_stdout(io.StringIO()) as screen:

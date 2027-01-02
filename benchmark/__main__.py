@@ -6,14 +6,17 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 import urllib.error
 from pathlib import Path
 
-from engine import ollama
+from engine import ollama, page
 from engine.__main__ import FOLDER
+from engine.awake import awake
+from engine.libraries import LIBRARIES
 from engine.page import find_browsers
 
-from . import project
+from . import libraries, project
 from .changes import NEWEST, SETS, changes_id, judge, try_change
 from .client import OPTIONS, ask, call, find_ollama, own_ollama, read_chip
 from .coding import coding_report, rules_id, try_task
@@ -296,6 +299,61 @@ def run_project(model: str, number: int) -> None:
     print(report)
 
 
+def prove_libraries() -> None:
+    """Load every library and judge every scripted answer in the browser of this computer. Without that, no result of the AI means anything."""
+    print("\nFirst, without the AI: does each library load here, and can this computer tell a right page from a wrong one?", flush=True)
+    bad = []
+    for name, library in LIBRARIES.items():
+        began = time.monotonic()
+        problems = libraries.prove(name)
+        bad += problems
+        print(f"  {'no' if problems else 'ok'}  {library.title}: {library.version} ({time.monotonic() - began:.0f}s)", flush=True)
+    print(f"  in {page.works[0] if page.works and page.works[0] else 'a normal window'}")
+    if bad:
+        sys.exit("\nStopped before the AI did anything, because its results would be wrong on this computer:\n" + "\n".join(f"- {problem}" for problem in bad))
+
+
+def run_libraries(model: str, runs: int) -> None:
+    """Measure whether the AI can use the libraries. Nothing is fetched, and every answer is saved right away."""
+    connect([model])
+    prove_libraries()
+    suite = libraries.requests_id()
+    RESULTS.mkdir(exist_ok=True)
+
+    def saved() -> list[dict]:
+        return [row for row in read_results(suite, "libraries.jsonl") if row["model"] == model and libraries.still_counts(row)]
+
+    done, todo, crashed = {(row["request"], row["way"], row["run"]) for row in saved()}, libraries.order(runs), 0
+    left = [(number, one, way) for number, one, way in todo if (one.id, way, number) not in done]
+    print(f"\n{len(todo) - len(left)} of {len(todo)} are done already." if done else f"\n{len(todo)} to do.", flush=True)
+    skipped = set()
+    for place, (number, one, way) in enumerate(left, start=len(todo) - len(left) + 1):
+        if runs == libraries.RUNS and (certain := libraries.settled([row for row in saved() if row["library"] == one.library])):
+            if one.library not in skipped:
+                print(f"  Skipping the rest of {LIBRARIES[one.library].title}. {LIBRARIES[one.library].version} {certain}", flush=True)
+            skipped.add(one.library)
+            continue
+        try:
+            with Peak() as peak:
+                row = libraries.try_request(one, way, model, ollama.chat, number)
+        except ollama.ModelError:
+            raise
+        except Exception:  # A mistake in this program must not end a run of many hours. The same command tries these again.
+            crashed += 1
+            with open(RESULTS / "libraries-crashes.txt", "a", encoding="utf-8") as file:
+                file.write(f"{one.id}, {way}, try {number}\n{traceback.format_exc()}\n")
+            print(f"  {place} of {len(todo)}: CRASHED, and not counted: {one.id}, {way}", flush=True)
+            continue
+        save_row("libraries.jsonl", {"suite": suite, "memory_gb": peak.gb, **row})
+        word = "right" if row["passed"] else "WRONG, but it passed the app's check" if row["accepted"] else "stuck"
+        print(f"  {place} of {len(todo)}: {word}: {one.id}, {way}, try {number}, {row['fixes']} fixes ({row['seconds']:.0f}s)", flush=True)
+    report = libraries.library_report(saved(), runs)
+    (RESULTS / "LIBRARIES.md").write_text(report.lstrip(), encoding="utf-8", newline="\n")
+    print(f"{report}\nReport saved to {RESULTS / 'LIBRARIES.md'}")
+    if crashed:
+        print(f"{crashed} crashed. Why is in {RESULTS / 'libraries-crashes.txt'}. Run the same command again to try only those.")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m benchmark", description="Test local AI models on beginner Python tasks.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -320,6 +378,10 @@ def main() -> None:
     big = commands.add_parser("project", help="let the team build one big project in parts, working alone, or continue one that was stopped")
     big.add_argument("--model", default=DEFAULT)
     big.add_argument("--number", type=int, default=1, help="a new number starts a new project (default 1)")
+    shelf = commands.add_parser("libraries", help="measure whether the AI can use the four libraries, or continue a test that was stopped")
+    shelf.add_argument("--model", default=DEFAULT)
+    shelf.add_argument("--runs", type=int, default=libraries.RUNS, help=f"tries for each request and way (default {libraries.RUNS})")
+    shelf.add_argument("--check", action="store_true", help="only load each library and judge the scripted answers, no AI needed")
     laptop = commands.add_parser("laptop", help="test the built-in graphics chip, then newer models, or continue a test that was stopped")
     laptop.add_argument("--models", nargs="+", default=NEWER)
     laptop.add_argument("--runs", type=int, default=5, help="passes over all 20 tasks for each newer model (default 5)")
@@ -327,6 +389,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "check":
         check()
+    elif args.command == "libraries" and args.check:
+        prove_libraries()
     elif args.command == "report":
         write_report(suite_id(load_tasks()))
     else:
@@ -338,6 +402,9 @@ def main() -> None:
                     run_pages(args.set, args.models, args.runs, drafts, args.second)
             elif args.command == "coding":
                 run_coding(args.model, args.runs)
+            elif args.command == "libraries":
+                with awake():
+                    run_libraries(args.model, args.runs)
             elif args.command == "project":
                 run_project(args.model, args.number)
             elif args.command == "laptop":

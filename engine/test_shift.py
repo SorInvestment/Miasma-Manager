@@ -45,6 +45,26 @@ class Plans(unittest.TestCase):
             self.assertEqual([len(part) for part in found], sizes)
             self.assertIn(sum(found, []), (names, []))
 
+    def test_a_list_in_an_idea_becomes_the_features_word_for_word(self) -> None:
+        idea = "It should do this:\n- While it is empty, the page shows: Nothing here yet\n2) A button called **Oldest first** that\n  sorts it\nNice to have:\n* A note\nIt also shows a total.\nThanks a lot!"
+        wishes = ["While it is empty, the page shows: Nothing here yet", "A button called Oldest first that sorts it", "A note", "It also shows a total."]
+        self.assertEqual(shift.listed(idea), wishes)
+        self.assertEqual((shift.listed("A list for my bills. It has a total."), shift.listed("Only this:\n- A total")), ([], []))
+        plan = shift.with_features("## Goal\nA page.\n\n## Features\n- Sorting\n\n## Done when\n- It works.", wishes)
+        self.assertEqual((shift.features(plan), plan[:16], plan[-26:]), (wishes, "## Goal\nA page.\n", "\n\n## Done when\n- It works."))
+        self.assertEqual(shift.with_features("No plan.", wishes), "No plan.")
+
+    def test_what_the_plan_leaves_out(self) -> None:
+        def lost(*talk: str) -> list[str]:
+            return shift.lost([{"content": text} for text in talk])
+        idea = "I track what I spend. A button called Oldest first sorts it. It warns me above 1,000 dollars. It says \"well done\" on Sunday."
+        plan = "## Goal\nA page.\n\n## Features\n- A button called Oldest first sorts it.\n- A warning above $1000\n- It says well done on Sunday."
+        self.assertEqual(lost(idea, plan), [])
+        self.assertEqual(lost(idea, plan.replace("Oldest first", "oldest first").replace("1000", "100")), ["A button called Oldest first sorts it.", "It warns me above 1,000 dollars."])
+        self.assertEqual(lost(idea, plan, "Call the button Old.", plan.replace("Oldest first", "Old").replace("1000", "")), ["A button called Oldest first sorts it.", "A warning above $1000"])
+        self.assertEqual(lost(idea, plan, "Call it Coins.", plan), ["Call it Coins."])
+        self.assertEqual(lost(idea, plan, "Leave out the warning about Rent.", plan), [])
+
     def test_what_a_step_needs(self) -> None:
         first, second = CAREFUL | {"id": 7}, NAME | {"id": 8}
         self.assertEqual((shift.needs(SLOWER, [first, second]), shift.needs(EMPTY, [first, second])), ([7], []))
@@ -178,6 +198,20 @@ class Shifts(PageCase):
 
 
 class Parts(PageCase):
+    def test_every_line_of_a_list_gets_a_step(self) -> None:
+        plan = "## Goal\nA page.\n\n## Features\n- Something else\n\n## Done when\n- It works."
+        steps = [{"title": title, "kind": "change", "goal": "x"} for title in ("One", "Two")]
+        words = [json.dumps({"kind": "words"}), json.dumps({"words": "x", "when": "there are entries in the list"})]
+        engine = self.open(plan, json.dumps({"steps": steps}), *words, *words)
+        engine.start_project("Money")
+        wishes = ["The page says 'My coins'.", "While there are no expenses, the page says 'Nothing here yet'."]
+        engine.brainstorm("money", "I want to track my expenses:\n" + "\n".join(f"- {wish}" for wish in wishes))
+        self.assertEqual((shift.features(engine.project("money")["plan"]), engine.lost("money")), (wishes, []))
+        engine.approve_plan("money")
+        drafted, _ = engine.draft("money")
+        self.assertEqual([step["goal"] for step in drafted], wishes)
+        self.assertEqual(self.model.asked[1]["schema"]["properties"]["steps"]["minItems"], 2)
+
     def test_each_part_is_planned_when_it_is_next(self) -> None:
         names = ["Shops", "Limits", "Notes", "Colors", "Undo"]
         plan = "## Goal\nA page.\n\n## Features\n" + "\n".join(f"- {name}" for name in names) + "\n\n## Done when\n- It works."
