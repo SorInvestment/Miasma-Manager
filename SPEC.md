@@ -696,26 +696,31 @@ Ten more wishes were written down for the two newest kinds of results. All 6 abo
 
 One in four is still wrong. The player sees the check for every step before the work starts, and can pick another one.
 
-**The bank file, made smaller**
+**Made smaller: what the three starting points promise now**
 
-The bank file missed its number twice, with two different sets of requests on the target laptop, so there is no third round:
+The target laptop tried 5 typical requests for each one, and then 5 fresh ones after the Manager got better at picking checks. None of the three reached 4 of 5 in the second round, so there is no third one:
 
-| Round | Worked | What happened to the others |
-|---|---|---|
-| First, at 60a36dd | 1 of 5 | 4 stuck, most of them because the Manager picked a wrong check |
-| Second, at e10024b | 1 of the first 3, and the run isn't finished | 2 stuck after 5 fixes: one never added its button, and one gave a value the same name as the function `total` |
+| Starting point | Round | Worked | Stuck | Wrong, but passed its checks |
+|---|---|---|---|---|
+| Bank file | First, at 60a36dd | 1 of 5 | 4 | 0 |
+| | Second, at e10024b | 1 of 5 | 4 | 0 |
+| Website | First, with the corrected check | 4 of 5 | 1 | 0 |
+| | Second | 3 of 5 | 0 | 2 |
+| Game | First | 2 of 5 | 1 | 2 |
+| | Second | 0 of 3 so far | 0 | 3 |
 
-So this is all that it promises now:
+**The last column is the worst one,** because a beginner believes it. In 8 of the 9 misses of the second round, the check that the Manager picked didn't test the wish. Some of its words came from an example in the app and not from the wish, or it left out half of the wish, such as the 30 seconds after which a game ends. Build 4 works on that.
 
-- **It reads the file.** Three layouts, right to the cent, with a plain message when it can't read one.
-- **It shows each month and every payment,** and keeps them when the page is opened again.
-- **Its own checks all pass,** and they catch planted mistakes.
-- **Changes to it are not promised.** The app says that most of them didn't work in our tests, before the player approves a plan that starts from it. The project still only changes when the player accepts a step.
+So this is all that they promise:
+
+- **Each one works from the first second,** and its own checks pass and catch planted mistakes. For the bank file, that means three layouts, right to the cent, and a plain message when it can't read a file.
+- **Changes to them are not promised.** Before the player approves a plan, the app says for each starting point how often changes to it worked in our tests, and how often they were wrong although it said that they were done. The expense tracker says it too, with the numbers of the fifth set.
+- **The project still only changes when the player accepts a step.**
 
 **Done when**
 
 - [x] Each starting point passes its own checks, and they catch 5 planted mistakes
-- [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work. **Missed the first time:** 1 of 5 for the bank file, 4 for the website with a corrected check (3 before), and 2 for the game. It gets one more try, with 15 fresh requests
+- [ ] For each one, the team tries 5 typical requests on the target laptop, and at least 4 work. **Missed twice, so the promise is smaller now.** The numbers are above
 - [x] The finance one reads CSV files with three different layouts, and says so plainly when it can't read one. The layouts follow common exports of banks in the United States, with made-up payments only
 - [x] All three work without an internet connection. They are single pages without any outside address, and the locked frame would block one
 - [x] For 10 typical ideas, the Manager suggests the right starting point at least 8 times, and the player can switch. It gets 9 right, and the ideas were written before its rules were tried on them

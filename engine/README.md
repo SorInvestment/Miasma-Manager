@@ -58,11 +58,11 @@ A project can run as a page instead of in the terminal. Then it starts from a pa
 | It starts from | What works already |
 |---|---|
 | **A list that you fill in** | Adds, deletes, sorts, and adds up expenses, and keeps them |
-| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left. **Most changes to it didn't work in our tests,** and the app says so before you start |
+| **A page for your bank file** | Reads a CSV file from your bank, and shows for each month what came in, what went out, and what is left. |
 | **A website** | Three parts and a menu, and it fits on a phone |
 | **A game** | Two paddles, a ball, a score, and buttons for Start, Stop, and Restart |
 
-The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan.
+The Manager suggests one of them, or the terminal, from the words in your idea. You can switch until you approve the plan. Before that, the app says how often changes to this page worked in our tests. [The numbers](../SPEC.md#build-3-starting-points)
 
 - **A step keeps your words.** When each wish gets its own step, the step says exactly what you approved, and the Manager only adds a title. A small model that says it again leaves out half of it, or adds a word that changes the check.
 - **The AI picks the check, and plain code does it.** The Manager only says what kind of feature it is. Plain code uses the page the way a person does, and works out the right result itself. You can pick another kind of check. For a list, it makes up three entries:

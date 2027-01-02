@@ -113,8 +113,7 @@ def plan(engine: Engine, name: str) -> None:
             now = engine.start(name)
             if now in STARTS:
                 print(f"It runs as a page in your browser. It starts from {STARTS[now].title}, which works already:\n" + "\n".join(f"  - {line}" for line in STARTS[now].already))
-                if STARTS[now].careful:
-                    print(f"Before you start: {STARTS[now].careful}")
+                print(f"Before you start: {STARTS[now].careful}")
             else:
                 print("It runs in a terminal window, in Python.")
             others = [f"  switch {other}: {STARTS[other].title if other in STARTS else 'a program in a terminal window'}" for other in (*STARTS, TERMINAL) if other != now]

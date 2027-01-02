@@ -285,15 +285,15 @@ class Building(EngineCase):
         with self.assertRaisesRegex(Refused, "no such starting point"):
             engine.switch("mine", "rocket")
 
-    def test_a_weak_start_says_so_before_anyone_chooses_it(self) -> None:
-        engine = self.open(PLAN, PLAN, PLAN)
+    def test_every_start_says_how_well_changes_work(self) -> None:
+        engine = self.open(*[PLAN] * 5)
         engine.start_project("Mine")
         engine.brainstorm("mine", "Something for my friends")
-        with patch("builtins.input", side_effect=["switch bank", "switch website", "yes"]), redirect_stdout(io.StringIO()) as shown:
+        with patch("builtins.input", side_effect=[*(f"switch {name}" for name in STARTS), "yes"]), redirect_stdout(io.StringIO()) as shown:
             terminal.plan(engine, "mine")
-        _, bank, website = shown.getvalue().split("It starts from ")[0:3]
-        self.assertIn("most changes to this page didn't work", bank)
-        self.assertNotIn("Before you start", website)
+        for start, text in zip(STARTS.values(), shown.getvalue().split("It starts from ")[1:], strict=True):
+            self.assertIn(f"Before you start: {start.careful}", text)
+            self.assertRegex(start.careful, "^In our tests, ")
 
 
 if __name__ == "__main__":
