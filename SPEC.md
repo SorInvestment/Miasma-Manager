@@ -707,9 +707,11 @@ The target laptop tried 5 typical requests for each one, and then 5 fresh ones a
 | Website | First, with the corrected check | 4 of 5 | 1 | 0 |
 | | Second | 3 of 5 | 0 | 2 |
 | Game | First | 2 of 5 | 1 | 2 |
-| | Second | 0 of 3 so far | 0 | 3 |
+| | Second | 0 of 5 | 1 | 4 |
+| Together | First, with the corrected check | 7 of 15 | 6 | 2 |
+| | Second | 4 of 15 | 5 | 6 |
 
-**The last column is the worst one,** because a beginner believes it. In 8 of the 9 misses of the second round, the check that the Manager picked didn't test the wish. Some of its words came from an example in the app and not from the wish, or it left out half of the wish, such as the 30 seconds after which a game ends. Build 4 works on that.
+**The last column is the worst one,** because a beginner believes it. In 10 of the 11 misses of the second round, the check that the Manager picked didn't test the wish. Some of its words came from an example in the app and not from the wish, or it left out half of the wish, such as the 30 seconds after which a game ends. Build 4 works on that.
 
 So this is all that they promise:
 

@@ -58,7 +58,7 @@ STARTS = {start.name: start for start in [
         "It says so when it can't read a file, and keeps the payments when you open the page again.",
     ], [("months", {}), ("layouts", {}), ("odd", {}), ("unreadable", {})], titles(BANK),
         {"title": "Warn about expensive months", "goal": "When more than $900 went out in a month, the page shows the words Too much next to that month."}, BANK,
-        "In our tests, most changes to this page got stuck. What it does already is tested, and nothing changes until you accept it."),
+        "In our tests, only 2 of 10 changes to this page worked, and the other 8 got stuck. What it does already is tested, and nothing changes until you accept it."),
     Start("website", "a website with a few parts and a menu", [
         "It has three parts: About, What I offer, and Contact.",
         "The menu at the top leads to each part.",
@@ -74,7 +74,7 @@ STARTS = {start.name: start for start in [
         "There are buttons for Start, Stop, and Restart.",
     ], [("keys", {"side": "left"}), ("keys", {"side": "right"}), ("bounce", {}), ("stop", {}), ("restart", {})], titles(GAME),
         {"title": "Add a wall in the middle", "goal": "The game draws a new part called wall in the middle of the field. The ball bounces off it."}, GAME,
-        "In our tests, most changes to this game didn't work, and the app often said that they were done. So play it after every change, before you accept it."),
+        "In our tests, only 2 of 10 changes to this game worked. 6 more were wrong although the app said that they were done. So play it after every change, before you accept it."),
 ]}
 TERMINAL = "terminal"
 # Small models call anything with money in it a tracker, even a quiz. These words are right more often, and the player can switch. The first line that fits counts.
