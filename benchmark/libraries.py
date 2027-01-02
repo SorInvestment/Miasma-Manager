@@ -294,8 +294,8 @@ def requests_id() -> str:
 
 
 def order(runs: int = RUNS) -> list[tuple[int, Request, str]]:
-    """Every library gets its first tries before any gets its second ones. So a run that is stopped halfway says something about each of them."""
-    return [(number, one, way) for number in range(1, runs + 1) for place in range(5) for one in REQUESTS[place::5] for way in WAYS]
+    """First every try with a library, because 7 of them that aren't right already decide. In both halves, every library gets its first tries before any gets its second ones."""
+    return [(number, one, way) for way in WAYS for number in range(1, runs + 1) for place in range(5) for one in REQUESTS[place::5]]
 
 
 def prove(name: str) -> list[str]:

@@ -942,12 +942,17 @@ All four ran in the app's own locked frame on the development computer, without 
 - At least **9 of 15** are right. Step 5 wants 4 of 5, and the helper functions of step 3 can't make up for more than that.
 - **No more pages are wrong but passed** than without it.
 
-**Added after 4 of the 120 tries: the command skips tries that can't change the decision.** At the laptop's pace, all of them would take about 17 hours. The rule, the order, the requests, the checks, and the number of fixes stayed as they were. Before every try, the command looks at the best and the worst case for that library:
+**Added after 4 of the 120 tries: the command skips tries that can't change the decision.** At the laptop's pace, all of them would take about 17 hours. The rule, the requests, the checks, and the number of fixes stayed as they were. Before every try, the command looks at the best and the worst case for that library:
 
 - **Dropped for certain:** even if every missing try with the library is right, and every one without it is wrong but passed, the library still misses a part of the rule.
 - **Stays for certain:** even if every missing try with the library is wrong but passed, and every one without it is right, all three parts are still true.
 
 Whatever the missing tries would bring lies between these two, so skipping them can't change a decision. It only costs exact numbers: for a library that was stopped early, the report says how many tries were made and skipped, and why the decision was certain.
+
+**The order changed after 14 tries: first every try with a library, then every one without it.** Before, the two took turns. The results of these 14 were known by then: with a library, 1 of 7 was right, and without one, 0 of 7. Seven tries with a library that aren't right are enough to drop it, and then the ones without it don't matter. So this takes about half the time if libraries fail, and it only saves little if they stay. It can't change a decision either:
+
+- **A try is the same at any place in the order.** What the AI reads, its seeds, and the entries in the checks depend only on the request, the way, and the number of the run. A test makes the same tries in two orders and compares them.
+- **Skipping is only allowed when every possible end gives the same decision.** So whichever tries come first, a library that is settled early gets the decision that all 30 tries would have given it.
 
 **One mistake in the measurement, corrected while it ran:** if a game doesn't draw a part that the request names, the app tells the agent how to draw it. On the page with Kontra, it gave the advice for the page without it, `box('apple', ...)`, and that function doesn't exist there. This came up in a try on the development computer, before any result of the laptop for a game was known there. Now the advice fits the page. All tries with Kontra from before count as not made, whatever came out, and run again. All others stay, because their pages never get another text than before.
 
