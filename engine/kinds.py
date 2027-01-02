@@ -16,17 +16,22 @@ LAYOUTS = ("one column for the amount", "separate columns for money out and mone
 WAYS = ("up", "down", "left", "right")
 PLAYERS = [{"part": "left paddle", "up": "w", "down": "s"}, {"part": "right paddle", "up": "ArrowUp", "down": "ArrowDown"}]
 MONTHS = ("2025-11", "2025-12", "2026-01")
-# These kinds ask for no words of their own, so nothing else would notice that the wish is about something different. One of these has to be in it.
-NEEDS = {
-    "loan": r"\b(?:loans?|mortgages?|borrow\w*|credit)\b",
-    "sorted": r"\b(?:sort\w*|order\w*|top|first)\b",
-    "bars": r"\b(?:bars?|charts?|graphs?|diagrams?)\b",
-    "phone": r"\b(?:phones?|mobile|small screens?)\b",
-    "alone": r"\b(?:computer|alone|by itself|on its own)\b",
-    "faster": r"\b(?:fast\w*|speed\w*|quick\w*|slow\w*)\b",
-    "sound": r"\b(?:sounds?|beeps?|hear|noises?|music|clicks?|pings?)\b",
+# A small model picks the nearest kind, even if nothing fits. So a kind is offered only if the wish has one of these words. The last kind of each page has none.
+NEEDS = {kind: rf"\b(?:{words})\b" for kind, words in {
+    "months": r"months?|monthly", "layouts": r"banks?|columns?|files?|formats?|layouts?", "odd": r"lines?|rows?|empty|missing|without|broken", "unreadable": r"read|opens?|wrong|empty|files?",
+    "group": r"belongs?|groups?|grouped|categor(?:y|ies)|counts? (?:as|for|towards?)|goes (?:to|into|under)|together|in total|all of them",
+    "over": r"(?:more than|over|above)\W+\d\S*|limits?|exceeds?|too much|at most|budget", "loan": r"loans?|mortgages?|borrow\w*|credit",
+    "find": r"search\w*|finds?|look\w* (?:for|up)|types?|typing|filters?", "sorted": r"sort\w*|order\w*|top|first", "bars": r"bars?|charts?|graphs?|diagrams?",
+    "menu": r"menu|links?|leads?", "phone": r"phones?|mobile|small screens?", "described": r"descri\w+|blind|alt|screen readers?", "section": r"parts?|sections?|areas?|chapters?|menu",
+    "pairs": r"\S*\d\S*|prices?|costs?|hours|next to", "gallery": r"pictures?|photos?|images?|gallery", "opens": r"click\w*|press\w*|taps?|opens?|buttons?|questions?|unfolds?",
+    "keys": r"keys?|keyboard|press\w*|arrows?|letters?", "bounce": r"bounc\w+|comes? back|hits?", "stop": r"stops?|pauses?|paused", "restart": r"restarts?|again|starts? over|new game|resets?",
+    "alone": r"computer|alone|by itself|on its own", "faster": r"fast\w*|speed\w*|quick\w*|slow\w*", "sound": r"sounds?|beeps?|hear|noises?|music|clicks?|pings?",
+    "part": r"draws?|called|named|new|more|another|extra|second|adds?|walls?",
+}.items()}
+NEVER = {
+    "sound": r"\b(?:points?|scores?|miss(?:es)?|wins?|loses?)\b",  # It only listens when the ball hits a paddle.
+    "part": r"\b(?:words?|says?)\b",
 }
-NEVER = {"sound": r"\b(?:points?|scores?|miss(?:es)?|wins?|loses?)\b"}  # It only listens when the ball hits a paddle.
 LINES, NUMBER, WORDS = "lines", "number", "words"  # What an answer is. A list of words means that it is one of them.
 
 

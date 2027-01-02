@@ -780,9 +780,18 @@ The laptop's run stopped after 4 of 80 answers, because the 8 tasks that start f
 In 10 of its 11 misses, the check didn't test the wish. These rules are general, and none was made for one of those 15 requests:
 
 - **A check can only ask for what the wish says.** Every name, number, and text in it has to be in the wish. Otherwise the Manager picks again, and if nothing fits, the app says that it found no check. The model no longer reads examples such as "Haircut: $30", because it answered with them.
-- **A kind of check is offered only if the wish can mean it.** The one for a bar chart needs a word such as "chart" or "bar" in the wish.
+- **A kind of check is offered only if the wish can mean it.** The one for a bar chart needs a word such as "chart" or "bar" in the wish. Only the three kinds that look for words on the page are always offered.
 - **The app says what no check looked at.** That is a number in the wish that no check uses, or a condition such as "After 45 seconds" when the check only looks for words. The step isn't simply done then: the app asks the player to try that part.
 - **What was on the page stays.** After every step on a bank file, a website, or a game, the parts, menu items, buttons, and pictures from before must still be there, unless the wish says to replace or remove something. It refuses none of 65 accepted pages from real models, and none of 65 right answers written by hand.
+
+Measured with the real model on 15 wishes that were written down before the rules. For 9 of them the app has a fitting kind of check, and for the other 6, "no check" is the right answer:
+
+| | Fitting check | Wrong check | No check |
+|---|---|---|---|
+| Before | 7 | 7 | 1 |
+| With the rules, where 7 kinds needed a word from the wish | 7 | 5 | 3 |
+
+So the first version of the rules helped only a little. After that, every kind got its words. Those 15 wishes are no fair test for that anymore, so 15 others were written down first.
 
 What the rules can't see is a wish whose words are all in the check, but with another meaning. So the promise of build 3 stays as small as it is until a fresh set says otherwise.
 

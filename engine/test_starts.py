@@ -286,12 +286,17 @@ class Building(EngineCase):
         for start, wish, kind, offered in (
             ("game", "It beeps when a player gets a point.", "sound", False), ("game", "It beeps when the ball hits a paddle.", "sound", True),
             ("bank", "A month says In the red if more went out than came in.", "bars", False), ("bank", "A chart shows what went out in each month.", "bars", True),
+            ("bank", "The page shows the shop that cost the most.", "group", False), ("bank", "Payments with Gym in them belong to Sport.", "group", True),
+            ("bank", "The list above the chart is gray.", "over", False), ("bank", "It warns me above $300 in a month.", "over", True),
+            ("website", "The contact part shows when I am there.", "opens", False), ("website", "A click on Hours shows when I am there.", "opens", True),
+            ("game", "With 7 points, the page shows the words Match point.", "part", False), ("game", "There is a wall in the middle.", "part", True),
         ):
-            model = FakeModel(json.dumps({"kind": {"bank": "group", "game": "part"}[start]}), "{}")
+            model = FakeModel(json.dumps({"kind": {"bank": "group", "website": "opens", "game": "part"}[start]}), "{}")
             pick_more(model.ask, STARTS[start], wish, 1, [])
             self.assertEqual(f"\n{kind}: " in model.asked[0]["messages"][0]["content"], offered, wish)
             self.assertNotIn("such as", model.asked[1]["messages"][-1]["content"])  # A small model answers with the example.
-        self.assertLessEqual(NEEDS.keys() | NEVER.keys(), MORE.keys())
+        self.assertLessEqual(NEVER.keys(), MORE.keys())
+        self.assertEqual(MORE.keys() - NEEDS.keys(), {"file words", "says", "later"})  # These test words that the page shows, so they stay for every wish.
 
     def test_it_says_what_no_check_looks_at(self) -> None:
         for wish, kind, about, left in (
