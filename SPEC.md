@@ -772,6 +772,13 @@ The second run, with both fixes, got past the two steps that had been stuck. It 
 - **A button that isn't connected to anything** looked as if it did the wrong thing. The app said "Every entry was deleted, but the page still shows 161" although the click had done nothing, and the agent corrected the wrong place three times. Now the app says that nothing on the page changes after a click, and what the button needs.
 - **A new warning took the place of an older one.** The app asked the player which of them is right. But both can be there, so now the step goes back to the agent, unless the wish says that one replaces the other.
 
+In the third run, here and on the target laptop, the wish for a button called Oldest first got lost, in two different places:
+
+- **On the laptop, the plan had 11 features instead of 12.** The line was missing, and nothing said so.
+- **Here, the plan had all 12, but without the name of the button.** It only said "a toggle button", so there was no name that a check could click on. This command leaves out a step without a check, and it didn't say so either. In the app, the player would have been asked to choose a check.
+
+**Planned, not built yet, and first in the pull request for phase 6:** if an idea is already a list, its lines become the features word for word, as steps already keep the words that the player approved. For any other idea, the app compares the names and numbers in it with the plan, and shows the player which ones are missing before they approve it. The command says which wishes it leaves out.
+
 **What the coding tasks showed before they were measured**
 
 The laptop's run stopped after 4 of 80 answers, because the 8 tasks that start from code crashed. Running all 16 tasks through the app with their own right answers then showed that one could never pass: the app puts back every function that an answer leaves out, so renaming one was impossible. That would have cost 5 of the 80 answers. Now a part isn't put back if the wish says to rename, remove, or replace exactly that one. The checks, the tasks, and the hidden tests stay as they were, and so do the 4 answers, because nothing changed for tasks without starting code.
